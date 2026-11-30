@@ -1,0 +1,30 @@
+---
+import PostRow from '@tcitry/astro-book/components/PostRow';
+import TagsNavbar from '../../components/book/TagsNavbar.astro';
+import { dateText } from '../../components/book/helpers';
+import BookLayout from '../../layouts/BookLayout.astro';
+import { getRecentUpdates } from '../../lib/search-recent';
+import { content, createPage, navigation } from '../../lib/site';
+
+const page = createPage({
+  id: '@site:archive-recent',
+  url: '/archives/recent/',
+  title: '最近更新',
+  description: '按新建或更新的时间排序，查看本站最近的文档、文章和周刊。',
+  type: 'archives-recent',
+  toc: false,
+});
+const entries = getRecentUpdates(content.pages, 100);
+const titles = new Map(content.pages.map(({ url, title }) => [url, title]));
+---
+<BookLayout page={page} navigation={navigation} tags={content.tags} categories={content.categories}>
+  <TagsNavbar url={page.url} tags={content.tags} />
+  <h1>{page.title}</h1>
+  <div class="posts" data-blog-recent-updates>
+    {entries.map(({ url, title, updated = '' }) => <PostRow item={{
+      href: url,
+      label: titles.get(url) || title,
+      date: { value: updated, label: dateText(updated) },
+    }} />)}
+  </div>
+</BookLayout>
