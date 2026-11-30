@@ -47,13 +47,18 @@ test('bounded sitemap reads pass the canonical check under a nofile limit that r
   }
   const script = path.join(directory, 'read.mjs');
   await writeFile(script, `
-import { readFile } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
 import { mapLimit } from ${JSON.stringify(helper)};
 import { assertSitemapLocations, canonicalLinks } from ${JSON.stringify(deployment)};
 const pages = ${JSON.stringify(pages)};
 const mode = process.argv[2];
 if (mode === 'unbounded') {
-  await Promise.all(pages.map(async page => canonicalLinks(await readFile(page.file, 'utf8'))));
+  // Hold all successfully opened descriptors until the open burst settles.
+  // readFile can finish and close small files before other opens are scheduled.
+  const attempts = await Promise.allSettled(pages.map(page => open(page.file, 'r')));
+  await Promise.all(attempts.filter(attempt => attempt.status === 'fulfilled').map(attempt => attempt.value.close()));
+  const rejected = attempts.find(attempt => attempt.status === 'rejected');
+  if (rejected) throw rejected.reason;
   console.log('unbounded-ok');
 } else {
   let current = 0, peak = 0;

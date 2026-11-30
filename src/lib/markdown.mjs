@@ -58,6 +58,13 @@ export function rehypeBlogCodeBlocks() {
     walk(tree);
   };
 }
+// The page template owns the H1. Keep authored heading text and anchor IDs.
+export function rehypeBlogSectionHeadings() {
+  return (tree) => visit(tree, (node) => {
+    if (node.type === 'element' && node.tagName === 'h1') node.tagName = 'h2';
+    if (['mdxJsxFlowElement', 'mdxJsxTextElement'].includes(node.type) && node.name === 'h1') node.name = 'h2';
+  });
+}
 function remarkLegacyBlocks() {
   return (tree) => visit(tree, (node) => {
     if (node.type === 'blockquote') {
@@ -143,7 +150,7 @@ export function createReferenceResolver(pages) {
   };
 }
 export async function createLegacyMarkdownRenderer() {
-  const renderer = await createBookProcessor({ code: false, remarkPlugins: [remarkLegacyBlocks, remarkBlogCodeSource], rehypePlugins: [rehypeBlogCodeBlocks] }).createRenderer({ syntaxHighlight: false });
+  const renderer = await createBookProcessor({ code: false, remarkPlugins: [remarkLegacyBlocks, remarkBlogCodeSource], rehypePlugins: [rehypeBlogSectionHeadings, rehypeBlogCodeBlocks] }).createRenderer({ syntaxHighlight: false });
   return async (markdown, fileURL) => {
     const result = await renderer.render(markdown, { fileURL });
     return { html: result.code, headings: result.metadata.headings };

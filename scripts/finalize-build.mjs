@@ -47,11 +47,13 @@ for (const route of routes.filter(route => ['section', 'term', 'taxonomy'].inclu
     : route.entryIds.map(id => pageById.get(id)).filter(Boolean);
   await feed({ ...route, title: page?.title || route.id }, entries);
 }
-const sitemap = routes.filter(route => !/\/page\/\d+\/$/.test(route.url)).map(route => {
-  const page = pageById.get(route.id);
-  return `<url><loc>${escape(absolute(route.url))}</loc>${validDate(page?.lastmod) ? `<lastmod>${new Date(page.lastmod).toISOString()}</lastmod>` : ''}<changefreq>weekly</changefreq><priority>0.5</priority></url>`;
+const publicRoutes = await publicHtmlRoutes(output);
+const routeByURL = new Map(routes.map(route => [absolute(route.url), route]));
+const sitemap = publicRoutes.filter(route => route.url !== '/email/unsubscribe/').map(route => {
+  const url = absolute(route.url);
+  const page = pageById.get(routeByURL.get(url)?.id);
+  return `<url><loc>${escape(url)}</loc>${validDate(page?.lastmod) ? `<lastmod>${new Date(page.lastmod).toISOString()}</lastmod>` : ''}</url>`;
 });
-for (const url of ['/labs/', '/labs/agent-replay/', '/demos/2026/threejs-basics/']) sitemap.push(`<url><loc>${absolute(url)}</loc></url>`);
 await put('/sitemap.xml', `<?xml version="1.0" encoding="utf-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${sitemap.join('\n')}</urlset>\n`);
 let aliasHtml = 0;
 // macOS commonly uses a case-insensitive filesystem. Keep aliases that only differ
@@ -61,7 +63,6 @@ const aliasEntries = content.pages.flatMap(page => page.aliases.map(alias => [al
 aliasEntries.push(['/page/1/', '/']);
 const baseline = await routeBaseline(root, process.env.PUBLIC_SITE_ENV);
 const policy = JSON.parse(await readFile(path.join(root, 'scripts/route-migrations.json'), 'utf8'));
-const publicRoutes = await publicHtmlRoutes(output);
 const lifecycle = routeLifecycle(publicRoutes, aliasEntries, policy, baseline.history);
 const { staticRules, workerRules, preservedAliases, skippedCanonical } = generateRouteRedirects(publicRoutes, lifecycle.aliases, lifecycle.migrations, lifecycle.retired);
 await writeFile(path.join(root, '.generated/route-history-baseline.json'), JSON.stringify(baseline) + '\n');

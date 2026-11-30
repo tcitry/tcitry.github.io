@@ -1,7 +1,7 @@
 ---
 import SEO from '@tcitry/astro-book/components/SEO';
 import '../styles/tailwind.css';
-import { publicURL } from '../lib/public-url.mjs';
+import { defaultSocialImage, publicURL } from '../lib/public-url.mjs';
 
 interface Props {
   title: string;
@@ -20,7 +20,7 @@ const production = import.meta.env.PUBLIC_SITE_ENV === 'production';
     <meta name="color-scheme" content="light" />
     <link rel="icon" href="data:," />
     <SEO title={title} description={description} siteName="LYon's Blog"
-      canonical={publicURL(path)}
+      canonical={publicURL(path)} image={defaultSocialImage} locale="zh_CN" twitterSite="@tcitry"
       robots={production ? undefined : 'noindex, nofollow'} />
     <slot name="head" />
   </head>

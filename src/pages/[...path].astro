@@ -33,7 +33,7 @@ const common = {
   related: getRelatedPosts(view.page, content.pages), relatedAnchor: getRelatedPostsAnchor(view.page),
 };
 ---
-<BookLayout page={view.page} navigation={navigation} tags={content.tags} categories={content.categories}>
+<BookLayout page={view.page} pageNumber={view.pagination?.current} navigation={navigation} tags={content.tags} categories={content.categories}>
   {MdxContent ? <PageContent {...common}><MdxContent /></PageContent> : <PageContent {...common} />}
   <Fragment slot="toc"><PageToc {...common} /></Fragment>
 </BookLayout>

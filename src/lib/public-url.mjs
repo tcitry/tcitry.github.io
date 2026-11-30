@@ -1,4 +1,5 @@
 export const siteOrigin = 'https://yindongliang.com';
+export const defaultSocialImage = siteOrigin + '/social-card.jpg';
 
 /**
  * Spell a pathname the way Workers static assets serve it directly: each
