@@ -3,6 +3,8 @@ import ThemeLayout from '@tcitry/astro-book/components/BookLayout';
 import Comments from '../components/comments/Comments.astro';
 import HeadingTree from '@tcitry/astro-book/components/HeadingTree';
 import TermList from '@tcitry/astro-book/components/TermList';
+import docsIcon from '@gravity-ui/icons/svgs/book-open.svg?url';
+import githubIcon from '@gravity-ui/icons/svgs/logo-github.svg?url';
 import type { NavigationItem } from '@tcitry/astro-book/types';
 import type { ContentPage, NavigationNode, TaxonomyTerm } from '../lib/types';
 import { bookTitle, headTitle, dateText, flattenNavigation, includesPage, param } from '../components/book/helpers';
@@ -44,7 +46,7 @@ const articleSchema = article ? {
   ...(dateText(page.lastmod) ? { dateModified: page.lastmod } : {}),
   ...(coverImage ? { image: coverImage } : {}),
 } : undefined;
-const menu = [['/archives/', '✔️ Archives'], ['/tags/', '🏷️ Tags'], ['/weekly/', '🔥 Weekly'], ['/timeline/', '⏳ Timeline'], ['/links/', '🔗 Links'], ['/portfolio/', '📱 Portfolio'], ['/about/', '👨‍💻 About'], ['/labs/', '🧪 Labs'], ['/docs/', 'Docs']];
+const menu = [['/archives/', '✔️ Archives'], ['/tags/', '🏷️ Tags'], ['/weekly/', '🔥 Weekly'], ['/timeline/', '⏳ Timeline'], ['/links/', '🔗 Links'], ['/portfolio/', '📱 Portfolio'], ['/about/', '👨‍💻 About'], ['/labs/', '🧪 Labs']];
 const toNavigation = (nodes: NavigationNode[]): NavigationItem[] => nodes
   .filter(({ page }) => !page.hidden && (page.kind !== 'page' || Boolean(page.html)))
   .map((node) => ({
@@ -59,8 +61,9 @@ const site = {
   title: "LYon's Blog", home: '/', logo: '/logo.gif', favicon: '/favicon.png', lang: 'zh-CN',
   menu: [
     ...menu.map(([href, label]) => ({ id: href, href, label, active: page.url === href || (href === '/labs/' && page.url.startsWith(href)) })),
-    { id: 'github', href: 'https://github.com/tcitry', label: 'Github', external: true },
-    { id: 'rss', href: '/posts/index.xml', label: 'RSS', external: true },
+    { id: 'docs', href: '/docs/', label: 'Docs', icon: docsIcon, active: page.url === '/docs/' },
+    { id: 'github', href: 'https://github.com/tcitry', label: 'Github', icon: githubIcon, external: true },
+    { id: 'rss', href: '/posts/index.xml', label: 'RSS', icon: '/rss.svg', external: true },
   ],
 };
 ---
