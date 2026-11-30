@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { parseArgs } from 'node:util';
 import { parse, parseFragment } from 'parse5';
-import { assetPathname, publicURL } from '../src/lib/public-url.mjs';
+import { assetPathname, defaultSocialImage, publicURL } from '../src/lib/public-url.mjs';
 import { generateRouteRedirects } from './route-redirects.mjs';
 import { publishedRouteHistory, routeLifecycle } from './route-lifecycle.mjs';
 import { publicHtmlRoutes } from './canonical-links.mjs';
@@ -138,7 +138,7 @@ assert.ok(!urls.has('/modified/'), 'LastModified must not remain a canonical rou
 const archives = await readFile(htmlPath('/archives/'), 'utf8');
 const archiveTOCs = [...archives.matchAll(/<nav\b[^>]*\bdata-blog-archive-toc(?=[\s=>])[^>]*>([\s\S]*?)<\/nav>/g)];
 assert.ok(archiveTOCs.length > 0, 'Archives must render its local year navigation');
-const archiveHeadings = new Set([...archives.matchAll(/<h1\b[^>]*\bid="([^"]+)"/g)].map((match) => match[1]));
+const archiveHeadings = new Set([...archives.matchAll(/<h2\b[^>]*\bid="([^"]+)"/g)].map((match) => match[1]));
 for (const [, navigation] of archiveTOCs) {
   const links = [...navigation.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map((match) => match[1]);
   assert.equal(links.length, content.categories.length, 'Archives must retain every category in its year navigation');
@@ -151,7 +151,6 @@ for (const url of ['/index.xml', '/posts/index.xml', '/weekly/index.xml', '/link
 assertRobotsPolicy(await readFile(path.join(output, 'robots.txt'), 'utf8'), environment);
 const sitemap = await readFile(path.join(output, 'sitemap.xml'), 'utf8');
 assert.match(sitemap, /<urlset\b/); assertXMLSiteURLs(sitemap, 'sitemap.xml');
-for (const url of [...urls].filter(url => !/\/page\/\d+\/$/.test(url))) assert.ok(sitemap.includes(`<loc>${publicURL(url)}</loc>`), `Canonical route missing from sitemap: ${url}`);
 const notFound = await readFile(path.join(output, '404.html'), 'utf8');
 assert.match(notFound, /页面未找到/); assertComments(notFound, false, '/404.html');
 // The 404 body answers every missing URL, so it must not claim an address or article.
@@ -209,11 +208,36 @@ const buildSummary = JSON.parse(await readFile(path.join(root, '.generated/build
 assert.equal(buildSummary.redirects, workerRedirects.length, 'Build summary must count all Worker sources');
 assert.equal(buildSummary.staticRedirects, redirects.length, 'Build summary must count static aliases separately');
 const locations = sitemapLocations(sitemap);
+assert.deepEqual(new Set(locations), new Set(allPublicRoutes
+  .filter(route => route.url !== '/email/unsubscribe/')
+  .map(route => publicURL(route.url))), 'Sitemap must list every self-canonical page except the noindex email settings page');
+const email = await readFile(htmlPath('/email/unsubscribe/'), 'utf8');
+assert.match(email, /<meta\b[^>]*name="robots"[^>]*content="noindex/, 'Email settings must stay noindex');
+await access(path.join(output, new URL(defaultSocialImage).pathname));
 // Workers Builds 3ba1e083 died here: Promise.all opened every sitemap page at once
 // and hit EMFILE at index 1003 (dist/posts/.../index.html, nofile around 1024).
 // Every location is still read and checked; only the number of simultaneous opens is capped.
 const sitemapReadConcurrency = 32;
-const canonicals = new Map(await mapLimit(locations, sitemapReadConcurrency, async loc => [loc, canonicalLinks(await readFile(htmlPath(new URL(loc).pathname), 'utf8'))]));
+const canonicals = new Map(await mapLimit(locations, sitemapReadConcurrency, async loc => {
+  const url = new URL(loc).pathname;
+  const html = await readFile(htmlPath(url), 'utf8');
+  assertHtmlIndexing(html, environment, url);
+  const nodes = descendants(parse(html));
+  const headings = nodes.filter(node => node.tagName === 'h1');
+  assert.equal(headings.length, 1, `Expected a single H1: ${url}`);
+  assert.ok(normalizeText(textContent(headings[0])), `H1 must have text: ${url}`);
+  const meta = new Map(nodes.filter(node => node.tagName === 'meta').map(node => {
+    const { property, content } = attributes(node);
+    return [property, content];
+  }));
+  for (const property of ['og:title', 'og:type', 'og:description', 'og:image', 'og:url']) {
+    assert.ok(meta.get(property)?.trim(), `Missing ${property}: ${url}`);
+  }
+  assert.equal(meta.get('og:url'), loc, `Open Graph URL must match the canonical: ${url}`);
+  assert.match(meta.get('og:image'), /^https?:\/\//, `Open Graph image must have a public URL: ${url}`);
+  if (url === '/') assert.equal(meta.get('og:image'), defaultSocialImage, 'Home must have a branded share image');
+  return [loc, canonicalLinks(html)];
+}));
 assertSitemapLocations(locations, { canonicalOf: loc => canonicals.get(loc), redirects: [...redirects, ...workerRedirects] });
 const renderedPages = [];
 for (const route of allPublicRoutes) renderedPages.push({ source: route.url, url: route.url, html: await readFile(htmlPath(route.url), 'utf8') });

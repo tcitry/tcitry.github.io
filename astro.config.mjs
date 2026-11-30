@@ -7,7 +7,7 @@ import tailwindcss from '@tailwindcss/vite';
 import sentry from '@sentry/astro';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { rehypeBlogCodeBlocks, remarkBlogCodeSource } from './src/lib/markdown.mjs';
+import { rehypeBlogCodeBlocks, rehypeBlogSectionHeadings, remarkBlogCodeSource } from './src/lib/markdown.mjs';
 import { loadReaderEnvironment, readProductionReaderConfig } from './scripts/reader-config.mjs';
 import { readerBuildIntegration } from './scripts/reader-build.mjs';
 
@@ -31,7 +31,7 @@ export default defineConfig({
   markdown: { syntaxHighlight: false },
   integrations: [readerBuildIntegration({ root: fileURLToPath(new URL('.', import.meta.url)), production, readerConfig }), astroBook({
     search: { glob: '{docs,posts,weekly}/**/*.html', rootSelector: 'main' },
-    markdown: { code: false, remarkPlugins: [remarkBlogCodeSource], rehypePlugins: [rehypeBlogCodeBlocks] },
+    markdown: { code: false, remarkPlugins: [remarkBlogCodeSource], rehypePlugins: [rehypeBlogSectionHeadings, rehypeBlogCodeBlocks] },
   }), react(), svelte(), sentry({
     org: readerEnv.SENTRY_ORG,
     project: readerEnv.SENTRY_PROJECT,
