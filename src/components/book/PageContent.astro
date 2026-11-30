@@ -59,7 +59,6 @@ const cloudSize = (count: number) => {
 </> : isArchive || isPostList || isLinksList ? <>
   <TagsNavbar url={page.url} tags={tags} />
   <h1 class="sr-only">{page.title}</h1>
-  {isArchive && <p class="mb-4 text-sm"><a href="/docs/">文档目录</a> · <a href="/categories/">按年份浏览</a></p>}
   {groups(entries, isLinksList ? 'month' : 'year').map((group) => <section>
     <h2 class="text-[dimgray]" id={group.key}>{group.key}</h2>
     <div class="posts" data-pagefind-body>
