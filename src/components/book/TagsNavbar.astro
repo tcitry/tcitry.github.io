@@ -9,5 +9,6 @@ const items = [
   { label: 'Recommended', href: termURL('Recommended'), badge: { label: 'R', class: 'recommended-title' } },
   { label: 'Reading', href: termURL('读书笔记') }, { label: '项目分析', href: termURL('项目分析') },
 ];
+if (url.startsWith('/archives/')) items.push({ label: '最近更新', href: '/archives/recent/' });
 ---
 <Tabs items={items} current={url} />

@@ -19,7 +19,8 @@ assert.ok(['production', 'preview'].includes(environment), 'Verification environ
 const content = JSON.parse(await readFile(path.join(root, '.generated/content.json'), 'utf8'));
 assert.deepEqual(content.diagnostics.warnings.filter(warning => warning.startsWith('Unresolved relref')), [], 'Every prose relref must resolve before publishing');
 const routes = JSON.parse(await readFile(path.join(root, '.generated/routes.json'), 'utf8'));
-assertRecentUpdates(JSON.parse(await readFile(path.join(output, 'search/recent.json'), 'utf8')), routes);
+const searchRecentUpdates = JSON.parse(await readFile(path.join(output, 'search/recent.json'), 'utf8'));
+assertRecentUpdates(searchRecentUpdates, routes);
 assert.deepEqual(caseVariantDirectoryConflicts(routes.map(route => route.url)), [],
   'Route directories that differ only in case collapse on a case-insensitive build host');
 const legacy = JSON.parse(await readFile(path.join(root, 'scripts/legacy-routes.json'), 'utf8'));
@@ -136,6 +137,24 @@ assert.ok(!urls.has('/modified/'), 'LastModified must not remain a canonical rou
   assert.match(home, /href="\/apple-touch-icon.png"/, 'iOS requests /apple-touch-icon.png; the page must name that file');
 }
 const archives = await readFile(htmlPath('/archives/'), 'utf8');
+assert.match(archives, /<a href="\/archives\/recent\/">最近更新<\/a>/, 'Archives must link to recent updates');
+const recentUpdatePage = await readFile(htmlPath('/archives/recent/'), 'utf8');
+const recentUpdateList = descendants(parse(recentUpdatePage)).find(node => Object.hasOwn(attributes(node), 'data-blog-recent-updates'));
+assert.ok(recentUpdateList, 'Recent updates must render static article rows');
+const recentUpdateRows = (recentUpdateList.childNodes || []).filter(node => attributes(node).class?.split(/\s+/).includes('post'));
+assert.ok(recentUpdateRows.length <= 100, 'Recent updates must contain at most 100 articles');
+const actualRecent = recentUpdateRows.map(row => {
+  const nodes = descendants(row);
+  return {
+    url: publicURL(attributes(nodes.find(node => node.tagName === 'a')).href),
+    updated: attributes(nodes.find(node => node.tagName === 'time')).datetime,
+  };
+});
+assert.equal(new Set(actualRecent.map(entry => entry.url)).size, actualRecent.length, 'Recent updates must not repeat articles');
+assert.ok(actualRecent.every((entry, index) => Number.isFinite(Date.parse(entry.updated)) && (!index || entry.updated <= actualRecent[index - 1].updated)),
+  'Recent updates must be sorted newest first');
+assert.deepEqual(actualRecent.slice(0, searchRecentUpdates.length), searchRecentUpdates.map(({ url, updated }) => ({ url: publicURL(url), updated })),
+  'Recent updates must start with the same articles as search suggestions');
 const archiveTOCs = [...archives.matchAll(/<nav\b[^>]*\bdata-blog-archive-toc(?=[\s=>])[^>]*>([\s\S]*?)<\/nav>/g)];
 assert.ok(archiveTOCs.length > 0, 'Archives must render its local year navigation');
 const archiveHeadings = new Set([...archives.matchAll(/<h2\b[^>]*\bid="([^"]+)"/g)].map((match) => match[1]));
