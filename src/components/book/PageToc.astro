@@ -36,7 +36,7 @@ const termItems = terms.map((term) => ({
   : page.type === 'weekly' && page.kind === 'page' ? <nav><LinkRows items={weeklies.map((item) => ({ href: item.url, label: item.title, dateLabel: displayDate(item, 'month'), active: item.id === page.id }))} /></nav>
   : page.type === 'links' && listing ? <nav><p class="text-[dimgray]">共 {view.entries.length} 篇转载，通过 <a href="/links/index.xml">RSS</a> 订阅</p><TermList items={groups(view.entries, 'month').map((group) => ({ href: `#${group.key}`, label: group.key, count: group.pages.length }))} /></nav>
   : listing || isTags || isCategory ? <nav data-blog-archive-toc={isArchive || undefined}>
-    {showCategories && <p class="text-[dimgray]">共 {countPages.length} 篇，{countPages.reduce((sum, item) => sum + item.wordCount, 0)} 字{isArchive && <>，{archiveYears} 年 · <a href="/categories/">按年份浏览</a></>}</p>}
+    {showCategories && <p class="text-[dimgray]">共 {countPages.length} 篇，{countPages.reduce((sum, item) => sum + item.wordCount, 0)} 字{isArchive && <>，<a href="/categories/" aria-label="按年份浏览">{archiveYears}</a></>}</p>}
     <TermList title={!showCategories ? 'Tags' : undefined} total={!showCategories ? tags.length : undefined} items={termItems} />
   </nav> : <nav id="TableOfContents">
     <HeadingTree nodes={headingTree(page.headings)} />
