@@ -139,8 +139,10 @@ const archives = await readFile(htmlPath('/archives/'), 'utf8');
 const archiveTOCs = [...archives.matchAll(/<nav\b[^>]*\bdata-blog-archive-toc(?=[\s=>])[^>]*>([\s\S]*?)<\/nav>/g)];
 assert.ok(archiveTOCs.length > 0, 'Archives must render its local year navigation');
 const archiveHeadings = new Set([...archives.matchAll(/<h2\b[^>]*\bid="([^"]+)"/g)].map((match) => match[1]));
+const archiveYearCount = [...archiveHeadings].filter(heading => /^\d{4}$/.test(heading)).length;
 for (const [, navigation] of archiveTOCs) {
-  const links = [...navigation.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map((match) => match[1]);
+  const links = [...navigation.matchAll(/<a\b[^>]*\bhref="(#[^"]+)"/g)].map((match) => match[1]);
+  assert.ok(navigation.includes(`，${archiveYearCount} 年 · <a href="/categories/">按年份浏览</a>`), 'Archive statistics must count rendered years and link to Categories');
   assert.equal(links.length, content.categories.length, 'Archives must retain every category in its year navigation');
   for (const term of content.categories) {
     assert.ok(links.includes(`#${term.name}`), `Archives category must scroll within the page: ${term.name}`);
