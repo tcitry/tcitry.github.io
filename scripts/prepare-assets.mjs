@@ -35,8 +35,14 @@ await copyTree(themeIcons, path.join(output, 'book-icons'));
 await publishIconAliases(output, themeIcons);
 await publishKatexAssets(output, resolveKatexDist());
 // Only explicitly publishable assets; never copy the private content checkout wholesale.
+// Blog/static is optional now that media lives in Cloudflare R2; a content
+// checkout without it must not fail the build.
 const blogStatic = path.join(blog, 'static');
-for (const entry of await readdir(blogStatic, { withFileTypes: true })) {
+const blogStaticEntries = await readdir(blogStatic, { withFileTypes: true }).catch((error) => {
+  if (error && error.code === 'ENOENT') return [];
+  throw error;
+});
+for (const entry of blogStaticEntries) {
   if (entry.isSymbolicLink()) continue;
   if (entry.isDirectory() && entry.name === 'demos') {
     await mkdir(path.join(output, 'demos'), { recursive: true });
