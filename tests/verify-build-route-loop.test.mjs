@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { hasAuthoredHtml } from '../src/components/book/helpers.ts';
+import { docsSectionRoot } from '../src/lib/docs-navigation.mjs';
 
 const source = readFileSync(new URL('../scripts/verify-build.mjs', import.meta.url), 'utf8');
 const loopStart = source.indexOf('for (const route of routes)');
@@ -12,6 +13,7 @@ const injected = [
   'readFile', 'htmlPath', 'checkPage', 'assertDocsSidebarScope', 'sidebarLinkKeys',
   'scopeDocsNavigation', 'docsNavigation', 'assert', 'hasAuthoredHtml', 'assertComments',
   'assertMdxPage', 'descendants', 'parse', 'attributes', 'textContent', 'normalizeText',
+  'docsSectionRoot',
 ];
 
 function createRun(htmlFor) {
@@ -36,6 +38,7 @@ function createRun(htmlFor) {
     attributes() { throw new Error('attributes should not run in this dry run'); },
     textContent() { throw new Error('textContent should not run in this dry run'); },
     normalizeText() { throw new Error('normalizeText should not run in this dry run'); },
+    docsSectionRoot,
   };
   const run = new AsyncFunction('routes', 'pages', 'content', 'environment', 'counts', ...injected, `'use strict';\n${loopSource}`);
   return async (routes, pageList, environment = 'preview') => {

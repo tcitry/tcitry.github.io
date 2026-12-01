@@ -1,6 +1,6 @@
 import generated from '../../.generated/content.json';
 import { ARCHIVE_PAGE_SIZE, archiveYears, datedArchivePages } from './archive-listing';
-import { buildDocsNavigation, byDate, byMenu, compareLegacyTitles, scopeDocsNavigation } from './docs-navigation.mjs';
+import { buildDocsNavigation, byDate, byMenu, compareLegacyTitles, docsSectionRoot, scopeDocsNavigation } from './docs-navigation.mjs';
 import type { ContentPage, PageView, SiteContent, TaxonomyTerm } from './types';
 export { compareLegacyTitles, byDate };
 
@@ -30,7 +30,15 @@ function entriesFor(page: ContentPage): ContentPage[] {
     if (page.url === '/posts/') return regularPages.filter(p => ['posts', 'weekly'].includes(p.type) && p.date).sort(byDate);
     if (page.url === '/weekly/') return regularPages.filter(p => p.type === 'weekly' && p.date).sort(byDate);
     if (page.url === '/links/') return regularPages.filter(p => p.type === 'links').sort(byDate);
-    if (page.section === 'docs') return content.pages.filter(p => p.parent === page.id || p.parent === page.url || p.parent === page.source).filter(p => !p.hidden).sort(byMenu);
+    if (page.section === 'docs') {
+      const sectionRoot = docsSectionRoot(page.url);
+      return content.pages.filter((child) => {
+        if (child.hidden || (child.parent !== page.id && child.parent !== page.url && child.parent !== page.source)) return false;
+        const childSection = docsSectionRoot(child.url);
+        // A public URL in another top-level docs section is not a child of this one.
+        return !sectionRoot || !childSection || childSection === sectionRoot;
+      }).sort(byMenu);
+    }
     return regularPages.filter(p => p.section === page.section && p.url.startsWith(page.url)).sort(byDate);
   }
   return [];

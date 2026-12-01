@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { parseArgs } from 'node:util';
 import { parse, parseFragment } from 'parse5';
 import { assetPathname, defaultSocialImage, publicURL } from '../src/lib/public-url.mjs';
-import { buildDocsNavigation, scopeDocsNavigation } from '../src/lib/docs-navigation.mjs';
+import { buildDocsNavigation, docsSectionRoot, scopeDocsNavigation } from '../src/lib/docs-navigation.mjs';
 import { displayDate, hasAuthoredHtml, sidebarLinkKeys } from '../src/components/book/helpers.ts';
 import { assertDocsSidebarScope } from './lib/docs-sidebar.mjs';
 import { generateRouteRedirects } from './route-redirects.mjs';
@@ -116,7 +116,12 @@ for (const route of routes) {
   }
   const page = pages.get(route.id);
   if (page?.section === 'docs' && page.kind === 'section' && !page.hidden && !hasAuthoredHtml(page.html)) {
-    const children = content.pages.filter(child => !child.hidden && child.id !== page.id && (child.parent === page.url || child.parent === page.id || child.parent === page.source));
+    const sectionRoot = docsSectionRoot(page.url);
+    const children = content.pages.filter((child) => {
+      if (child.hidden || child.id === page.id || (child.parent !== page.url && child.parent !== page.id && child.parent !== page.source)) return false;
+      const childSection = docsSectionRoot(child.url);
+      return !sectionRoot || !childSection || childSection === sectionRoot;
+    });
     if (children.length) assert.match(html, /data-docs-folder-index/, `Empty docs folder must list its children: ${route.url}`);
   }
   if (environment === 'production') {
