@@ -104,6 +104,7 @@
 .section .event[data-timeline-kind="link"] { --event-tone: var(--accent); }
 .section .event[data-timeline-kind="star"] { --event-tone: light-dark(#956110, #e8b65c); }
 .section .event[data-timeline-kind="x"] { --event-tone: light-dark(#1a56a8, #8eb4ef); }
+.section .event[data-timeline-kind="like"] { --event-tone: light-dark(#c4324a, #ff9aab); }
 .section .event[data-timeline-kind="publish"] { --event-tone: light-dark(#0f6e8a, #7ec8dc); }
 .section .event[data-timeline-kind="weekly"] { --event-tone: light-dark(#8d3d4a, #e7a0ad); }
 .section .event[data-timeline-kind="repository"],
@@ -149,6 +150,23 @@
 .section .authored :is(img, video, iframe) { max-width: 100%; }
 .section .authored :is(pre, .table-scroll) { max-width: 100%; overflow-x: auto; }
 .section .authored pre { white-space: pre; overflow-wrap: normal; }
+/* Official markers, whether paragraphs or headings, read as entry titles.
+   The first element in the card stays flush; later titles open a new block. */
+.section .authored :is(p, h1, h2, h3, h4, h5, h6)[data-timeline-entry-title] {
+  margin: 0 0 0.4rem;
+  padding: 0;
+  border: 0;
+  color: var(--foreground);
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.45;
+}
+.section .authored :is(p, h1, h2, h3, h4, h5, h6)[data-timeline-entry-title]::before { content: none; }
+.section .authored > :is(p, h1, h2, h3, h4, h5, h6)[data-timeline-entry-title]:not(:first-child) {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
 /* Hub lists are related reading. Keep every link, but do not draw them as sibling publish cards. */
 .section .event[data-timeline-hub] .authored :is(ul, ol) {
   display: flex;

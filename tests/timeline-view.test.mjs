@@ -34,6 +34,8 @@ const html = renderToStaticMarkup(createElement(TimelineView, {items: [
   {id: 'publish-caption', label: '2026-10-25', html: `<p>📝 Published on site</p><p><a href="https://example.com/primary">https://example.com/primary</a></p><p>当天说明。</p><p>关联阅读</p><ul><li><a href="https://example.com/related">相关文章</a> — 补充</li></ul>`},
   {id: 'publish-solo', label: '2026-10-26', html: '<p>📝 Published on site</p><p><a href="https://example.com/only">https://example.com/only</a></p>'},
   {id: 'plain', label: '2026-10-27', html: '<p>关联阅读</p><ul><li><a href="https://example.com/plain">普通链接</a></li></ul>'},
+  {id: 'like', label: '2026-10-28', html: '<h3><a class="anchor" href="#liked-on-x">#</a>❤️ Liked on X</h3><p><a href="https://x.com/example/status/99">https://x.com/example/status/99</a></p><p>我看到了 ❤️ Liked on X 字样。</p><p><code>❤️ Liked on X</code></p>'},
+  {id: 'like-star', label: '2026-10-29', html: '<p>❤️ Liked on X</p><p><a href="https://x.com/example/status/100">https://x.com/example/status/100</a></p><h3>⭐ Starred Github Repo<a class="anchor" href="#starred">#</a></h3><p><a href="https://github.com/example/project">https://github.com/example/project</a></p>'},
 ]}));
 
 function event(id) {
@@ -97,5 +99,46 @@ test('timeline hubs keep every related article link and X posts stay a single st
   assert.match(starred, /1 个链接/);
   assert.doesNotMatch(starred, /data-timeline-hub/);
   assert.doesNotMatch(html, /chat-source|data-slot="disclosure"|data-timeline-related=/);
-  assert.equal(html.match(/<svg\b/g)?.length, 8);
+  assert.equal(html.match(/<svg\b/g)?.length, 10);
+});
+
+test('liked days use the Heart icon and every official marker is an entry title', () => {
+  const liked = event('like');
+  assert.match(liked, /data-timeline-kind="like"/);
+  assert.match(liked, /X 点赞/);
+  assert.match(liked, /1 个链接/);
+  assert.doesNotMatch(liked, /X 发布|链接收录|data-timeline-hub|data-timeline-related-caption/);
+  assert.match(liked, /M1\.633 2\.796/);
+  assert.match(liked, /<h3 data-timeline-entry-title=""><a class="anchor" href="#liked-on-x">#<\/a>❤️ Liked on X<\/h3>/);
+  assert.equal(liked.match(/data-timeline-entry-title/g)?.length, 1);
+  assert.match(liked, /<p>我看到了 ❤️ Liked on X 字样。<\/p>/);
+  assert.match(liked, /<p><code>❤️ Liked on X<\/code><\/p>/);
+
+  const mixed = event('like-star');
+  assert.match(mixed, /data-timeline-kind="star"/);
+  assert.match(mixed, /GitHub Star/);
+  assert.match(mixed, /m9\.194 5/);
+  assert.doesNotMatch(mixed, /M1\.633 2\.796|X 点赞|data-timeline-hub/);
+  assert.match(mixed, /<p data-timeline-entry-title="">❤️ Liked on X<\/p>/);
+  assert.match(mixed, /<h3 data-timeline-entry-title="">⭐ Starred Github Repo<a class="anchor" href="#starred">#<\/a><\/h3>/);
+  assert.equal(mixed.match(/data-timeline-entry-title/g)?.length, 2);
+
+  const posted = event('x');
+  assert.match(posted, /data-timeline-kind="x"/);
+  assert.match(posted, /X 发布/);
+  assert.match(posted, /M13\.5 8a5\.5/);
+  assert.doesNotMatch(posted, /X 点赞|M1\.633 2\.796/);
+  assert.match(posted, /<p data-timeline-entry-title="">🐦 Posted on X<\/p>/);
+
+  const caption = event('publish-caption');
+  assert.match(caption, /<p data-timeline-entry-title="">📝 Published on site<\/p>/);
+  assert.match(caption, /<p data-timeline-related-caption="">关联阅读<\/p>/);
+  assert.equal(caption.match(/data-timeline-entry-title/g)?.length, 1);
+  assert.equal(caption.match(/data-timeline-related-caption/g)?.length, 1);
+  assert.doesNotMatch(caption, /data-timeline-entry-title=""[^>]*data-timeline-related-caption|data-timeline-related-caption=""[^>]*data-timeline-entry-title/);
+
+  assert.doesNotMatch(event('plain'), /data-timeline-entry-title/);
+  for (const id of ['publish', 'weekly', 'star', 'publish-day', 'publish-solo']) {
+    assert.match(event(id), /data-timeline-entry-title/, id);
+  }
 });
