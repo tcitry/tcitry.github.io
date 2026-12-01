@@ -3,6 +3,7 @@ import SEO from '@tcitry/astro-book/components/SEO';
 import '../styles/tailwind.css';
 import { defaultSocialImage, publicURL } from '../lib/public-url.mjs';
 import { pageRobots } from '../lib/seo-indexing.mjs';
+import Context7Ask from '../components/Context7Ask.astro';
 
 interface Props {
   title: string;
@@ -21,6 +22,7 @@ const robots = pageRobots({
 <html lang="zh-CN" data-mode="light">
   <head>
     <meta charset="utf-8" />
+    <Context7Ask part="head" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light" />
     <link rel="icon" href="data:," />
@@ -30,6 +32,7 @@ const robots = pageRobots({
     <slot name="head" />
   </head>
   <body class:list={['m-0 min-w-0 [color-scheme:light]', bodyClass]} data-astro-demo={path}>
+    <Context7Ask part="body" />
     <slot />
   </body>
 </html>

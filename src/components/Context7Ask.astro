@@ -1,0 +1,8 @@
+---
+import { CONTEXT7_ASK_SITE_KEY, context7AskHiddenNote } from '../lib/context7-ask.mjs';
+
+interface Props { part: 'head' | 'body' }
+const { part } = Astro.props;
+---
+{part === 'head' && <meta name="context7-site-verification" content={CONTEXT7_ASK_SITE_KEY} />}
+{part === 'body' && <Fragment set:html={context7AskHiddenNote()} />}
