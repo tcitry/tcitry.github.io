@@ -110,6 +110,10 @@ for (const route of routes) {
   if (route.url === '/archives/' || /^\/archives\/\d{4}\/$/.test(route.url) || /^\/categories\/\d{4}\/$/.test(route.url)) {
     assert.doesNotMatch(html, /\/page\/\d+\//, `Listing pagination must not render: ${route.url}`);
   }
+  if (/^\/archives\/\d{4}\/$/.test(route.url)) {
+    assert.doesNotMatch(html, /data-archive-limit-note/, `Year archive must list every article without the index cap note: ${route.url}`);
+    assert.doesNotMatch(html, /查看\s*\d{4}\s*年全部\s*→/, `Year archive must not use the retired year-all footer: ${route.url}`);
+  }
   const page = pages.get(route.id);
   if (page?.section === 'docs' && page.kind === 'section' && !page.hidden && !hasAuthoredHtml(page.html)) {
     const children = content.pages.filter(child => !child.hidden && child.id !== page.id && (child.parent === page.url || child.parent === page.id || child.parent === page.source));
@@ -163,6 +167,16 @@ const archivePosts = descendants(parse(archives)).find(node => attributes(node).
 const archiveRows = (archivePosts?.childNodes || []).filter(node => attributes(node).class?.split(/\s+/).includes('post'));
 assert.ok(archiveRows.length > 0 && archiveRows.length <= 200, 'Archive index shows at most the latest 200 articles');
 assert.doesNotMatch(archives, /href="\/archives\/page\//, 'Archive index must not paginate');
+assert.doesNotMatch(archives, /查看\s*\d{4}\s*年全部/, 'Archive index must not offer a year-all footer link');
+{
+  const datedArchiveTotal = content.pages.filter(page => page.kind === 'page' && ['docs', 'posts', 'weekly'].includes(page.type) && page.date).length;
+  if (datedArchiveTotal > 200) {
+    assert.match(archives, /data-archive-limit-note[^>]*>\s*仅展示最新 200 篇\s*</, 'Archive index notes that only the latest 200 articles are shown');
+    assert.equal(archiveRows.length, 200, 'A capped archive index shows exactly 200 articles');
+  } else {
+    assert.doesNotMatch(archives, /data-archive-limit-note/, 'Archive index hides the cap note when every dated article fits');
+  }
+}
 const archiveDates = archiveRows.map(row => Date.parse(attributes(descendants(row).find(node => node.tagName === 'time')).datetime));
 assert.equal(new Set(archiveRows.map(row => attributes(descendants(row).find(node => node.tagName === 'a')).href)).size, archiveRows.length, 'Archive index must not repeat articles');
 assert.ok(archiveDates.every((value, index) => Number.isFinite(value) && (!index || value <= archiveDates[index - 1])), 'Archive index is newest publication first');
