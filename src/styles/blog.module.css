@@ -36,7 +36,12 @@
 .site :global(.tags-title) { @apply border border-solid border-[#74aa9c] [font-size:small] font-bold text-[#74aa9c]; }
 .site :global(.weekly-title) { @apply border border-solid border-[#20b2aa] bg-[#20b2aa] [font-size:small] font-bold text-[#ffffe0]; }
 :global(html.dark) .site :global(.weekly-title) { @apply border-[#008080] bg-[#008080]; }
+.site :global(h2[data-post-year]) { scroll-margin-top: 5rem; }
 .site :global(.post-after) { @apply [font-size:small] leading-[1.4em] text-[dimgray]; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :global(html:has(body.book-kind-section.book-type-posts)) { scroll-behavior: smooth; }
+}
 .site :global(.post-meta) { @apply mb-4 flex flex-col gap-1; }
 .site :global(.post-meta__stats),
 .site :global(.post-meta__tags) { @apply m-0 [overflow-wrap:anywhere]; }

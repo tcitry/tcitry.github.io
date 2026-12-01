@@ -92,7 +92,7 @@ const cloudSize = (count: number) => {
   <TagsNavbar url={page.url} tags={tags} />
   <h1 class="sr-only">{page.title}</h1>
   {groups(entries, isLinksList ? 'month' : 'year').map((group) => <section>
-    <h2 class="text-[dimgray]" id={group.key}>{group.key}</h2>
+    <h2 class="text-[dimgray]" id={group.key} data-post-year={isPostList ? group.key : undefined}>{group.key}</h2>
     <div class="posts" data-pagefind-body>
       {group.pages.map((item) => <ArchivePostRow item={articleItem(item, tags, { showSummary: isLinksList, showBreadcrumb: false })} />)}
     </div>

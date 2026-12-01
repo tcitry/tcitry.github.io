@@ -19,7 +19,8 @@ const isTags = page.section === 'tags' || page.url.startsWith('/tags/');
 const showArchiveNav = isArchiveIndexPath(page.url) || page.type === 'archives-year';
 const activeArchiveYear = archiveYearFromPath(page.url);
 const showArchiveYears = showArchiveNav || isCategory;
-const showCategories = isCategory || page.kind === 'taxonomy' || page.url === '/posts/';
+const isPostIndex = page.url === '/posts/';
+const showCategories = isCategory || page.kind === 'taxonomy';
 const countPages = regular.filter((item) => ['docs', 'posts', 'weekly'].includes(item.type) && dateText(item.date));
 const categoryYearCount = showArchiveYears ? groups(countPages, 'year').filter(({ key }) => /^\d{4}$/.test(key)).length : 0;
 const pagesById = new Map(allPages.map((item) => [item.id, item]));
@@ -42,7 +43,9 @@ const termItems = terms.map((term) => ({
 {page.type === 'timeline' || page.section === 'timeline' ? <nav><LinkRows items={timelineBlocks(timeline).map((block) => ({ href: `#${block.id}`, label: block.title }))} dateLinks /></nav>
   : page.type === 'weekly' && page.kind === 'page' ? <nav><LinkRows items={weeklies.map((item) => ({ href: item.url, label: item.title, dateLabel: displayDate(item, 'month'), active: item.id === page.id }))} /></nav>
   : page.type === 'links' && listing ? <nav><p class="text-[dimgray]">共 {view.entries.length} 篇转载，通过 <a href="/links/index.xml">RSS</a> 订阅</p><TermList items={groups(view.entries, 'month').map((group) => ({ href: `#${group.key}`, label: group.key, count: group.pages.length }))} /></nav>
-  : showArchiveNav ? <nav data-blog-archive-toc>
+  : isPostIndex ? <nav id="TableOfContents" data-blog-posts-toc>
+    <HeadingTree nodes={headingTree(page.headings)} />
+  </nav> : showArchiveNav ? <nav data-blog-archive-toc>
     <p class="text-[dimgray]">共 {countPages.length} 篇，{countPages.reduce((sum, item) => sum + item.wordCount, 0)} 字，跨 <a href="/categories/" aria-label="按年份浏览">{yearGroups.length}</a> 年</p>
     <TermList items={yearItems} />
   </nav> : listing || isTags || isCategory ? <nav>
