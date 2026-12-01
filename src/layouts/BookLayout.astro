@@ -7,7 +7,7 @@ import docsIcon from '@gravity-ui/icons/svgs/book-open.svg?url';
 import githubIcon from '@gravity-ui/icons/svgs/logo-github.svg?url';
 import type { NavigationItem } from '@tcitry/astro-book/types';
 import type { ContentPage, NavigationNode, TaxonomyTerm } from '../lib/types';
-import { bookTitle, headTitle, dateText, flattenNavigation, includesPage, param } from '../components/book/helpers';
+import { bookTitle, headTitle, dateText, flattenNavigation, includesPage, isNavigationNode, navigationHref, param, scopeNavigationForPage } from '../components/book/helpers';
 import '../styles/tailwind.css';
 import '../styles/floating-scrollbars.css';
 import '../styles/reader-annotations.css';
@@ -29,6 +29,7 @@ const production = import.meta.env.PUBLIC_SITE_ENV === 'production';
 const description = page.description || page.summary.slice(0, 180) || "LYon's Blog offers insights on algorithms, coding, technology, and personal reflections. Explore tutorials, resources, and more.";
 const coverImage = page.image.trim() ? new URL(page.image.trim(), siteOrigin).href : undefined;
 const tocHTML = Astro.slots.has('toc') ? await Astro.slots.render('toc') : '';
+// Previous/next follow the full docs order. The sidebar below receives only the active branch.
 const docs = flattenNavigation(navigation);
 const index = docs.findIndex((item) => item.id === page.id);
 const pageLink = (item?: ContentPage) => item ? { title: bookTitle(item), url: item.url } : undefined;
@@ -48,10 +49,10 @@ const articleSchema = article ? {
 } : undefined;
 const menu = [['/archives/', '✔️ Archives'], ['/tags/', '🏷️ Tags'], ['/weekly/', '🔥 Weekly'], ['/timeline/', '⏳ Timeline'], ['/links/', '🔗 Links'], ['/portfolio/', '📱 Portfolio'], ['/about/', '👨‍💻 About'], ['/labs/', '🧪 Labs']];
 const toNavigation = (nodes: NavigationNode[]): NavigationItem[] => nodes
-  .filter(({ page }) => !page.hidden && (page.kind !== 'page' || Boolean(page.html)))
+  .filter(isNavigationNode)
   .map((node) => ({
     id: node.page.id, label: bookTitle(node.page),
-    href: node.page.collapse && !node.page.html ? undefined : String(param(node.page, 'bookHref') || node.page.url),
+    href: navigationHref(node.page),
     icon: param(node.page, 'bookIcon') ? `/book-icons/${param(node.page, 'bookIcon')}.svg` : undefined,
     active: node.page.id === page.id, expanded: includesPage(node, page.id),
     collapsible: node.page.collapse, flat: Boolean(param(node.page, 'bookFlatSection')),
@@ -71,7 +72,7 @@ const site = {
   components={{Search: BlogSearch}}
   code={false}
   page={{ title, url: page.url, headings: page.headings, toc: page.toc, bodyClass: `${blogStyles.site} ${codeStyles.scope} blog-chat-layout book-kind-${page.kind} book-type-${page.type}${page.layout ? ` book-layout-${page.layout}` : ''}` }}
-  navigation={toNavigation(navigation)} previous={previous} next={next}
+  navigation={toNavigation(scopeNavigationForPage(navigation, page))} previous={previous} next={next}
   seo={{ title, openGraphTitle: pageNumber > 1 ? title : page.title, description, canonical, robots: notFound ? 'noindex' : production && page.type !== 'reader' ? undefined : 'noindex, nofollow', siteName: site.title, locale: 'zh_CN', type: article ? 'article' : 'website', image: notFound ? undefined : coverImage ?? defaultSocialImage, twitterSite: '@tcitry', feeds: [{ title: site.title, href: '/index.xml' }], structuredData: articleSchema }}
   mermaid={{ errorMessage: '图表未能渲染，已保留 Mermaid 源码。' }}
   labels={{ skipToContent: '跳至正文', navigation: '主导航', openNavigation: '打开导航', closeNavigation: '关闭导航', tableOfContents: '目录', openTableOfContents: '打开目录', expandSection: '展开', previousPage: '上一篇', nextPage: '下一篇', search: '搜索博客', closeSearch: '关闭 Esc' }}>
