@@ -151,7 +151,7 @@ test('previous and next still walk the full docs order', () => {
   assert.equal(visible.has('/docs/AI/article/'), false);
 });
 
-test('collapsed folder titles link to their overview page', () => {
+test('collapsed folders without authored prose stay collapse-only, and written overviews stay linked', () => {
   const linked = leaf('linked', 'Title', '/docs/linked/');
   linked.page.params = { linkTitle: '短标题', bookHref: 'https://example.test/docs' };
   const hidden = leaf('hidden', 'Hidden', '/docs/hidden/');
@@ -159,8 +159,18 @@ test('collapsed folder titles link to their overview page', () => {
   const empty = leaf('empty', 'Empty', '/docs/empty/');
   empty.page.html = '';
   const button = section('folder', 'Folder', [linked, hidden, empty], { url: '/docs/folder/' });
-  assert.equal(navigationHref(button.page), '/docs/folder/');
-  assert.deepEqual(sidebarLinkKeys([button]), ['/docs/folder/\nFolder', 'https://example.test/docs\n短标题']);
+  button.page.section = 'docs';
+  assert.equal(navigationHref(button.page), undefined);
+  assert.deepEqual(sidebarLinkKeys([button]), ['\nFolder', 'https://example.test/docs\n短标题']);
+  const whitespace = section('blank', 'Blank', [], { url: '/docs/blank/' });
+  whitespace.page.section = 'docs';
+  whitespace.page.html = '<p> &nbsp; </p>';
+  assert.equal(navigationHref(whitespace.page), undefined);
+  const written = section('written', 'Written', [], { url: '/docs/written/' });
+  written.page.section = 'docs';
+  written.page.html = '<p>这一节介绍目录里的文档。</p>';
+  assert.equal(navigationHref(written.page), '/docs/written/');
+  assert.deepEqual(sidebarLinkKeys([written]), ['/docs/written/\nWritten']);
 });
 
 test('C-C++ sidebar hrefs match when rendering percent-encodes plus, spaces, and CJK segments', () => {
@@ -176,7 +186,7 @@ test('C-C++ sidebar hrefs match when rendering percent-encodes plus, spaces, and
   const html = `<!doctype html><nav aria-label="主导航"><ul><li><a href="/archives/">Archives</a></li></ul><hr>
     <ul>
       <li><a href="/docs/">Docs</a></li>
-      <li><a role="button" href="/docs/C-C%2b%2b/">C/C++</a><ul>
+      <li><a role="button">C/C++</a><ul>
       <li><a href="/docs/C-C%2b%2b/00-overview/">Overview</a></li>
       <li><a href="/docs/C-C%2B%2B/%E7%B3%BB%E7%BB%9F%E8%B0%83%E7%94%A8/">系统调用</a></li>
       <li><a href="/docs/C-C%2B%2B/C-%E6%A0%87%E5%87%86%E5%BA%93/">C 标准库</a></li>
@@ -189,7 +199,7 @@ test('C-C++ sidebar hrefs match when rendering percent-encodes plus, spaces, and
     <main><a href="/docs/C-C++/other/">正文链接</a></main>`;
   const expected = sidebarLinkKeys(scopeDocsNavigation([root], syscall.page));
   assert.ok(expected.some(key => key.startsWith('/docs/C-C++/%E7%B3%BB%E7%BB%9F%E8%B0%83%E7%94%A8/\n')));
-  assert.ok(expected.some(key => key.startsWith('/docs/C-C++/\n')));
+  assert.ok(expected.includes('\nC/C++'));
   assertDocsSidebarScope(html, expected, '/docs/C-C++/');
   const rawHtml = html
     .replaceAll('/docs/C-C%2b%2b/', '/docs/C-C++/')
@@ -203,16 +213,16 @@ test('C-C++ sidebar hrefs match when rendering percent-encodes plus, spaces, and
 test('rendered docs sidebar ignores the site menu, footer, and article body', () => {
   const html = `<!doctype html><nav aria-label="主导航"><h2><a href="/">LYon's Blog</a></h2>
     <ul><li><a href="/archives/">Archives</a></li><li><a href="/docs/">Docs</a></li></ul><hr>
-    <ul><li><a href="/docs/">Docs</a></li><li><a href="/docs/Cloudflare/">Cloudflare</a><ul>
+    <ul><li><a href="/docs/">Docs</a></li><li><a role="button">Cloudflare</a><ul>
       <li><a href="/docs/Cloudflare/00-overview/">文档导航</a></li>
-      <li><a href="/docs/Cloudflare/workers/">Workers 与开发工具</a><ul>
+      <li><a role="button">Workers 与开发工具</a><ul>
         <li><a href="/docs/Cloudflare/workers-runtime/">Workers 运行时</a></li>
         <li><a href="/docs/Cloudflare/cloudflare-workers-rate-limiting-api/"><img alt="">Rate Limiting API</a></li>
       </ul></li>
-      <li><a href="/docs/Cloudflare/durable-objects-section/">Durable Objects</a><ul>
+      <li><a role="button">Durable Objects</a><ul>
         <li><a href="/docs/Cloudflare/durable-objects/">Durable Objects 指南</a></li>
       </ul></li>
-      <li><a href="/docs/Cloudflare/workflows-section/">Workflows</a><ul>
+      <li><a role="button">Workflows</a><ul>
         <li><a href="/docs/Cloudflare/workflows/">Workflows 指南</a></li>
       </ul></li>
     </ul></li></ul></nav>

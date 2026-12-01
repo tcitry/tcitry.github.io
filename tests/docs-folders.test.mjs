@@ -1,29 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { adoptDocsFolderParents, missingDocsSectionDirectories } from '../scripts/lib/docs-folders.mjs';
+import { readFileSync } from 'node:fs';
+import { adoptDocsFolderParents } from '../scripts/lib/docs-folders.mjs';
 
-test('every public docs folder without an index is synthesized, including nested folders', () => {
-  const sources = [
-    'docs/_index.md',
-    'docs/AI/_index.md',
-    'docs/AI/article.md',
-    'docs/AI/Skills/guide.md',
-    'docs/Cloudflare/Workers/runtime.md',
-    'docs/Apple/SwiftUI/View/_index.mdx',
-    'docs/Apple/SwiftUI/View/rounded.md',
-    'posts/2026/note.md',
-    'weekly/2026/_index.md',
-  ];
-  assert.deepEqual(missingDocsSectionDirectories(sources), [
-    'docs/AI/Skills',
-    'docs/Apple',
-    'docs/Apple/SwiftUI',
-    'docs/Cloudflare',
-    'docs/Cloudflare/Workers',
-  ]);
+test('content preparation does not synthesize docs folder overview pages', () => {
+  const source = readFileSync(new URL('../scripts/prepare-content.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /missingDocsSectionDirectories/);
+  assert.doesNotMatch(source, /overview route for its children/);
+  assert.match(source, /no synthetic overview route/);
 });
 
-test('a new nested folder adopts only the pages that lived in an ancestor section', () => {
+test('a nested folder adopts only the pages that lived in an ancestor section', () => {
   const skills = { id: '@section:docs/AI/Skills', source: 'docs/AI/Skills/_index.md', url: '/docs/AI/Skills/', kind: 'section', section: 'docs', parent: '/docs/AI/' };
   const ai = { id: 'docs/AI/_index.md', source: 'docs/AI/_index.md', url: '/docs/AI/', kind: 'section', section: 'docs', parent: '/docs/' };
   const guide = { id: 'docs/AI/Skills/guide.md', source: 'docs/AI/Skills/guide.md', url: '/docs/AI/Skills/guide/', kind: 'page', section: 'docs', parent: '/docs/AI/' };
@@ -32,6 +19,13 @@ test('a new nested folder adopts only the pages that lived in an ancestor sectio
   assert.equal(skills.parent, '/docs/AI/');
   assert.equal(guide.parent, '/docs/AI/Skills/');
   assert.equal(moved.parent, '/docs/Other/');
+});
+
+test('a docs page without a section file is not given a parent that does not exist', () => {
+  const guide = { id: 'docs/AI/Skills/guide.md', source: 'docs/AI/Skills/guide.md', url: '/docs/AI/Skills/guide/', kind: 'page', section: 'docs', parent: '/docs/AI/' };
+  const ai = { id: 'docs/AI/_index.md', source: 'docs/AI/_index.md', url: '/docs/AI/', kind: 'section', section: 'docs', parent: '/docs/' };
+  adoptDocsFolderParents([ai, guide]);
+  assert.equal(guide.parent, '/docs/AI/');
 });
 
 test('App is not an ancestor of Apple, and Apple is not an ancestor of App', () => {
@@ -48,9 +42,4 @@ test('App is not an ancestor of Apple, and Apple is not an ancestor of App', () 
   assert.equal(nested.parent, '/docs/Apple/');
   assert.equal(app.parent, '/docs/');
   assert.equal(apple.parent, '/docs/');
-});
-
-test('an authored docs index is kept and hidden paths are absent from the public source list', () => {
-  const sources = ['docs/Git/_index.md', 'docs/Git/commands.md', 'docs/App/ios.md'];
-  assert.deepEqual(missingDocsSectionDirectories(sources), ['docs', 'docs/App']);
 });
