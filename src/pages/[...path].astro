@@ -3,6 +3,7 @@ import BookLayout from '../layouts/BookLayout.astro';
 import PageContent from '../components/book/PageContent.astro';
 import PageToc from '../components/book/PageToc.astro';
 import { content, navigation, buildViews } from '../lib/site';
+import { pageRobots } from '../lib/seo-indexing.mjs';
 import { getRelatedPosts, getRelatedPostsAnchor } from '../lib/related-posts';
 import type { PageView } from '../lib/types';
 import { parse } from 'yaml';
@@ -28,12 +29,17 @@ const mdx = mdxLoader ? await mdxLoader() : undefined;
 const MdxContent = mdx?.Content;
 if (mdx) view.page.headings = mdx.getHeadings();
 const portfolio = parse(portfolioSource).items;
+const robots = pageRobots({
+  environment: import.meta.env.PUBLIC_SITE_ENV === 'production' ? 'production' : 'preview',
+  page: view.page,
+  tags: content.tags,
+});
 const common = {
   view, allPages: content.pages, tags: content.tags, categories: content.categories, portfolio,
   related: getRelatedPosts(view.page, content.pages), relatedAnchor: getRelatedPostsAnchor(view.page),
 };
 ---
-<BookLayout page={view.page} pageNumber={view.pagination?.current} navigation={navigation} tags={content.tags} categories={content.categories}>
+<BookLayout page={view.page} pageNumber={view.pagination?.current} navigation={navigation} tags={content.tags} categories={content.categories} robots={robots}>
   {MdxContent ? <PageContent {...common}><MdxContent /></PageContent> : <PageContent {...common} />}
   <Fragment slot="toc"><PageToc {...common} /></Fragment>
 </BookLayout>

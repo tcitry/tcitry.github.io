@@ -2,6 +2,7 @@
 import SEO from '@tcitry/astro-book/components/SEO';
 import '../styles/tailwind.css';
 import { defaultSocialImage, publicURL } from '../lib/public-url.mjs';
+import { pageRobots } from '../lib/seo-indexing.mjs';
 
 interface Props {
   title: string;
@@ -11,6 +12,10 @@ interface Props {
 }
 const { title, description, path, bodyClass } = Astro.props;
 const production = import.meta.env.PUBLIC_SITE_ENV === 'production';
+const robots = pageRobots({
+  environment: production ? 'production' : 'preview',
+  page: { url: path, type: 'demo' },
+});
 ---
 <!doctype html>
 <html lang="zh-CN" data-mode="light">
@@ -21,7 +26,7 @@ const production = import.meta.env.PUBLIC_SITE_ENV === 'production';
     <link rel="icon" href="data:," />
     <SEO title={title} description={description} siteName="LYon's Blog"
       canonical={publicURL(path)} image={defaultSocialImage} locale="zh_CN" twitterSite="@tcitry"
-      robots={production ? undefined : 'noindex, nofollow'} />
+      robots={robots} />
     <slot name="head" />
   </head>
   <body class:list={['m-0 min-w-0 [color-scheme:light]', bodyClass]} data-astro-demo={path}>

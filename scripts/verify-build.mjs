@@ -11,7 +11,8 @@ import { assertDocsSidebarScope } from './lib/docs-sidebar.mjs';
 import { generateRouteRedirects } from './route-redirects.mjs';
 import { publishedRouteHistory, routeLifecycle } from './route-lifecycle.mjs';
 import { publicHtmlRoutes } from './canonical-links.mjs';
-import { assertCanonical, assertComments, assertSitemapLocations, canonicalLinks, caseVariantDirectoryConflicts, sitemapLocations, assertHeaderIndexing, assertHtmlIndexing, assertRecentUpdates, assertRobotsPolicy, assertXMLSiteURLs, assetReferences, parseRedirects, removedAuthRoutes } from './verify-deployment.mjs';
+import { assertCanonical, assertComments, assertSitemapLocations, canonicalLinks, caseVariantDirectoryConflicts, sitemapLocations, assertPageIndexing, assertRecentUpdates, assertRobotsPolicy, assertXMLSiteURLs, assetReferences, parseRedirects, removedAuthRoutes } from './verify-deployment.mjs';
+import { aggregationRobots, headerRobotsValue, includeInSitemap, pageNumberFromPath, renderAssetHeaders } from '../src/lib/seo-indexing.mjs';
 import { auditContentLinks } from './internal-links.mjs';
 import { mapLimit } from './lib/map-limit.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url)), output = path.join(root, 'dist');
@@ -30,21 +31,15 @@ assert.deepEqual(caseVariantDirectoryConflicts(routes.map(route => route.url)), 
 const legacy = JSON.parse(await readFile(path.join(root, 'scripts/legacy-routes.json'), 'utf8'));
 const htmlPath = url => path.join(output, decodeURIComponent(url), 'index.html');
 const assets = new Set();
-const headerRules = [];
-for (const line of (await readFile(path.join(output, '_headers'), 'utf8')).split(/\r?\n/)) {
-  if (!line.trim() || line.trim().startsWith('#')) continue;
-  if (!/^\s/.test(line)) {
-    const pattern = line.trim().split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*');
-    headerRules.push({ pattern: new RegExp(`^${pattern}$`), robots: [] });
-  } else if (/^\s*x-robots-tag:/i.test(line)) {
-    assert.ok(headerRules.length, 'Header rule must have a path');
-    headerRules.at(-1).robots.push(line.slice(line.indexOf(':') + 1).trim());
-  }
+const headerText = await readFile(path.join(output, '_headers'), 'utf8');
+assert.equal(headerText, renderAssetHeaders({ production: environment === 'production', tags: content.tags }), 'Static _headers must match the SEO indexing policy');
+const headerRobots = url => headerRobotsValue(headerText, url);
+function indexingContext(url, route = routes.find(item => item.url === url)) {
+  return { url, pageType: route?.type, tags: content.tags };
 }
-function checkPage(html, url) {
+function checkPage(html, url, route) {
   assertCanonical(html, url);
-  assertHtmlIndexing(html, environment, url);
-  assertHeaderIndexing(headerRules.filter(rule => rule.pattern.test(url)).flatMap(rule => rule.robots).join(', '), environment, url);
+  assertPageIndexing(html, headerRobots(url), environment, url, indexingContext(url, route));
   for (const asset of assetReferences(html, url)) assets.add(asset);
 }
 const attributes = node => Object.fromEntries((node.attrs || []).map(({ name, value }) => [name, value]));
@@ -109,7 +104,7 @@ const counts = { routes: routes.length, originalRoutes: legacyURLs.size, comment
 const pages = new Map(content.pages.map(page => [page.id, page]));
 for (const route of routes) {
   const html = await readFile(htmlPath(route.url), 'utf8');
-  checkPage(html, route.url);
+  checkPage(html, route.url, route);
   assertDocsSidebarScope(html, sidebarLinkKeys(scopeNavigationForPage(docsNavigation, { id: route.id })), route.url);
   if (environment === 'production') {
     assert.ok(html.includes('https://www.googletagmanager.com/gtag/js?id=G-Q20952BPE6'), `Production analytics missing: ${route.url}`);
@@ -233,9 +228,16 @@ const buildSummary = JSON.parse(await readFile(path.join(root, '.generated/build
 assert.equal(buildSummary.redirects, workerRedirects.length, 'Build summary must count all Worker sources');
 assert.equal(buildSummary.staticRedirects, redirects.length, 'Build summary must count static aliases separately');
 const locations = sitemapLocations(sitemap);
-assert.deepEqual(new Set(locations), new Set(allPublicRoutes
-  .filter(route => route.url !== '/email/unsubscribe/')
-  .map(route => publicURL(route.url))), 'Sitemap must list every self-canonical page except the noindex email settings page');
+const expectedSitemap = allPublicRoutes
+  .filter(route => includeInSitemap(route.url, { tags: content.tags }))
+  .map(route => publicURL(route.url));
+assert.deepEqual(new Set(locations), new Set(expectedSitemap), 'Sitemap must list indexable canonical URLs and omit thin tags, archives, categories, later pagination pages, and the email settings page');
+for (const loc of locations) {
+  const url = new URL(loc).pathname;
+  assert.equal(includeInSitemap(url, { tags: content.tags }), true, `Sitemap includes a URL outside the indexing policy: ${url}`);
+  assert.equal(pageNumberFromPath(url), 1, `Sitemap includes a paginated URL: ${url}`);
+  assert.equal(aggregationRobots(url, { tags: content.tags }), null, `Sitemap includes an aggregation URL: ${url}`);
+}
 const email = await readFile(htmlPath('/email/unsubscribe/'), 'utf8');
 assert.match(email, /<meta\b[^>]*name="robots"[^>]*content="noindex/, 'Email settings must stay noindex');
 await access(path.join(output, new URL(defaultSocialImage).pathname));
@@ -246,7 +248,7 @@ const sitemapReadConcurrency = 32;
 const canonicals = new Map(await mapLimit(locations, sitemapReadConcurrency, async loc => {
   const url = new URL(loc).pathname;
   const html = await readFile(htmlPath(url), 'utf8');
-  assertHtmlIndexing(html, environment, url);
+  assertPageIndexing(html, headerRobots(url), environment, url, indexingContext(url));
   const nodes = descendants(parse(html));
   const headings = nodes.filter(node => node.tagName === 'h1');
   assert.equal(headings.length, 1, `Expected a single H1: ${url}`);

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { copyPublicDownloads } from './public-downloads.mjs';
+import { renderAssetHeaders } from '../src/lib/seo-indexing.mjs';
 import { publishIconAliases, publishKatexAssets, resolveKatexDist } from './lib/well-known-assets.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -61,5 +62,7 @@ for (const asset of attachments) {
   await mkdir(path.dirname(target), { recursive: true }); await cp(source, target);
 }
 await writeFile(path.join(output, 'robots.txt'), production ? 'User-agent: *\nAllow: /\nSitemap: https://yindongliang.com/sitemap.xml\n' : 'User-agent: *\nDisallow: /\n');
-await writeFile(path.join(output, '_headers'), `/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n${production ? '' : '  X-Robots-Tag: noindex, nofollow\n'}\n/_astro/*\n  Cache-Control: public, max-age=31536000, immutable\n  Access-Control-Allow-Origin: *\n\n/search/recent.json\n  Cache-Control: no-cache\n`);
+const tags = production ? JSON.parse(await readFile(path.join(root, '.generated/content.json'), 'utf8')).tags : [];
+if (production && !Array.isArray(tags)) throw new Error('Production indexing headers need content.json tags. Run prepare:content first.');
+await writeFile(path.join(output, '_headers'), renderAssetHeaders({ production, tags }));
 console.log('Prepared public assets, Book icons, Hugo icon/KaTeX URLs, existing demos and preview indexing policy.');
