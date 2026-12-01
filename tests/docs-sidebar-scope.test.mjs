@@ -149,6 +149,41 @@ test('sidebar keys use the same label and href rules as the theme tree', () => {
   assert.deepEqual(sidebarLinkKeys([button]), ['\nFolder', 'https://example.test/docs\n短标题']);
 });
 
+test('C-C++ sidebar hrefs match when rendering percent-encodes plus, spaces, and CJK segments', () => {
+  const syscall = leaf('syscall', '系统调用', '/docs/C-C++/%E7%B3%BB%E7%BB%9F%E8%B0%83%E7%94%A8/');
+  const overview = leaf('cpp-overview', 'Overview', '/docs/C-C++/00-overview/');
+  const stdlib = leaf('stdlib', 'C 标准库', '/docs/C-C++/C-%E6%A0%87%E5%87%86%E5%BA%93/');
+  const basics = leaf('basics', 'C 语言基础', '/docs/C-C++/C/');
+  const cppBasics = leaf('cpp-basics', 'C++ 语言基础', '/docs/C-C++/cpp-basics/');
+  const cppStdlib = leaf('cpp-stdlib', 'C++ 标准库', '/docs/C-C++/cpp-standard-library/');
+  const spaced = leaf('spaced', '带空格', '/docs/C-C++/a b/');
+  const rawCjk = leaf('raw-cjk', '语言', '/docs/C-C++/语言/');
+  const root = section('cpp', 'C/C++', [overview, syscall, stdlib, basics, cppBasics, cppStdlib, spaced, rawCjk], { url: '/docs/C-C++/' });
+  const html = `<!doctype html><nav aria-label="主导航"><ul><li><a href="/docs/">Docs</a></li></ul><hr>
+    <ul><li><a role="button">C/C++</a><ul>
+      <li><a href="/docs/C-C%2b%2b/00-overview/">Overview</a></li>
+      <li><a href="/docs/C-C%2B%2B/%E7%B3%BB%E7%BB%9F%E8%B0%83%E7%94%A8/">系统调用</a></li>
+      <li><a href="/docs/C-C%2B%2B/C-%E6%A0%87%E5%87%86%E5%BA%93/">C 标准库</a></li>
+      <li><a href="/docs/C-C%2B%2B/C/">C 语言基础</a></li>
+      <li><a href="/docs/C-C%2B%2B/cpp-basics/">C++ 语言基础</a></li>
+      <li><a href="/docs/C-C%2B%2B/cpp-standard-library/">C++ 标准库</a></li>
+      <li><a href="/docs/C-C%2B%2B/a%20b/">带空格</a></li>
+      <li><a href="/docs/C-C%2B%2B/%E8%AF%AD%E8%A8%80/">语言</a></li>
+    </ul></li></ul></nav>
+    <main><a href="/docs/C-C++/other/">正文链接</a></main>`;
+  const expected = sidebarLinkKeys(scopeNavigationForPage([root], syscall.page));
+  assert.ok(expected.some(key => key.startsWith('/docs/C-C++/%E7%B3%BB%E7%BB%9F%E8%B0%83%E7%94%A8/\n')));
+  assert.deepEqual(docsSidebarLinkKeys(html).filter(key => key.endsWith('\n系统调用')), ['/docs/C-C%2B%2B/%E7%B3%BB%E7%BB%9F%E8%B0%83%E7%94%A8/\n系统调用']);
+  assertDocsSidebarScope(html, expected, '/docs/C-C++/');
+  const rawHtml = html
+    .replaceAll('/docs/C-C%2b%2b/', '/docs/C-C++/')
+    .replaceAll('/docs/C-C%2B%2B/', '/docs/C-C++/')
+    .replace('/docs/C-C++/a%20b/', '/docs/C-C++/a b/')
+    .replace('/docs/C-C++/%E8%AF%AD%E8%A8%80/', '/docs/C-C++/语言/');
+  assertDocsSidebarScope(rawHtml, expected, '/docs/C-C++/');
+  assert.throws(() => assertDocsSidebarScope(html.replace('>Overview<', '>其他<'), expected, '/docs/C-C++/'), /active branch: \/docs\/C-C\+\+\//);
+});
+
 test('rendered docs sidebar ignores the site menu, footer, and article body', () => {
   const html = `<!doctype html><nav aria-label="主导航"><h2><a href="/">LYon's Blog</a></h2>
     <ul><li><a href="/archives/">Archives</a></li><li><a href="/docs/">Docs</a></li></ul><hr>

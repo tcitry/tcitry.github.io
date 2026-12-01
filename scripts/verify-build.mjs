@@ -105,6 +105,7 @@ const pages = new Map(content.pages.map(page => [page.id, page]));
 for (const route of routes) {
   const html = await readFile(htmlPath(route.url), 'utf8');
   checkPage(html, route.url, route);
+  // Expected routes may keep a raw `+`; rendered hrefs use the public `%2B` spelling. The assertion normalizes both.
   assertDocsSidebarScope(html, sidebarLinkKeys(scopeNavigationForPage(docsNavigation, { id: route.id })), route.url);
   if (environment === 'production') {
     assert.ok(html.includes('https://www.googletagmanager.com/gtag/js?id=G-Q20952BPE6'), `Production analytics missing: ${route.url}`);
