@@ -153,3 +153,32 @@ test('docs root sections sort A-Z by title, ignoring leading punctuation, while 
   const agents = site.buildViews().find((view) => view.page.url === '/docs/Agents/');
   assert.deepEqual(agents.entries.map((entry) => entry.id), nestedOrder);
 });
+
+test('archives stays in publication order, pages at 200, and gives each year its own pages', async () => {
+  const articles = [
+    page({ id: 'edited-old', source: 'docs/old.md', url: '/docs/old/', title: 'Old', date: '2024-02-01T00:00:00.000Z', lastmod: '2026-12-01T00:00:00.000Z' }),
+    page({ id: 'published-new', source: 'docs/new.md', url: '/docs/new/', title: 'New', date: '2026-03-01T00:00:00.000Z', lastmod: '2026-03-01T00:00:00.000Z' }),
+    ...Array.from({ length: 201 }, (_, index) => page({
+      id: `y2025-${index}`, source: `docs/y/${index}.md`, url: `/docs/y/${index}/`, title: `Note ${index}`,
+      date: new Date(Date.UTC(2025, 0, 1, 0, 0, index)).toISOString(),
+    })),
+  ];
+  const site = await loadSite({ pages: [
+    page({ id: 'archives', source: '', url: '/archives/', kind: 'page', type: 'archives', section: 'archives', parent: '/' }),
+    ...articles,
+  ], tags: [], categories: [], diagnostics: { warnings: [], sourceCount: articles.length + 1 } });
+  const views = site.buildViews();
+  const archive = views.filter((view) => view.page.type === 'archives');
+  assert.deepEqual(archive.map((view) => view.entries.length), [200, 3]);
+  assert.deepEqual(archive.map((view) => view.page.url), ['/archives/', '/archives/page/2/']);
+  assert.equal(archive[0].entries[0].id, 'published-new', 'A newer publication stays ahead of an older page that was edited later');
+  assert.equal(archive[0].pagination.total, 2);
+  assert.equal(archive[1].pagination.current, 2);
+  assert.ok(!views.some((view) => view.page.url === '/archives/recent/'));
+  const year = (name) => views.filter((view) => view.page.type === 'archives-year' && view.page.title === name);
+  assert.deepEqual(year('2026').map((view) => [view.page.url, view.entries.length, view.pagination]), [['/archives/2026/', 1, undefined]]);
+  assert.deepEqual(year('2025').map((view) => [view.page.url, view.entries.length]), [['/archives/2025/', 200], ['/archives/2025/page/2/', 1]]);
+  assert.equal(year('2025')[0].pagination.urls.at(-1), '/archives/2025/page/2/');
+  assert.deepEqual(year('2024').map((view) => view.entries.map((entry) => entry.id)), [['edited-old']]);
+  assert.equal(year('2024')[0].pagination, undefined);
+});

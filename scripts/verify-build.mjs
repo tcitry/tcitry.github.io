@@ -137,37 +137,34 @@ assert.ok(!urls.has('/modified/'), 'LastModified must not remain a canonical rou
   assert.match(home, /href="\/apple-touch-icon.png"/, 'iOS requests /apple-touch-icon.png; the page must name that file');
 }
 const archives = await readFile(htmlPath('/archives/'), 'utf8');
-assert.match(archives, /<a href="\/archives\/recent\/">最近更新<\/a>/, 'Archives must link to recent updates');
-const recentUpdatePage = await readFile(htmlPath('/archives/recent/'), 'utf8');
-const recentUpdateList = descendants(parse(recentUpdatePage)).find(node => Object.hasOwn(attributes(node), 'data-blog-recent-updates'));
-assert.ok(recentUpdateList, 'Recent updates must render static article rows');
-const recentUpdateRows = (recentUpdateList.childNodes || []).filter(node => attributes(node).class?.split(/\s+/).includes('post'));
-assert.ok(recentUpdateRows.length <= 100, 'Recent updates must contain at most 100 articles');
-const actualRecent = recentUpdateRows.map(row => {
-  const nodes = descendants(row);
-  return {
-    url: publicURL(attributes(nodes.find(node => node.tagName === 'a')).href),
-    updated: attributes(nodes.find(node => node.tagName === 'time')).datetime,
-  };
-});
-assert.equal(new Set(actualRecent.map(entry => entry.url)).size, actualRecent.length, 'Recent updates must not repeat articles');
-assert.ok(actualRecent.every((entry, index) => Number.isFinite(Date.parse(entry.updated)) && (!index || entry.updated <= actualRecent[index - 1].updated)),
-  'Recent updates must be sorted newest first');
-assert.deepEqual(actualRecent.slice(0, searchRecentUpdates.length), searchRecentUpdates.map(({ url, updated }) => ({ url: publicURL(url), updated })),
-  'Recent updates must start with the same articles as search suggestions');
+assert.match(archives, /<a href="\/archives\/">All<\/a>/, 'Archives keeps the All tab');
+assert.doesNotMatch(archives, /href="\/archives\/recent\/"/, 'Archives must not link to a separate recent page');
+const archivePosts = descendants(parse(archives)).find(node => attributes(node).class?.split(/\s+/).includes('posts'));
+const archiveRows = (archivePosts?.childNodes || []).filter(node => attributes(node).class?.split(/\s+/).includes('post'));
+assert.ok(archiveRows.length > 0 && archiveRows.length <= 200, 'Archive index shows at most 200 articles');
+const archiveDates = archiveRows.map(row => Date.parse(attributes(descendants(row).find(node => node.tagName === 'time')).datetime));
+assert.equal(new Set(archiveRows.map(row => attributes(descendants(row).find(node => node.tagName === 'a')).href)).size, archiveRows.length, 'Archive index must not repeat articles');
+assert.ok(archiveDates.every((value, index) => Number.isFinite(value) && (!index || value <= archiveDates[index - 1])), 'Archive index is newest publication first');
 const archiveTOCs = [...archives.matchAll(/<nav\b[^>]*\bdata-blog-archive-toc(?=[\s=>])[^>]*>([\s\S]*?)<\/nav>/g)];
-assert.ok(archiveTOCs.length > 0, 'Archives must render its local year navigation');
-const archiveHeadings = new Set([...archives.matchAll(/<h2\b[^>]*\bid="([^"]+)"/g)].map((match) => match[1]));
-const archiveYearCount = [...archiveHeadings].filter(heading => /^\d{4}$/.test(heading)).length;
+assert.ok(archiveTOCs.length > 0, 'Archives must render its year navigation');
+const yearPageRoutes = routes.filter(route => /^\/archives\/\d{4}\/$/.test(route.url));
 for (const [, navigation] of archiveTOCs) {
-  const links = [...navigation.matchAll(/<a\b[^>]*\bhref="(#[^"]+)"/g)].map((match) => match[1]);
-  assert.ok(navigation.includes(`，跨 <a href="/categories/" aria-label="按年份浏览">${archiveYearCount}</a> 年</p>`), 'Archive statistics must link only the rendered year count to Categories');
-  assert.equal(links.length, content.categories.length, 'Archives must retain every category in its year navigation');
-  for (const term of content.categories) {
-    assert.ok(links.includes(`#${term.name}`), `Archives category must scroll within the page: ${term.name}`);
-    assert.ok(archiveHeadings.has(term.name), `Archives category has no matching heading ID: ${term.name}`);
-  }
+  const links = [...navigation.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map((match) => match[1]);
+  const yearLinks = links.filter(href => /^\/archives\/\d{4}\/$/.test(href));
+  assert.deepEqual(yearLinks, yearPageRoutes.map(route => route.url), 'Archive years link to their own pages');
+  assert.ok(yearLinks.every(href => !href.startsWith('#')), 'Archive years are not in-page anchors');
+  assert.ok(!links.some(href => /^#\d{4}$/.test(href)), 'Archive year navigation must not keep hash anchors');
+  assert.ok(navigation.includes(`，跨 <a href="/categories/" aria-label="按年份浏览">${yearLinks.length}</a> 年</p>`), 'Archive statistics count the linked years');
 }
+for (const route of routes.filter(route => route.url === '/archives/' || /^\/archives\/(?:\d{4}\/)?page\/\d+\/$/.test(route.url) || route.type === 'archives-year')) {
+  assert.ok(route.entryIds.length <= 200, `Archive page exceeds 200 articles: ${route.url}`);
+}
+assert.ok(yearPageRoutes.length > 0, 'Each publication year needs an archive page');
+const sampleYear = yearPageRoutes[0];
+const yearPage = await readFile(htmlPath(sampleYear.url), 'utf8');
+assert.match(yearPage, /data-blog-archive-toc/, 'Year archives share the year navigation');
+assert.match(yearPage, new RegExp(`href="${sampleYear.url}"[^>]*aria-current="page"`), 'The open year is highlighted');
+assert.match(yearPage, /data-archive-year-jump/, 'Narrow screens keep a year jump list');
 for (const url of ['/index.xml', '/posts/index.xml', '/weekly/index.xml', '/links/index.xml', '/sitemap.xml', '/robots.txt', '/404.html', '/favicon.ico', '/apple-touch-icon.png', '/icons/menu.svg', '/icons/chevron-right.svg', '/icons/favicon.ico', '/katex/katex.min.css', '/katex/katex.min.js', '/katex/fonts/KaTeX_Main-Regular.woff2', '/pagefind/pagefind.js', '/pagefind/pagefind-entry.json', '/pagefind/pagefind-worker.js', '/demos/2026/rounded-timeline/index.html', '/labs/index.html', '/labs/agent-replay/index.html']) await access(path.join(output, url));
 assertRobotsPolicy(await readFile(path.join(output, 'robots.txt'), 'utf8'), environment);
 const sitemap = await readFile(path.join(output, 'sitemap.xml'), 'utf8');
@@ -266,6 +263,8 @@ const links = await auditContentLinks({ pages: renderedPages, output, redirects:
 assert.deepEqual(links.errors, [], 'Every rendered internal page link must use the canonical destination and a valid fragment');
 assert.ok(redirects.some(rule => rule.from === '/page/1/' && rule.to === '/'), 'First-page redirect missing');
 assert.ok(redirects.some(rule => rule.from === '/modified/' && rule.to === '/archives/' && rule.status === 301), 'Retired LastModified URL must redirect to archives');
+assert.ok(!urls.has('/archives/recent/'), 'Recent archive must not remain a canonical route');
+assert.ok(redirects.some(rule => rule.from === '/archives/recent/' && rule.to === '/archives/' && rule.status === 301), 'Retired recent archive URL must redirect to archives');
 assert.ok(!sitemap.includes(`<loc>${publicURL('/modified/')}</loc>`), 'Retired LastModified URL must stay out of the sitemap');
 for (const rule of redirects) { assert.ok(!urls.has(rule.from), `Redirect shadows a canonical route: ${rule.from}`); assert.ok(urls.has(rule.to), `Redirect has no destination: ${rule.from}`); }
 for (const page of content.pages) for (const alias of page.aliases) {
