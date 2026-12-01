@@ -3,6 +3,7 @@ import type { PageView, ContentPage, TaxonomyTerm } from '../../lib/types';
 import HeadingTree from '@tcitry/astro-book/components/HeadingTree';
 import TermList from '@tcitry/astro-book/components/TermList';
 import LinkRows from './LinkRows.astro';
+import { archiveYearFromPath, archiveYearPath, archiveYears, isArchiveIndexPath } from '../../lib/archive-listing';
 import { byDate, dateText, displayDate, groups, headingTree, timelineBlocks } from './helpers';
 import { compareLegacyTitles } from '../../lib/site';
 interface Props { view: PageView; allPages: ContentPage[]; tags: TaxonomyTerm[]; categories: TaxonomyTerm[]; portfolio?: any[] }
@@ -15,29 +16,37 @@ const timeline = page.kind === 'page' && page.layout !== 'list' && dateText(page
 const listing = page.kind !== 'page' || page.layout === 'list';
 const isCategory = page.section === 'categories' || page.url.startsWith('/categories/');
 const isTags = page.section === 'tags' || page.url.startsWith('/tags/');
-const isArchive = page.url === '/archives/';
-const showArchiveYears = isArchive || isCategory;
-const showCategories = isCategory || page.kind === 'taxonomy' || page.url === '/archives/' || page.url === '/posts/';
+const showArchiveNav = isArchiveIndexPath(page.url) || page.type === 'archives-year';
+const activeArchiveYear = archiveYearFromPath(page.url);
+const showArchiveYears = showArchiveNav || isCategory;
+const showCategories = isCategory || page.kind === 'taxonomy' || page.url === '/posts/';
 const countPages = regular.filter((item) => ['docs', 'posts', 'weekly'].includes(item.type) && dateText(item.date));
-const archiveYears = showArchiveYears ? groups(countPages, 'year').filter(({ key }) => /^\d{4}$/.test(key)).length : 0;
+const categoryYearCount = showArchiveYears ? groups(countPages, 'year').filter(({ key }) => /^\d{4}$/.test(key)).length : 0;
 const pagesById = new Map(allPages.map((item) => [item.id, item]));
 const termDate = (term: TaxonomyTerm) => Math.max(0, ...term.pageIds.map((id) => Date.parse(pagesById.get(id)?.date || '') || 0));
 const terms = [...(showCategories ? categories : tags)].sort((a, b) => termDate(b) - termDate(a) || compareLegacyTitles(a.name, b.name));
-const archiveIds = new Set(countPages.map((item) => item.id));
-// The blog's archive categories are year anchors in its chronological list.
-// Standalone taxonomy pages keep their normal category/tag destinations.
+const yearGroups = showArchiveNav ? archiveYears(allPages) : [];
+const yearItems = yearGroups.map((group) => ({
+  href: archiveYearPath(group.year),
+  label: group.year,
+  count: group.pages.length,
+  active: group.year === activeArchiveYear,
+}));
 const termItems = terms.map((term) => ({
-  href: isArchive ? `#${term.name}` : term.url,
+  href: term.url,
   label: term.name,
-  count: isArchive ? term.pageIds.filter((id) => archiveIds.has(id)).length : term.pageIds.length,
+  count: term.pageIds.length,
   active: page.url === term.url,
 }));
 ---
 {page.type === 'timeline' || page.section === 'timeline' ? <nav><LinkRows items={timelineBlocks(timeline).map((block) => ({ href: `#${block.id}`, label: block.title }))} dateLinks /></nav>
   : page.type === 'weekly' && page.kind === 'page' ? <nav><LinkRows items={weeklies.map((item) => ({ href: item.url, label: item.title, dateLabel: displayDate(item, 'month'), active: item.id === page.id }))} /></nav>
   : page.type === 'links' && listing ? <nav><p class="text-[dimgray]">共 {view.entries.length} 篇转载，通过 <a href="/links/index.xml">RSS</a> 订阅</p><TermList items={groups(view.entries, 'month').map((group) => ({ href: `#${group.key}`, label: group.key, count: group.pages.length }))} /></nav>
-  : listing || isTags || isCategory ? <nav data-blog-archive-toc={isArchive || undefined}>
-    {showCategories && <p class="text-[dimgray]">共 {countPages.length} 篇，{countPages.reduce((sum, item) => sum + item.wordCount, 0)} 字{showArchiveYears && <>，跨 <a href="/categories/" aria-label="按年份浏览">{archiveYears}</a> 年</>}</p>}
+  : showArchiveNav ? <nav data-blog-archive-toc>
+    <p class="text-[dimgray]">共 {countPages.length} 篇，{countPages.reduce((sum, item) => sum + item.wordCount, 0)} 字，跨 <a href="/categories/" aria-label="按年份浏览">{yearGroups.length}</a> 年</p>
+    <TermList items={yearItems} />
+  </nav> : listing || isTags || isCategory ? <nav>
+    {showCategories && <p class="text-[dimgray]">共 {countPages.length} 篇，{countPages.reduce((sum, item) => sum + item.wordCount, 0)} 字{showArchiveYears && <>，跨 <a href="/categories/" aria-label="按年份浏览">{categoryYearCount}</a> 年</>}</p>}
     <TermList title={!showCategories ? 'Tags' : undefined} total={!showCategories ? tags.length : undefined} items={termItems} />
   </nav> : <nav id="TableOfContents">
     <HeadingTree nodes={headingTree(page.headings)} />

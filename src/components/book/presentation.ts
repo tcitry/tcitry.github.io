@@ -1,5 +1,6 @@
 import type { ArticleItem, ArticleMetadata, BadgeData } from '@tcitry/astro-book/presentation';
 import type { ContentPage, TaxonomyTerm } from '../../lib/types';
+import { listTitle } from '../../lib/list-title';
 import { articleCover } from './article-cover.mjs';
 import { breadcrumb, dateText, displayDate, excerpt } from './helpers';
 
@@ -27,7 +28,7 @@ export function articleMetadata(page: ContentPage, tags: TaxonomyTerm[]): Articl
 export function articleItem(page: ContentPage, tags: TaxonomyTerm[], options: { showSummary?: boolean; showBreadcrumb?: boolean; detailed?: boolean } = {}): ArticleItem {
   const { showSummary = false, showBreadcrumb = true, detailed = true } = options;
   return {
-    label: page.title,
+    label: listTitle(page),
     href: page.url,
     target: page.type === 'links' && page.redirect ? '_blank' : undefined,
     date: { value: page.date, label: displayDate(page, 'short') },

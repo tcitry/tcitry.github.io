@@ -25,7 +25,7 @@ test('site-owned navigation routes survive removal of all Markdown placeholders'
       assert.equal(page.parent, '/');
       assert.equal(page.html, '');
       assert.equal(page.params.siteOwned, true);
-      assert.deepEqual(page.aliases, page.url === '/archives/' ? ['/modified/'] : []);
+      assert.deepEqual(page.aliases, page.url === '/archives/' ? ['/modified/', '/archives/recent/'] : []);
     }
     assert.equal(pages.some((page) => page.url === '/modified/'), false);
   } finally { await rm(directory, { recursive: true, force: true }); }
@@ -40,7 +40,7 @@ test('a root modified.md placeholder stays unpublished and cannot reclaim /modif
     assert.deepEqual(records, []);
     const pages = addSitePages(records);
     assert.equal(pages.some((page) => page.url === '/modified/' || page.layout === 'modified'), false);
-    assert.deepEqual(pages.find((page) => page.url === '/archives/').aliases, ['/modified/']);
+    assert.deepEqual(pages.find((page) => page.url === '/archives/').aliases, ['/modified/', '/archives/recent/']);
     assert.throws(() => addSitePages([{ id: 'modified.md', source: 'modified.md', url: '/modified/', kind: 'page' }]), /conflicts with site-owned route \/modified\/ \(alias of \/archives\/\)/);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
