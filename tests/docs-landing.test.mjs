@@ -21,7 +21,7 @@ const [{default: DocsKpis}, {default: DocsRecent}] = await Promise.all([
   load('../src/components/book/DocsRecent.tsx'),
 ]);
 
-const kpis = renderToStaticMarkup(createElement(DocsKpis, {docCount: 13, sectionCount: 7, newThisMonth: 2}));
+const kpis = renderToStaticMarkup(createElement(DocsKpis, {docCount: 13, wordCount: 24000, sectionCount: 7, newThisMonth: 2, previousMonth: 1, recent30: 3, previous30: 1}));
 const recent = renderToStaticMarkup(createElement(DocsRecent, {items: [
   {href: '/docs/AI/agents/', title: 'Agent 运行时', date: '2026-12-01', section: 'AI'},
   {href: '/docs/%22Linux%22/shell/', title: '<img alt="x">', date: '2026-10-15', section: 'Linux'},
@@ -30,18 +30,21 @@ const empty = renderToStaticMarkup(createElement(DocsRecent, {items: []}));
 
 test('the docs KPI group keeps the landing phrases', () => {
   assert.match(kpis, /data-docs-kpis/);
-  assert.match(kpis, /aria-label="共 13 篇文档，7 个专题，本月新增 2 篇"/);
+  assert.match(kpis, /aria-label="共 13 篇文档，2.4 万字，7 个专题，近 30 天 3 篇"/);
   assert.match(kpis, /data-docs-kpi="docs"/);
+  assert.match(kpis, /data-docs-kpi="words"/);
   assert.match(kpis, /data-docs-kpi="topics"/);
-  assert.match(kpis, /data-docs-kpi="new"/);
+  assert.match(kpis, /data-docs-kpi="recent"/);
   assert.match(kpis, />文档</);
   assert.match(kpis, />共 13 篇文档</);
+  assert.match(kpis, />字数</);
+  assert.match(kpis, />约 1 小时</);
   assert.match(kpis, />专题</);
   assert.match(kpis, />7 个专题</);
-  assert.match(kpis, />本月新增</);
-  assert.match(kpis, />本月发表</);
-  assert.match(kpis, />13</);
-  assert.match(kpis, />2</);
+  assert.match(kpis, />近 30 天</);
+  assert.match(kpis, />新发表</);
+  assert.match(kpis, /\+1 较上月/);
+  assert.match(kpis, /\+2 较前 30 天/);
 });
 
 test('recent docs render as a timeline of working links', () => {

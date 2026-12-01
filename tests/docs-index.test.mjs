@@ -136,6 +136,33 @@ test('/docs/ summarizes published docs, sections and the latest update', () => {
   ]);
 });
 
+test('corpus metrics cover words, the last 30 days, topics, tags and yearly totals', () => {
+  const root = page({ id: 'root', source: 'docs/_index.md', url: '/docs/', kind: 'section', html: '', parent: '/' });
+  const ai = section('ai', 'AI', '/docs/AI/');
+  const cloud = section('cloud', 'Cloudflare', '/docs/Cloudflare/');
+  const index = buildDocsIndex([
+    root, ai, cloud,
+    page({ id: 'long', source: 'docs/AI/long.md', url: '/docs/AI/long/', title: '长文', parent: '/docs/AI/', tags: ['Agent', '测试'], wordCount: 2400, date: '2026-12-10T00:00:00.000Z', lastmod: '2026-12-10T00:00:00.000Z' }),
+    page({ id: 'edit', source: 'docs/AI/edit.md', url: '/docs/AI/edit/', title: '旧文', parent: '/docs/AI/', tags: ['Agent'], wordCount: 800, date: '2024-02-01T00:00:00.000Z', lastmod: '2026-11-20T00:00:00.000Z' }),
+    page({ id: 'note', source: 'docs/Cloudflare/note.md', url: '/docs/Cloudflare/note/', title: '笔记', parent: '/docs/Cloudflare/', tags: ['边缘'], wordCount: 400, date: '2026-11-01T00:00:00.000Z', lastmod: '2026-11-01T00:00:00.000Z' }),
+  ], new Date('2026-12-15T00:00:00.000Z'));
+  assert.equal(index.wordCount, 3600);
+  assert.equal(index.readingMinutes, 9);
+  assert.equal(index.newThisMonth, 1);
+  assert.equal(index.previousMonth, 1);
+  assert.equal(index.recent30, 1);
+  assert.equal(index.previous30, 1);
+  assert.equal(index.series.months24.length, 24);
+  assert.equal(index.series.years.find((year) => year.key === '2024').published, 1);
+  assert.equal(index.series.years.find((year) => year.key === '2026').cumulative, 3);
+  const aiTopic = index.topics.find((topic) => topic.title === 'AI');
+  assert.equal(aiTopic.words, 3200);
+  assert.equal(aiTopic.updated, '2026-12-10');
+  assert.deepEqual(index.tags.map((tag) => [tag.name, tag.count]), [['Agent', 2], ['测试', 1], ['边缘', 1]]);
+  assert.equal(index.entries.find((entry) => entry.title === '长文').minutes, 6);
+  assert.equal(index.activity.find((point) => point.key === '2026-12').cumulative, 3);
+});
+
 test('this month counts publication dates, and a later edit is a separate update', () => {
   const root = page({ id: 'root', source: 'docs/_index.md', url: '/docs/', kind: 'section', html: '', parent: '/' });
   const ai = section('ai', 'AI', '/docs/AI/');
@@ -306,9 +333,11 @@ test('the root page is the only docs index and collapse-only folders stay unlink
   const insights = readFileSync(new URL('../src/components/book/docs-insights.css', import.meta.url), 'utf8');
   assert.match(content, /isDocsIndexPage\(page\) \? <DocsIndex pages=\{allPages\} \/>/);
   assert.match(landing, /<DocsKpis/);
-  assert.match(landing, /<DocsRecent/);
-  assert.match(landing, /<DocsActivityChart client:only="react"/);
-  assert.match(landing, /近 12 个月/);
+  assert.match(landing, /<DocsExplorer client:load/);
+  assert.match(landing, /id=\{topicsHeading.slug\}/);
+  const timeline = readFileSync(new URL('../src/components/book/Timeline.astro', import.meta.url), 'utf8');
+  assert.match(timeline, /<TimelineAgenda client:load/);
+  assert.match(timeline, /buildTimelineAgenda/);
   assert.match(landing, /renderDocsTopics\(index\.topics\)/);
   assert.doesNotMatch(landing, /file-tree|kanban/);
   assert.match(insights, /@heroui-pro\/react\/css\/components\/kpi\.css/);

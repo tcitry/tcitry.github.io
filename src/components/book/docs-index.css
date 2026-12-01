@@ -7,11 +7,12 @@
   --spacing: 0.25rem;
   --background: var(--docs-background);
   --foreground: var(--docs-foreground);
-  --surface: transparent;
-  --surface-shadow: none;
+  --surface: color-mix(in srgb, var(--docs-foreground) 4%, var(--docs-background));
+  --surface-foreground: var(--docs-foreground);
+  --surface-shadow: 0 1px 2px color-mix(in srgb, var(--docs-foreground) 8%, transparent);
   --overlay: var(--docs-background);
-  --overlay-shadow: 0 1px 4px color-mix(in srgb, var(--docs-foreground) 12%, transparent);
-  --muted: dimgray;
+  --overlay-shadow: 0 8px 24px color-mix(in srgb, var(--docs-foreground) 12%, transparent);
+  --muted: color-mix(in srgb, var(--docs-foreground) 62%, var(--docs-background));
   --separator: color-mix(in srgb, dimgray 32%, transparent);
   --border: var(--separator);
   --accent: var(--color-link, #0055bb);
@@ -30,6 +31,7 @@
 .docs-index__chart-caption,
 .docs-index__legend,
 .docs-index__recent time,
+.docs-index__meta,
 .docs-index__section,
 .docs-index .kpi__title,
 .docs-index .kpi__footer {
@@ -41,22 +43,25 @@
 }
 
 .docs-index .kpi-group {
-  margin: 0 0 1.75rem;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0 0 1.25rem;
   background: transparent;
   box-shadow: none;
-  border-radius: 0;
   overflow: visible;
 }
 
-.docs-index .kpi.card {
-  gap: 0.1rem;
-  padding: 0.15rem 0.9rem 0.15rem;
-  background: transparent;
-  box-shadow: none;
-}
+.docs-index .kpi-group__separator { display: none; }
 
-.docs-index .kpi-group--horizontal > .kpi.card:first-child {
-  padding-inline-start: 0;
+.docs-index .kpi.card {
+  min-width: 0;
+  gap: 0.35rem;
+  padding: 0.85rem 0.95rem 0.75rem;
+  border: 1px solid var(--separator);
+  border-radius: 0.85rem;
+  background: var(--surface);
+  box-shadow: var(--surface-shadow);
 }
 
 .docs-index .kpi__title,
@@ -78,8 +83,39 @@
   font-weight: 400;
 }
 
+.docs-index__panel {
+  margin: 0 0 1.15rem;
+  padding: 0.9rem 0.95rem 0.75rem;
+  border: 1px solid var(--separator);
+  border-radius: 0.85rem;
+  background: var(--surface);
+  box-shadow: var(--surface-shadow);
+}
+
+.docs-index__panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem 0.75rem;
+  margin-bottom: 0.65rem;
+}
+
+.docs-index__panel-title {
+  margin: 0;
+  color: var(--docs-foreground);
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.docs-index__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
 .docs-index__activity {
-  margin: 0 0 0.4rem;
+  margin: 0;
 }
 
 .docs-index__chart-caption,
@@ -114,9 +150,44 @@
 }
 
 .docs-index__chart,
-.docs-index__chart-fallback {
-  min-height: 168px;
+.docs-index__chart-fallback,
+.docs-index__bars,
+.docs-index__bars-fallback {
+  min-height: 220px;
   margin-top: 0.35rem;
+}
+
+.docs-index__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.15rem 0 0.35rem;
+}
+
+.docs-index__filter,
+.docs-index__reset {
+  margin: 0;
+  border: 1px solid var(--separator);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--docs-foreground);
+  font: inherit;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  padding: 0.12rem 0.55rem;
+  cursor: pointer;
+}
+
+.docs-index__filter[aria-pressed="true"],
+.docs-index__reset[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.docs-index__filter-note {
+  margin: 0.2rem 0 0;
+  color: var(--muted);
+  font-size: small;
 }
 
 .docs-index__activity-data {
@@ -232,22 +303,12 @@ article.docs-index h3::before {
   margin-top: 0.2rem;
 }
 
+@container (max-width: 52rem) {
+  .docs-index .kpi-group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @container (max-width: 32rem) {
-  .docs-index .kpi-group--horizontal {
-    flex-direction: column;
-  }
-
-  .docs-index .kpi-group--horizontal > .kpi.card,
-  .docs-index .kpi-group--horizontal > .kpi.card:first-child {
-    padding: 0.45rem 0;
-  }
-
-  .docs-index .kpi-group--horizontal > .kpi-group__separator {
-    width: auto;
-    height: 1px;
-    margin: 0;
-    align-self: stretch;
-  }
+  .docs-index .kpi-group { grid-template-columns: minmax(0, 1fr); }
 }
 
 @container (min-width: 36rem) {
@@ -262,6 +323,7 @@ html.dark .docs-index__empty,
 html.dark .docs-index__chart-caption,
 html.dark .docs-index__legend,
 html.dark .docs-index__recent time,
+html.dark .docs-index__meta,
 html.dark .docs-index__section,
 html.dark .docs-index .kpi__title,
 html.dark .docs-index .kpi__footer {

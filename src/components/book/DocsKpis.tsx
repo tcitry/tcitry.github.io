@@ -1,17 +1,29 @@
 import {KPI} from '@heroui-pro/react/kpi';
 import {KPIGroup} from '@heroui-pro/react/kpi-group';
+import {formatReading, formatWords} from '../../lib/docs-index.mjs';
 import './docs-insights.css';
 
 export interface DocsKpisProps {
   docCount: number;
+  wordCount: number;
   sectionCount: number;
   newThisMonth: number;
+  previousMonth: number;
+  recent30: number;
+  previous30: number;
 }
 
-function Stat({name, title, value, detail}: {name: string; title: string; value: number; detail: string}) {
-  return <KPI variant="transparent" data-docs-kpi={name}>
+function change(current: number, previous: number) {
+  const delta = current - previous;
+  const trend = delta > 0 ? 'up' as const : delta < 0 ? 'down' as const : 'neutral' as const;
+  return {trend, text: `${delta > 0 ? `+${delta}` : delta}`};
+}
+
+function Stat({name, title, value, detail, trend, trendText}: {name: string; title: string; value: number; detail: string; trend?: 'up' | 'down' | 'neutral'; trendText?: string}) {
+  return <KPI data-docs-kpi={name}>
     <KPI.Header>
       <KPI.Title>{title}</KPI.Title>
+      {trend && trendText ? <KPI.Trend className="ml-auto" trend={trend}>{trendText}</KPI.Trend> : null}
     </KPI.Header>
     <KPI.Content>
       <KPI.Value maximumFractionDigits={0} value={value} />
@@ -20,14 +32,15 @@ function Stat({name, title, value, detail}: {name: string; title: string; value:
   </KPI>;
 }
 
-/** Published docs, topics, and this month's new articles. Static markup; the chart hydrates separately. */
-export default function DocsKpis({docCount, sectionCount, newThisMonth}: DocsKpisProps) {
-  const label = `共 ${docCount} 篇文档，${sectionCount} 个专题，本月新增 ${newThisMonth} 篇`;
+/** Build-time corpus totals. Trends compare the current period with the previous one. */
+export default function DocsKpis({docCount, wordCount, sectionCount, newThisMonth, previousMonth, recent30, previous30}: DocsKpisProps) {
+  const month = change(newThisMonth, previousMonth);
+  const window = change(recent30, previous30);
+  const label = `共 ${docCount} 篇文档，${formatWords(wordCount)}，${sectionCount} 个专题，近 30 天 ${recent30} 篇`;
   return <KPIGroup className="docs-index__kpis" aria-label={label} data-docs-kpis>
-    <Stat name="docs" title="文档" value={docCount} detail={`共 ${docCount} 篇文档`} />
-    <KPIGroup.Separator />
+    <Stat name="docs" title="文档" value={docCount} detail={`共 ${docCount} 篇文档`} trend={month.trend} trendText={`${month.text} 较上月`} />
+    <Stat name="words" title="字数" value={wordCount} detail={formatReading(wordCount)} />
     <Stat name="topics" title="专题" value={sectionCount} detail={`${sectionCount} 个专题`} />
-    <KPIGroup.Separator />
-    <Stat name="new" title="本月新增" value={newThisMonth} detail="本月发表" />
+    <Stat name="recent" title="近 30 天" value={recent30} detail="新发表" trend={window.trend} trendText={`${window.text} 较前 30 天`} />
   </KPIGroup>;
 }

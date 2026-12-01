@@ -1,0 +1,47 @@
+/* Timeline calendar only. Tokens stay on this wrapper so Book type is unchanged. */
+@reference "../../styles/tailwind.css";
+@import "@heroui/styles/components/button.css" layer(components);
+@import "@heroui-pro/react/css/components/segment.css" layer(components);
+@import "@heroui-pro/react/css/components/agenda.css" layer(components);
+
+.timeline-agenda {
+  --radius: 0.625rem;
+  --spacing: 0.25rem;
+  --background: var(--body-background, white);
+  --foreground: var(--body-font-color, #343a40);
+  --surface: var(--background);
+  --surface-foreground: var(--foreground);
+  --muted: color-mix(in srgb, var(--foreground) 62%, var(--background));
+  --accent: var(--color-link, #0055bb);
+  --accent-foreground: var(--background);
+  --border: color-mix(in srgb, var(--foreground) 15%, var(--background));
+  --separator: var(--border);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-separator: var(--separator);
+  --color-accent: var(--accent);
+  --color-foreground: var(--foreground);
+  height: auto;
+  margin: 0 0 1.5rem;
+  color: var(--foreground);
+}
+
+.timeline-agenda .agenda {
+  height: 40rem;
+  background: var(--background);
+}
+
+.timeline-agenda .agenda__month-row {
+  min-height: 5.75rem;
+}
+
+.timeline-agenda .agenda__month-cell-date {
+  color: var(--foreground);
+}
+
+.timeline-agenda .agenda__heading {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
