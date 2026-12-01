@@ -27,3 +27,19 @@ test('a docs page without a section file is not given a parent that does not exi
   adoptDocsFolderParents([ai, guide]);
   assert.equal(guide.parent, '/docs/AI/');
 });
+
+test('App is not an ancestor of Apple, and Apple is not an ancestor of App', () => {
+  const app = { id: '@section:docs/App', source: 'docs/App/_index.md', url: '/docs/App/', kind: 'section', section: 'docs', parent: '/docs/' };
+  const apple = { id: '@section:docs/Apple', source: 'docs/Apple/_index.md', url: '/docs/Apple/', kind: 'section', section: 'docs', parent: '/docs/' };
+  const swiftui = { id: '@section:docs/Apple/SwiftUI', source: 'docs/Apple/SwiftUI/_index.md', url: '/docs/Apple/SwiftUI/', kind: 'section', section: 'docs', parent: '/docs/App' };
+  const privacy = { id: 'privacy', source: 'docs/App/OnceOne.md', url: '/docs/App/OnceOne-Privacy-Policy/', kind: 'page', section: 'docs', parent: '/docs/Apple' };
+  const tab = { id: 'tab', source: 'docs/Apple/SwiftUI/TabView.md', url: '/docs/Apple/SwiftUI/Layout/TabView/', kind: 'page', section: 'docs', parent: '/docs/App' };
+  const nested = { id: 'nested', source: 'docs/App/ios/settings.md', url: '/docs/App/ios/settings/', kind: 'page', section: 'docs', parent: '/docs/Apple/' };
+  adoptDocsFolderParents([app, apple, swiftui, privacy, tab, nested]);
+  assert.equal(swiftui.parent, '/docs/App');
+  assert.equal(privacy.parent, '/docs/Apple');
+  assert.equal(tab.parent, '/docs/App');
+  assert.equal(nested.parent, '/docs/Apple/');
+  assert.equal(app.parent, '/docs/');
+  assert.equal(apple.parent, '/docs/');
+});

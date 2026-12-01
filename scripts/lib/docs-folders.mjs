@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isPathWithin } from '../../src/lib/docs-navigation.mjs';
 
 const SECTION_INDEX = /(?:^|\/)_index\.mdx?$/i;
 
@@ -30,7 +31,8 @@ export function adoptDocsFolderParents(pages) {
     const parent = sections.get(directory);
     if (!parent || parent === page) continue;
     const current = String(page.parent || '');
-    const ancestor = current === '/' || current === '/docs/' || parent.url.startsWith(current.endsWith('/') ? current : `${current}/`);
+    // `/docs/App` must not count as an ancestor of `/docs/Apple/...`.
+    const ancestor = current === '/' || isPathWithin(parent.url, current);
     if (!current || ancestor) page.parent = parent.url;
   }
   return pages;

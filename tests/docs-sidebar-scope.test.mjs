@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { flattenNavigation, navigationHref, sidebarLinkKeys } from '../src/components/book/helpers.ts';
-import { isDocsBranchPage, isPostArticle, scopeDocsNavigation } from '../src/lib/docs-navigation.mjs';
+import { docsSectionRoot, isDocsBranchPage, isPathWithin, isPostArticle, scopeDocsNavigation } from '../src/lib/docs-navigation.mjs';
 import { assertDocsSidebarScope, docsSidebarLinkKeys } from '../scripts/lib/docs-sidebar.mjs';
 
 const page = (id, title, overrides = {}) => ({
@@ -40,6 +40,49 @@ test('a docs page keeps the entire top-level section and drops every other root'
   const labels = sidebarLinkKeys(scoped).map(key => key.split('\n')[1]);
   assert.ok(labels.includes('Cloudflare') && labels.includes('Workers 与开发工具') && labels.includes('Durable Objects') && labels.includes('Workflows'));
   assert.ok(!labels.includes('AI') && !labels.includes('Awesome'));
+});
+
+test('App and Apple stay on opposite sides of the path-segment boundary', () => {
+  assert.equal(docsSectionRoot('/docs/Apple/SwiftUI/Layout/TabView/'), '/docs/Apple/');
+  assert.equal(docsSectionRoot('/docs/Apple/AppKit/'), '/docs/Apple/');
+  assert.equal(docsSectionRoot('/docs/App/ios/settings/'), '/docs/App/');
+  assert.equal(docsSectionRoot('/posts/relocated/'), '');
+  assert.equal(isPathWithin('/docs/Apple/', '/docs/Apple'), true);
+  assert.equal(isPathWithin('/docs/Apple/SwiftUI/Layout/TabView/', '/docs/Apple/'), true);
+  assert.equal(isPathWithin('/docs/App/OnceOne-Privacy-Policy/', '/docs/App'), true);
+  assert.equal(isPathWithin('/docs/App/ios/settings/', '/docs/App/'), true);
+  assert.equal(isPathWithin('/docs/Apple/', '/docs/App'), false);
+  assert.equal(isPathWithin('/docs/Apple/SwiftUI/', '/docs/App/'), false);
+  assert.equal(isPathWithin('/docs/Apple/AppKit/', '/docs/App'), false);
+  assert.equal(isPathWithin('/docs/App/', '/docs/Apple/'), false);
+  assert.equal(isPathWithin('/docs/App/OnceOne-Privacy-Policy/', '/docs/Apple'), false);
+  assert.equal(isPathWithin('/docs/App/ios/settings/', '/docs/Apple/'), false);
+
+  const privacy = leaf('privacy', 'OnceOne Privacy Policy', '/docs/App/OnceOne-Privacy-Policy/');
+  const appNested = leaf('app-nested', 'App Settings', '/docs/App/ios/settings/');
+  const appNotes = leaf('app-notes', 'App Notes', '/docs/App/notes/');
+  const relocated = leaf('relocated', 'Relocated note', '/posts/relocated/');
+  const overview = leaf('apple-overview', 'Overview', '/docs/Apple/00-overview/');
+  const tab = leaf('tab', 'TabView', '/docs/Apple/SwiftUI/Layout/TabView/');
+  const apple = section('apple', 'Apple', [overview, tab, privacy], { url: '/docs/Apple/' });
+  const app = section('app', 'App', [appNotes, appNested, relocated], { url: '/docs/App/' });
+  const sections = [app, apple];
+  const appleTree = [{ id: 'apple', children: [{ id: 'apple-overview', children: [] }, { id: 'tab', children: [] }] }];
+  const appTree = [{ id: 'app', children: [
+    { id: 'app-notes', children: [] },
+    { id: 'app-nested', children: [] },
+    { id: 'relocated', children: [] },
+    { id: 'privacy', children: [] },
+  ] }];
+
+  assert.deepEqual(ids(scopeDocsNavigation(sections, apple.page)), appleTree);
+  assert.deepEqual(ids(scopeDocsNavigation(sections, overview.page)), appleTree);
+  assert.deepEqual(ids(scopeDocsNavigation(sections, tab.page)), appleTree);
+  assert.deepEqual(ids(scopeDocsNavigation(sections, app.page)), appTree);
+  assert.deepEqual(ids(scopeDocsNavigation(sections, privacy.page)), appTree);
+  assert.deepEqual(ids(scopeDocsNavigation(sections, appNested.page)), appTree);
+  assert.deepEqual(ids(scopeDocsNavigation(sections, { id: 'docs', url: '/docs/', kind: 'section' })), ids(sections));
+  assert.equal(apple.children.some((child) => child.page.id === 'privacy'), true);
 });
 
 test('nested docs pages and the section index use the same top-level subtree', () => {
