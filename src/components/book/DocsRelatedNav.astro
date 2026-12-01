@@ -1,0 +1,18 @@
+---
+import type { DocsRelatedFooter } from './helpers';
+import styles from './DocsRelatedNav.module.css';
+
+interface Props { footer: DocsRelatedFooter }
+const { footer } = Astro.props;
+---
+<nav class={styles.nav} aria-label="章节与相关文档" data-docs-related data-pagefind-ignore>
+  <ol class={styles.crumbs} aria-label="章节">
+    {footer.hubs.map((hub, index) => <li>
+      {index > 0 && <span class={styles.sep} aria-hidden="true">/</span>}
+      <a href={hub.href}>{hub.label}</a>
+    </li>)}
+  </ol>
+  {footer.related.length > 0 && <ul class={styles.related} aria-label="同章节文档">
+    {footer.related.map((item) => <li><a href={item.href}>{item.label}</a></li>)}
+  </ul>}
+</nav>

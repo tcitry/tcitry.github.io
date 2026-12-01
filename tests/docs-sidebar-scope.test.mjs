@@ -194,7 +194,7 @@ test('rendered docs sidebar ignores the site menu, footer, and article body', ()
         <li><a href="/docs/Cloudflare/cloudflare-workers-rate-limiting-api/"><img alt="">Rate Limiting API</a></li>
       </ul></li>
     </ul></li></ul></nav>
-    <footer><a href="/docs/AI/other/" rel="next">下一篇</a></footer>
+    <footer class="book-footer"><nav data-docs-related><a href="/docs/">文档</a><a href="/docs/AI/article/">AI 文章</a></nav><a href="/docs/AI/other/" rel="next">下一篇</a></footer>
     <main><a href="/docs/Cloudflare/durable-objects/">Durable Objects</a></main>`;
   assert.deepEqual(docsSidebarLinkKeys(html), sidebarLinkKeys(scopeNavigationForPage(tree, rate.page)));
   assert.deepEqual(docsSidebarLinkKeys(html.replace(/<ul><li><a role="button">[\s\S]*<\/ul>\s*<\/nav>/, '<ul></ul></nav>')), []);
