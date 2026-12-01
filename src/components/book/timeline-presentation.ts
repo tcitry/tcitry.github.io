@@ -1,6 +1,6 @@
 import {parseFragment, type DefaultTreeAdapterMap} from 'parse5';
 
-export type TimelineKind = 'pinned' | 'star' | 'x' | 'publish' | 'weekly' | 'repository' | 'media' | 'image' | 'code' | 'link' | 'note';
+export type TimelineKind = 'pinned' | 'star' | 'x' | 'like' | 'publish' | 'weekly' | 'repository' | 'media' | 'image' | 'code' | 'link' | 'note';
 
 export interface TimelinePresentation {
   kind: TimelineKind;
@@ -20,12 +20,13 @@ type Node = DefaultTreeAdapterMap['node'];
 type Element = DefaultTreeAdapterMap['element'];
 
 const labels: Record<TimelineKind, string> = {
-  pinned: '置顶', star: 'GitHub Star', x: 'X 发布', publish: '站点发布', weekly: 'Weekly 发布',
+  pinned: '置顶', star: 'GitHub Star', x: 'X 发布', like: 'X 点赞', publish: '站点发布', weekly: 'Weekly 发布',
   repository: '开源收录', media: '媒体', image: '图片', code: '代码', link: '链接收录', note: '随记',
 };
-const paragraphMarkers = new Map<string, 'star' | 'x' | 'publish' | 'weekly'>([
+const officialMarkers = new Map<string, 'star' | 'x' | 'like' | 'publish' | 'weekly'>([
   ['⭐ Starred Github Repo', 'star'],
   ['🐦 Posted on X', 'x'],
+  ['❤️ Liked on X', 'like'],
   ['📝 Published on site', 'publish'],
   ['📰 Weekly published', 'weekly'],
 ]);
@@ -141,29 +142,39 @@ function nextElementSibling(node: Node): Element | undefined {
   }
 }
 
-/**
- * Mark a 「关联阅读」 paragraph or heading that introduces the related list.
- * Only that start tag gains an attribute; every other byte stays as authored.
- */
-export function markHubRelatedCaption(html: string): string {
+function markStartTags(html: string, attribute: string, match: (node: Element) => boolean): string {
   const fragment = parseFragment(html, {sourceCodeLocationInfo: true});
   const offsets: number[] = [];
   function visit(node: Node): void {
     if ('tagName' in node) {
       if (ignored.has(node.tagName)) return;
       const end = node.sourceCodeLocation?.startTag?.endOffset;
-      const following = nextElementSibling(node);
-      if (captionTags.has(node.tagName) && normalizedCaption(node) === '关联阅读' &&
-          following && (following.tagName === 'ul' || following.tagName === 'ol') &&
-          end != null && html[end - 1] === '>') offsets.push(end - 1);
+      if (match(node) && end != null && html[end - 1] === '>') offsets.push(end - 1);
     }
     if ('childNodes' in node) node.childNodes.forEach(visit);
   }
   visit(fragment);
   if (offsets.length === 0) return html;
-  const attribute = ' data-timeline-related-caption=""';
   return offsets.sort((left, right) => right - left).reduce(
     (source, offset) => source.slice(0, offset) + attribute + source.slice(offset), html);
+}
+
+/**
+ * Mark a 「关联阅读」 paragraph or heading that introduces the related list.
+ * Only that start tag gains an attribute; every other byte stays as authored.
+ */
+export function markHubRelatedCaption(html: string): string {
+  return markStartTags(html, ' data-timeline-related-caption=""', (node) => {
+    const following = nextElementSibling(node);
+    return captionTags.has(node.tagName) && normalizedCaption(node) === '关联阅读' &&
+      Boolean(following && (following.tagName === 'ul' || following.tagName === 'ol'));
+  });
+}
+
+/** Mark an official entry title. Only that start tag gains an attribute. */
+export function markTimelineEntryTitles(html: string): string {
+  return markStartTags(html, ' data-timeline-entry-title=""', (node) =>
+    captionTags.has(node.tagName) && officialMarkers.has(normalizedCaption(node)));
 }
 
 function weekday(label: string): string | undefined {
@@ -180,6 +191,7 @@ export function getTimelinePresentation(item: {label: string; html: string}): Ti
   const insideLists = new Set<string>();
   let star = false;
   let posted = false;
+  let liked = false;
   let publish = false;
   let weekly = false;
   let repository = false;
@@ -200,12 +212,15 @@ export function getTimelinePresentation(item: {label: string; html: string}): Ti
           (listed(node) ? insideLists : outsideLists).add(url.href);
         }
       }
-      if (node.tagName === 'p') {
-        const marker = paragraphMarkers.get(text(node).replace(/\s+/g, ' ').trim());
+      if (captionTags.has(node.tagName)) {
+        const marker = officialMarkers.get(normalizedCaption(node));
         if (marker === 'star') star = true;
         else if (marker === 'x') posted = true;
+        else if (marker === 'like') liked = true;
         else if (marker === 'publish') publish = true;
         else if (marker === 'weekly') weekly = true;
+      }
+      if (node.tagName === 'p') {
         const url = standaloneUrl(node);
         if (url && repositoryUrl(url)) repository = true;
         if (url && youtubeUrl(url)) media = true;
@@ -219,12 +234,13 @@ export function getTimelinePresentation(item: {label: string; html: string}): Ti
   const kind: TimelineKind = /^Top\s+\d{4}$/.test(item.label) ? 'pinned'
     : star && [...links.values()].some(repositoryUrl) ? 'star'
     : posted && [...links.values()].some(xStatusUrl) ? 'x'
+    : liked && [...links.values()].some(xStatusUrl) ? 'like'
     : publish ? 'publish'
     : weekly ? 'weekly'
     : media ? 'media' : image ? 'image' : code ? 'code' : repository ? 'repository'
     : links.size > 0 ? 'link' : 'note';
   const day = weekday(item.label);
-  const linksOnly = kind !== 'pinned' && kind !== 'star' && kind !== 'x' && kind !== 'publish' && kind !== 'weekly'
+  const linksOnly = kind !== 'pinned' && kind !== 'star' && kind !== 'x' && kind !== 'like' && kind !== 'publish' && kind !== 'weekly'
     && links.size > 0 && containsOnlyTextLinks(fragment);
   const hub = kind === 'publish' || kind === 'weekly';
   let relatedCount = 0;

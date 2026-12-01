@@ -3,6 +3,7 @@ import CircleLetterX from '@gravity-ui/icons/CircleLetterX';
 import Code from '@gravity-ui/icons/Code';
 import CodePullRequest from '@gravity-ui/icons/CodePullRequest';
 import FileText from '@gravity-ui/icons/FileText';
+import Heart from '@gravity-ui/icons/Heart';
 import Link from '@gravity-ui/icons/Link';
 import Picture from '@gravity-ui/icons/Picture';
 import Pin from '@gravity-ui/icons/Pin';
@@ -13,7 +14,7 @@ import {Card, Chip} from '@heroui/react';
 import {NativeSelect} from '@heroui-pro/react/native-select';
 import {Timeline} from '@heroui-pro/react/timeline';
 import type {TimelineItem} from './special-pages';
-import {getTimelinePresentation, hubLinkLabel, markHubRelatedCaption, type TimelineKind} from './timeline-presentation';
+import {getTimelinePresentation, hubLinkLabel, markHubRelatedCaption, markTimelineEntryTitles, type TimelineKind} from './timeline-presentation';
 import './ContentSections.css';
 import styles from './ContentSections.module.css';
 
@@ -24,7 +25,7 @@ export interface TimelineViewProps {
 }
 
 const eventIcons: Record<TimelineKind, typeof Pin> = {
-  pinned: Pin, star: Star, x: CircleLetterX, publish: SquareArticle, weekly: Calendar,
+  pinned: Pin, star: Star, x: CircleLetterX, like: Heart, publish: SquareArticle, weekly: Calendar,
   repository: CodePullRequest, media: Play, image: Picture, code: Code, link: Link, note: FileText,
 };
 
@@ -50,7 +51,8 @@ export default function TimelineView({items, years = [], selected}: TimelineView
       {items.map((item, index) => {
         const presentation = getTimelinePresentation(item);
         const Icon = eventIcons[presentation.kind];
-        const body = presentation.hub ? markHubRelatedCaption(item.html) : item.html;
+        const titled = markTimelineEntryTitles(item.html);
+        const body = presentation.hub ? markHubRelatedCaption(titled) : titled;
         const content = <div className={styles.authored} data-timeline-entry dangerouslySetInnerHTML={{__html: body}} />;
         const linkLabel = presentation.hub
           ? hubLinkLabel(presentation.publishCount ?? 0, presentation.relatedCount ?? 0)

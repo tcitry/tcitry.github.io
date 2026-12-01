@@ -6,7 +6,7 @@ const result = await build({
   entryPoints: [new URL('../src/components/book/timeline-presentation.ts', import.meta.url).pathname],
   bundle: true, platform: 'node', format: 'esm', write: false,
 });
-const {getTimelinePresentation, hubLinkLabel, markHubRelatedCaption} = await import(
+const {getTimelinePresentation, hubLinkLabel, markHubRelatedCaption, markTimelineEntryTitles} = await import(
   'data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64')
 );
 const present = (html, label = '2026-09-08') => getTimelinePresentation({html, label});
@@ -125,6 +125,103 @@ test('a hub separates the primary publish URL from related list links', () => {
   assert.equal(hidden.publishCount, 1);
   assert.equal(hidden.relatedCount, 0);
   assert.equal(present(`<p>📝 Published on site</p><p>${link(primary)}</p><ul><li>${link('/posts/older/', '站内旧文')}</li></ul>`).relatedCount, 0);
+});
+
+test('official markers on headings keep their kinds after anchor hashes are removed', () => {
+  const status = 'https://x.com/example/status/42';
+  const articles = `<ul><li>${link('https://example.com/post', '文章')}</li></ul>`;
+  const cases = [
+    [`<h3>⭐ Starred Github Repo</h3><p>${link(repository)}</p>`, 'star', 'GitHub Star'],
+    [`<h3 id="star"><a class="anchor" href="#star">#</a>⭐ Starred Github Repo</h3><p>${link(repository)}</p>`, 'star', 'GitHub Star'],
+    [`<h1>🐦 Posted on X</h1><p>${link(status)}</p>`, 'x', 'X 发布'],
+    [`<h6 id="post">🐦 Posted on X<a class="anchor" href="#post">#</a></h6><p>${link(status)}</p>`, 'x', 'X 发布'],
+    [`<h2>\n📝 Published on site\n</h2>${articles}`, 'publish', '站点发布'],
+    [`<h4>📰 Weekly published</h4>${articles}`, 'weekly', 'Weekly 发布'],
+    [`<h5 id="weekly">📰 Weekly published #</h5>${articles}`, 'weekly', 'Weekly 发布'],
+  ];
+  for (const [html, kind, label] of cases) {
+    const presentation = present(html);
+    assert.equal(presentation.kind, kind, html);
+    assert.equal(presentation.label, label, html);
+  }
+  assert.equal(present(`<h3>⭐ Starred Github Repo</h3><p>${link(repository)}</p>`).hub, undefined);
+  assert.equal(present('<h3>⭐ Starred Github Repo</h3>').kind, 'note');
+  assert.equal(present('<h3>🐦 Posted on X</h3>').kind, 'note');
+  const published = present(`<h2 id="pub"><a class="anchor" href="#pub">#</a>📝 Published on site</h2><p>${link('https://example.com/post')}</p>`);
+  assert.equal(published.kind, 'publish');
+  assert.equal(published.hub, true);
+  assert.equal(published.publishCount, 1);
+  assert.equal(present(`<h3>我看到了 ⭐ Starred Github Repo 字样。</h3><p>${link(repository)}</p>`).kind, 'repository');
+  assert.equal(present(`<h3><code>📰 Weekly published</code></h3>${articles}`).kind, 'link');
+  assert.equal(present(`<p>今天 📝 Published on site 了。</p>${articles}`).kind, 'link');
+});
+
+test('an exact Liked on X marker with a status link is an X like, below posts and stars', () => {
+  const marker = '<p>❤️ Liked on X</p>';
+  const status = 'https://x.com/example/status/1234567890123456789';
+  assert.deepEqual(present(`${marker}<p>${link(status)}</p>`), {
+    kind: 'like', label: 'X 点赞', linkCount: 1, weekday: '星期二',
+  });
+  const heading = present(`<h3 id="liked"><a class="anchor" href="#liked">#</a>❤️ Liked on X</h3><p>\n${link(status)}\n</p>`);
+  assert.equal(heading.kind, 'like');
+  assert.equal(heading.label, 'X 点赞');
+  assert.equal(heading.hub, undefined);
+  assert.equal(heading.linksOnly, undefined);
+  assert.equal(present(`<h3>❤️ Liked on X<a class="anchor" href="#liked">#</a></h3><p>${link(`${status}?s=20`)}</p>`).kind, 'like');
+  assert.equal(present(marker).kind, 'note');
+  assert.equal(present('<h3>❤️ Liked on X</h3>').kind, 'note');
+  assert.equal(present(`${marker}<p>${link('https://example.com/not-status')}</p>`).kind, 'link');
+  assert.equal(present(`${marker}<p>${link('https://twitter.com/example/status/42')}</p>`).kind, 'link');
+  assert.equal(present(`<p>我看到了 ❤️ Liked on X 字样。</p><p>${link(status)}</p>`).kind, 'link');
+  assert.equal(present(`<h3>今天的 ❤️ Liked on X</h3><p>${link(status)}</p>`).kind, 'link');
+  assert.equal(present(`<p><code>❤️ Liked on X</code></p><p>${link(status)}</p>`).kind, 'link');
+  assert.equal(present(`<pre><p>❤️ Liked on X</p><p>${link(status)}</p></pre>`).kind, 'code');
+  assert.equal(present(`<p>🐦 Posted on X</p><p>${link(status)}</p>${marker}`).kind, 'x');
+  assert.equal(present(`<p>🐦 Posted on X</p><p>${link(status)}</p>${marker}`).label, 'X 发布');
+  assert.equal(present(`${marker}<p>${link(status)}</p><p>⭐ Starred Github Repo</p><p>${link(repository)}</p>`).kind, 'star');
+  assert.equal(present(`${marker}<p>${link(status)}</p><p>📝 Published on site</p>`).kind, 'like');
+  assert.equal(present(`${marker}<p>${link(status)}</p><p>📰 Weekly published</p>`).kind, 'like');
+  assert.equal(present(`${marker}<p>${link(status)}</p>`, 'Top 2026').kind, 'pinned');
+});
+
+test('entry titles are marked only on exact official marker elements', () => {
+  const entry = [
+    '<h3 id="liked"><a class="anchor" href="#liked">#</a>❤️ Liked on X</h3>',
+    `<p>${link('https://x.com/example/status/42')}</p>`,
+    '<p>⭐ Starred Github Repo</p>',
+    `<p>${link(repository)}</p>`,
+  ].join('\n');
+  assert.equal(markTimelineEntryTitles(entry), entry
+    .replace('<h3 id="liked">', '<h3 id="liked" data-timeline-entry-title="">')
+    .replace('<p>⭐ Starred Github Repo</p>', '<p data-timeline-entry-title="">⭐ Starred Github Repo</p>'));
+  assert.equal(
+    markTimelineEntryTitles('<p>\n📝 Published on site\n</p>'),
+    '<p data-timeline-entry-title="">\n📝 Published on site\n</p>',
+  );
+  assert.equal(
+    markTimelineEntryTitles('<h3 id="post">🐦 Posted on X<a class="anchor" href="#post">#</a></h3>'),
+    '<h3 id="post" data-timeline-entry-title="">🐦 Posted on X<a class="anchor" href="#post">#</a></h3>',
+  );
+  const untouched = [
+    '<p>我看到了 ⭐ Starred Github Repo 字样。</p>',
+    '<h3>今天 🐦 Posted on X</h3>',
+    '<p><code>❤️ Liked on X</code></p>',
+    '<pre><h3>📰 Weekly published</h3></pre>',
+    '<p>关联阅读</p>',
+    '<p title="⭐ Starred Github Repo">正文</p>',
+    '<h3>❤️ Liked on X 补充</h3>',
+  ];
+  for (const html of untouched) assert.equal(markTimelineEntryTitles(html), html, html);
+  const both = '<p>🐦 Posted on X</p><h4 id="w"><a class="anchor" href="#w">#</a>📰 Weekly published</h4>';
+  assert.equal(
+    markTimelineEntryTitles(both),
+    '<p data-timeline-entry-title="">🐦 Posted on X</p><h4 id="w" data-timeline-entry-title=""><a class="anchor" href="#w">#</a>📰 Weekly published</h4>',
+  );
+  const hub = '<p>📝 Published on site</p><p>关联阅读</p><ul></ul>';
+  assert.equal(
+    markHubRelatedCaption(markTimelineEntryTitles(hub)),
+    '<p data-timeline-entry-title="">📝 Published on site</p><p data-timeline-related-caption="">关联阅读</p><ul></ul>',
+  );
 });
 
 test('an authored 关联阅读 caption is marked only when it introduces a list', () => {
