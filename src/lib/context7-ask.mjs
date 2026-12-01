@@ -27,12 +27,25 @@ export function context7AskSearchParagraph(html = false) {
   return `This site has a search endpoint: ${CONTEXT7_ASK_ENDPOINT}${query}. ${SEARCH_TAIL}`;
 }
 
+/** Where agents find the page index and the parallel Markdown URLs. */
+export function context7AskPageIndexSentence() {
+  return `Page index: ${siteOrigin}/llms.txt. Add .md to any page URL for its Markdown.`;
+}
+
 /**
- * Hidden note for the top of `<body>`.
- * This site does not serve `/llms.txt` or `.md` pages, so the page-index sentence is omitted.
+ * Markdown search section.
+ * `llms.txt` introduces the endpoint only. Page Markdown also names the index.
  */
+export function context7AskSearchSection({ pageIndex = false } = {}) {
+  const paragraphs = [];
+  if (pageIndex) paragraphs.push(context7AskPageIndexSentence());
+  paragraphs.push(context7AskSearchParagraph(false));
+  return `## Search\n\n${paragraphs.join('\n\n')}\n`;
+}
+
+/** Hidden note for the top of `<body>`. The page index is the first paragraph. */
 export function context7AskHiddenNote() {
-  return `<blockquote data-context7-ask="true" aria-hidden="true" style="${HIDDEN_STYLE}">\n  <h2>Search</h2>\n  <p>${context7AskSearchParagraph(true)}</p>\n</blockquote>`;
+  return `<blockquote data-context7-ask="true" aria-hidden="true" style="${HIDDEN_STYLE}">\n  <h2>Search</h2>\n  <p>${context7AskPageIndexSentence()}</p>\n  <p>${context7AskSearchParagraph(true)}</p>\n</blockquote>`;
 }
 
 export function context7AskLinkValue() {

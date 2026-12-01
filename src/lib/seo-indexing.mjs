@@ -131,6 +131,9 @@ export function pageRobots(options = {}) {
 
 /** Sitemap eligibility is structural: the same URLs are omitted in preview and production. */
 export function includeInSitemap(url, options = {}) {
+  const raw = typeof url === 'string' ? url.split(/[?#]/)[0] : '';
+  // Agent indexes and Markdown mirrors stay fetchable and out of the HTML sitemap.
+  if (/(?:^|\/)llms(?:-full)?\.txt\/?$/.test(raw) || /\.md\/?$/.test(raw)) return false;
   const path = canonicalPath(url);
   if (path === '/email/unsubscribe/') return false;
   if (pageNumberFromPath(path) > 1) return false;
@@ -196,8 +199,12 @@ export function renderAggregationHeaders(tags = []) {
 /** Full Cloudflare `_headers` document. Preview keeps the sitewide noindex header and adds no aggregation rules. */
 export function renderAssetHeaders({ production = false, tags = [] } = {}) {
   const base = `/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n${production ? '' : '  X-Robots-Tag: noindex, nofollow\n'}\n/_astro/*\n  Cache-Control: public, max-age=31536000, immutable\n  Access-Control-Allow-Origin: *\n\n/search/recent.json\n  Cache-Control: no-cache\n`;
-  if (!production) return base;
-  return `${base}\n${renderAggregationHeaders(tags)}`;
+  const indexes = `\n/llms.txt\n  Content-Type: text/plain; charset=utf-8\n\n/llms-full.txt\n  Content-Type: text/plain; charset=utf-8\n`;
+  if (!production) return `${base}${indexes}`;
+  // Preview already noindex/nofollows `/*`. Production names Markdown mirrors here;
+  // the Worker still sets each file's canonical Link header.
+  const markdown = `\n/*.md\n  Content-Type: text/markdown; charset=utf-8\n  X-Robots-Tag: ${NOINDEX_FOLLOW}\n\n/index.md\n  Content-Type: text/markdown; charset=utf-8\n  X-Robots-Tag: ${NOINDEX_FOLLOW}\n`;
+  return `${base}\n${renderAggregationHeaders(tags)}${markdown}${indexes}`;
 }
 
 /** Robots directives from the `_headers` rules that match a request path. Mirrors scripts/verify-build.mjs. */

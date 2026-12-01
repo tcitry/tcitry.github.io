@@ -17,7 +17,7 @@ async function fixture(t) {
   t.after(() => rm(directory, { recursive: true, force: true }));
   const site = path.join(directory, 'site');
   const content = path.join(directory, 'content');
-  for (const subdirectory of [content, site, 'site/scripts', 'site/dist', 'site/.generated', 'site/node_modules/wrangler/bin', 'site/node_modules/convex/bin']) {
+  for (const subdirectory of [content, site, 'site/scripts', 'site/scripts/lib', 'site/dist', 'site/.generated', 'site/node_modules/wrangler/bin', 'site/node_modules/convex/bin']) {
     await mkdir(path.isAbsolute(subdirectory) ? subdirectory : path.join(directory, subdirectory), { recursive: true });
   }
   await symlink(path.resolve(path.dirname(fileURLToPath(import.meta.resolve('parse5'))), '..'), path.join(site, 'node_modules/parse5'), 'dir');
@@ -28,6 +28,9 @@ async function fixture(t) {
   await copyFile(new URL('../src/lib/public-ai-search-url.mjs', import.meta.url), path.join(site, 'src/lib/public-ai-search-url.mjs'));
   await copyFile(new URL('../src/lib/public-url.mjs', import.meta.url), path.join(site, 'src/lib/public-url.mjs'));
   await copyFile(new URL('../src/lib/context7-ask.mjs', import.meta.url), path.join(site, 'src/lib/context7-ask.mjs'));
+  await copyFile(new URL('../src/lib/markdown-routes.mjs', import.meta.url), path.join(site, 'src/lib/markdown-routes.mjs'));
+  await copyFile(new URL('../scripts/lib/agent-markdown.mjs', import.meta.url), path.join(site, 'scripts/lib/agent-markdown.mjs'));
+  await copyFile(new URL('../scripts/lib/ai-search-corpus.mjs', import.meta.url), path.join(site, 'scripts/lib/ai-search-corpus.mjs'));
   await copyFile(new URL('../src/lib/seo-indexing.mjs', import.meta.url), path.join(site, 'src/lib/seo-indexing.mjs'));
   await writeFile(path.join(site, '.gitignore'), 'dist/\n.generated/\nnode_modules/\n.env*\n');
   await writeFile(path.join(site, 'package.json'), '{"type":"module"}');
