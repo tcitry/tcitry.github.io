@@ -1,9 +1,39 @@
 ---
 import type { ContentPage } from '../../lib/types';
-import { buildDocsIndex, renderDocsIndex } from '../../lib/docs-index.mjs';
+import { DOCS_INDEX_HEADINGS, buildDocsIndex, renderDocsActivityTable, renderDocsIntro, renderDocsTopics } from '../../lib/docs-index.mjs';
+import DocsActivityChart from './DocsActivityChart';
+import DocsKpis from './DocsKpis';
+import DocsRecent from './DocsRecent';
 import './docs-index.css';
+
 interface Props { pages: ContentPage[] }
 const { pages } = Astro.props;
-const html = renderDocsIndex(buildDocsIndex(pages));
+const index = buildDocsIndex(pages);
+const [recentHeading, topicsHeading] = DOCS_INDEX_HEADINGS;
 ---
-<Fragment set:html={html} />
+<article class="markdown book-article docs-index" data-docs-index data-pagefind-body>
+  <h1>Docs</h1>
+  <DocsKpis docCount={index.docCount} sectionCount={index.sectionCount} newThisMonth={index.newThisMonth} />
+  <Fragment set:html={renderDocsIntro(index.introHtml)} />
+  <div data-pagefind-ignore>
+    <section class="docs-index__activity" aria-labelledby="docs-activity">
+      <p class="docs-index__chart-caption" id="docs-activity">近 12 个月<span class="docs-index__chart-range">{index.activity[0]?.title} – {index.activity[index.activity.length - 1]?.title}</span></p>
+      <p class="docs-index__legend-row">
+        <span class="docs-index__legend" data-series="published">发表</span>
+        <span class="docs-index__legend" data-series="updated">更新</span>
+      </p>
+      <Fragment set:html={renderDocsActivityTable(index.activity)} />
+      <DocsActivityChart client:only="react" activity={index.activity}>
+        <div slot="fallback" class="docs-index__chart-fallback" aria-hidden="true"></div>
+      </DocsActivityChart>
+    </section>
+    <section aria-labelledby={recentHeading.slug}>
+      <h2 id={recentHeading.slug}>{recentHeading.text}</h2>
+      <DocsRecent items={index.recent} />
+    </section>
+    <section aria-labelledby={topicsHeading.slug}>
+      <h2 id={topicsHeading.slug}>{topicsHeading.text}</h2>
+      <div class="docs-index__topics" data-docs-topics set:html={renderDocsTopics(index.topics)} />
+    </section>
+  </div>
+</article>

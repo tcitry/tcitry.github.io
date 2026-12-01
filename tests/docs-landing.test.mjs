@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+
+async function load(path) {
+  const result = await build({
+    entryPoints: [new URL(path, import.meta.url).pathname],
+    bundle: true, platform: 'node', format: 'esm', write: false, jsx: 'automatic',
+    loader: {'.css': 'empty', '.module.css': 'empty'},
+    plugins: [{name: 'external-packages', setup(plugin) {
+      plugin.onResolve({filter: /^[^./]/}, ({path: specifier}) => ({path: import.meta.resolve(specifier), external: true}));
+    }}],
+  });
+  return import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64'));
+}
+
+const [{default: DocsKpis}, {default: DocsRecent}] = await Promise.all([
+  load('../src/components/book/DocsKpis.tsx'),
+  load('../src/components/book/DocsRecent.tsx'),
+]);
+
+const kpis = renderToStaticMarkup(createElement(DocsKpis, {docCount: 13, sectionCount: 7, newThisMonth: 2}));
+const recent = renderToStaticMarkup(createElement(DocsRecent, {items: [
+  {href: '/docs/AI/agents/', title: 'Agent 运行时', date: '2026-12-01', section: 'AI'},
+  {href: '/docs/%22Linux%22/shell/', title: '<img alt="x">', date: '2026-10-15', section: 'Linux'},
+]}));
+const empty = renderToStaticMarkup(createElement(DocsRecent, {items: []}));
+
+test('the docs KPI group keeps the landing phrases', () => {
+  assert.match(kpis, /data-docs-kpis/);
+  assert.match(kpis, /aria-label="共 13 篇文档，7 个专题，本月新增 2 篇"/);
+  assert.match(kpis, /data-docs-kpi="docs"/);
+  assert.match(kpis, /data-docs-kpi="topics"/);
+  assert.match(kpis, /data-docs-kpi="new"/);
+  assert.match(kpis, />文档</);
+  assert.match(kpis, />共 13 篇文档</);
+  assert.match(kpis, />专题</);
+  assert.match(kpis, />7 个专题</);
+  assert.match(kpis, />本月新增</);
+  assert.match(kpis, />本月发表</);
+  assert.match(kpis, />13</);
+  assert.match(kpis, />2</);
+});
+
+test('recent docs render as a timeline of working links', () => {
+  assert.match(recent, /data-docs-recent/);
+  assert.match(recent, /aria-label="最近更新"/);
+  assert.match(recent, /data-slot="timeline"/);
+  assert.match(recent, /href="\/docs\/AI\/agents\/"/);
+  assert.match(recent, />Agent 运行时</);
+  assert.match(recent, /dateTime="2026-12-01"/);
+  assert.match(recent, /data-docs-pill/);
+  assert.match(recent, />Linux</);
+  assert.match(recent, /&lt;img alt=&quot;x&quot;&gt;/);
+  assert.doesNotMatch(recent, /<img alt="x">/);
+  assert.match(empty, /暂无已发布文档/);
+  assert.doesNotMatch(empty, /data-docs-recent/);
+});

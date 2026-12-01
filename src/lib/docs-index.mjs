@@ -8,6 +8,7 @@ export const DOCS_INDEX_HEADINGS = [
 
 const RECENT_LIMIT = 10;
 const TOPIC_PREVIEW_LIMIT = 3;
+const ACTIVITY_MONTHS = 12;
 
 /** The knowledge-base landing page exists only at the docs root. */
 export function isDocsIndexPage(page) {
@@ -84,12 +85,54 @@ export function docsIndexSummary(docCount, sectionCount, updated) {
 }
 
 /**
+ * Twelve UTC months ending at `now`, oldest first.
+ * `published` is the frontmatter `date`. `updated` is a later `lastmod` day.
+ * Both use the UTC calendar day `dateText` already shows on this landing,
+ * so a publish is not counted again as an update.
+ */
+export function docsActivity(articles, now = new Date()) {
+  const origin = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+  const points = [];
+  for (let offset = ACTIVITY_MONTHS - 1; offset >= 0; offset -= 1) {
+    const date = new Date(Date.UTC(origin.getUTCFullYear(), origin.getUTCMonth() - offset, 1));
+    const key = date.toISOString().slice(0, 7);
+    const month = date.getUTCMonth() + 1;
+    const year = date.getUTCFullYear();
+    points.push({
+      key,
+      label: `${month}月`,
+      title: `${year}年${month}月`,
+      published: 0,
+      updated: 0,
+    });
+  }
+  const byKey = new Map(points.map((point) => [point.key, point]));
+  for (const article of Array.isArray(articles) ? articles : []) {
+    const published = dateText(article?.date);
+    const updated = dateText(article?.lastmod);
+    const publishedPoint = published ? byKey.get(published.slice(0, 7)) : undefined;
+    if (publishedPoint) publishedPoint.published += 1;
+    if (published && updated > published) {
+      const updatedPoint = byKey.get(updated.slice(0, 7));
+      if (updatedPoint) updatedPoint.updated += 1;
+    }
+  }
+  return points;
+}
+
+export function docsNewThisMonth(articles, now = new Date()) {
+  const months = docsActivity([], now);
+  const current = months[months.length - 1].key;
+  return (Array.isArray(articles) ? articles : []).filter((article) => dateText(article?.date).startsWith(current)).length;
+}
+
+/**
  * Landing-page model for `/docs/`. Topic order is the sidebar order.
  * A doc is counted in the top-level section named by its public URL, so
  * `/docs/App/` and `/docs/Apple/` stay apart. A collapse-only folder is not
  * given an href; the title links to a handwritten overview or a real article.
  */
-export function buildDocsIndex(pages) {
+export function buildDocsIndex(pages, now = new Date()) {
   const list = Array.isArray(pages) ? pages : [];
   const tree = buildDocsNavigation(list);
   const sectionNodes = tree.filter((node) => node.page.kind === 'section');
@@ -146,21 +189,18 @@ export function buildDocsIndex(pages) {
     };
   }).filter((item) => item.href);
   const root = list.find((page) => page?.url === '/docs/');
+  const activity = docsActivity(articles, now);
   return {
     docCount: articles.length,
     sectionCount: sectionNodes.length,
+    newThisMonth: docsNewThisMonth(articles, now),
     updated: recent.find((item) => item.date)?.date || '',
     summary: docsIndexSummary(articles.length, sectionNodes.length, recent.find((item) => item.date)?.date || ''),
+    activity,
     recent,
     topics,
     introHtml: root && hasAuthoredHtml(root.html) ? root.html : '',
   };
-}
-
-function renderRecent(item) {
-  const date = item.date ? `<time datetime="${escapeHtml(item.date)}">${escapeHtml(item.date)}</time>` : '';
-  const pill = item.section ? `<span class="docs-index__section" data-docs-pill>${escapeHtml(item.section)}</span>` : '';
-  return `<li>${date}<a href="${escapeHtml(item.href)}">${escapeHtml(item.title)}</a>${pill}</li>`;
 }
 
 function renderTopic(topic) {
@@ -177,25 +217,20 @@ function renderTopic(topic) {
   </section>`;
 }
 
-export function renderDocsIndex(index) {
-  const [recentHeading, topicsHeading] = DOCS_INDEX_HEADINGS;
-  const recentBody = index.recent.length
-    ? `<ol class="docs-index__recent" data-docs-recent>${index.recent.map(renderRecent).join('')}</ol>`
-    : '<p class="docs-index__empty">暂无已发布文档</p>';
-  const intro = index.introHtml ? `<div class="docs-index__intro">${index.introHtml}</div>` : '';
-  return `<article class="markdown book-article docs-index" data-docs-index data-pagefind-body>
-    <h1>Docs</h1>
-    <p class="docs-index__summary" data-docs-index-summary>${escapeHtml(index.summary)}</p>
-    ${intro}
-    <div data-pagefind-ignore>
-      <section aria-labelledby="${recentHeading.slug}">
-        <h2 id="${recentHeading.slug}">${escapeHtml(recentHeading.text)}</h2>
-        ${recentBody}
-      </section>
-      <section aria-labelledby="${topicsHeading.slug}">
-        <h2 id="${topicsHeading.slug}">${escapeHtml(topicsHeading.text)}</h2>
-        <div class="docs-index__topics" data-docs-topics>${index.topics.map(renderTopic).join('')}</div>
-      </section>
-    </div>
-  </article>`;
+export function renderDocsIntro(html) {
+  return html ? `<div class="docs-index__intro">${html}</div>` : '';
+}
+
+export function renderDocsTopics(topics) {
+  return (Array.isArray(topics) ? topics : []).map(renderTopic).join('');
+}
+
+/** Screen-reader and no-JS companion for the area chart. Counts are our own integers. */
+export function renderDocsActivityTable(activity) {
+  const rows = (Array.isArray(activity) ? activity : []).map((point) => {
+    const published = Number(point.published) || 0;
+    const updated = Number(point.updated) || 0;
+    return `<tr><th scope="row">${escapeHtml(point.title)}</th><td>${published}</td><td>${updated}</td></tr>`;
+  }).join('');
+  return `<table class="docs-index__activity-data"><thead><tr><th>月份</th><th>发表</th><th>更新</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
