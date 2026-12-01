@@ -5,6 +5,7 @@ import ts from 'typescript';
 import { generateRouteRedirects, lowercaseRoute, STATIC_REDIRECT_LIMIT } from '../scripts/route-redirects.mjs';
 import { routeRedirectResponse, routeRetirementResponse } from '../worker/route-redirects.mjs';
 import { withContext7AskLink } from '../src/lib/context7-ask.mjs';
+import { withAgentAsset } from '../src/lib/markdown-routes.mjs';
 import { assertSitemapLocations } from '../scripts/verify-deployment.mjs';
 
 const generate = (urls, aliases = []) => generateRouteRedirects(urls.map(url => ({ url })), aliases);
@@ -89,7 +90,7 @@ test('Worker entry redirects before ASSETS, preserves API 404s and forwards othe
   const source = await readFile(new URL('../worker/index.ts', import.meta.url), 'utf8');
   const { workerRules } = generate([hit, grid]);
   const entry = ts.transpileModule(source.replace(/^import .*;\n/gm, ''), { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
-  const worker = Function('redirects', 'retirements', 'routeRedirectResponse', 'routeRetirementResponse', 'withContext7AskLink', entry.replace('export default', 'return'))(workerRules, { '/gone/': 410 }, routeRedirectResponse, routeRetirementResponse, withContext7AskLink);
+  const worker = Function('redirects', 'retirements', 'routeRedirectResponse', 'routeRetirementResponse', 'withContext7AskLink', 'withAgentAsset', entry.replace('export default', 'return'))(workerRules, { '/gone/': 410 }, routeRedirectResponse, routeRetirementResponse, withContext7AskLink, withAgentAsset);
   const calls = [];
   const assetResponse = new Response('asset', { status: 200 });
   const env = { ASSETS: { async fetch(request) { calls.push(request); return assetResponse; } } };

@@ -70,6 +70,7 @@ const site = {
   menu: [
     ...menu.map(([href, label]) => ({ id: href, href, label, active: page.url === href || (href === '/labs/' && page.url.startsWith(href)) })),
     { id: 'github', href: 'https://github.com/tcitry', label: 'Github', icon: githubIcon, external: true },
+    { id: 'llms', href: '/llms.txt', label: 'llms.txt', icon: '/llms.svg', external: true },
     { id: 'rss', href: '/posts/index.xml', label: 'RSS', icon: '/rss.svg', external: true },
   ],
 };

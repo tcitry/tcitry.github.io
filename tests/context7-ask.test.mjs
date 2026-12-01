@@ -8,12 +8,15 @@ import {
   appendContext7AskLink,
   context7AskHiddenNote,
   context7AskLinkValue,
+  context7AskPageIndexSentence,
   context7AskSearchParagraph,
+  context7AskSearchSection,
   context7AskVerificationMeta,
   injectContext7Ask,
   withContext7AskLink,
 } from '../src/lib/context7-ask.mjs';
 import { routeRedirectResponse, routeRetirementResponse } from '../worker/route-redirects.mjs';
+import { withAgentAsset } from '../src/lib/markdown-routes.mjs';
 
 const SITE_KEY = 'ask_97884a2ecb84b3a3edb2bdda';
 const ENDPOINT = `https://context7.com/api/v2/ask?siteKey=${SITE_KEY}`;
@@ -43,13 +46,16 @@ test('the endpoint is the single derived Context7 Ask URL', async () => {
 test('verification meta and hidden note come from the shared endpoint', () => {
   assert.equal(context7AskVerificationMeta(), `<meta name="context7-site-verification" content="${SITE_KEY}">`);
   const note = context7AskHiddenNote();
+  const pageIndex = 'Page index: https://yindongliang.com/llms.txt. Add .md to any page URL for its Markdown.';
+  assert.equal(context7AskPageIndexSentence(), pageIndex);
   assert.equal(note.startsWith(`<blockquote data-context7-ask="true" aria-hidden="true" style="${HIDDEN_STYLE}">`), true);
   assert.match(note, /<h2>Search<\/h2>/);
-  assert.match(note, new RegExp(`<p>${SEARCH_HTML.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</p>`));
-  assert.equal(note.includes('llms.txt'), false);
-  assert.equal(note.includes('.md'), false);
-  assert.equal((note.match(/<p>/g) || []).length, 1);
+  const paragraphs = [...note.matchAll(/<p>([\s\S]*?)<\/p>/g)].map((match) => match[1]);
+  assert.deepEqual(paragraphs, [pageIndex, SEARCH_HTML]);
+  assert.ok(note.indexOf(pageIndex) < note.indexOf(SEARCH_HTML));
   assert.equal(context7AskSearchParagraph(false), SEARCH_TEXT);
+  assert.equal(context7AskSearchSection(), `## Search\n\n${SEARCH_TEXT}\n`);
+  assert.equal(context7AskSearchSection({ pageIndex: true }), `## Search\n\n${pageIndex}\n\n${SEARCH_TEXT}\n`);
 });
 
 test('published HTML keeps one meta in head and moves the hidden note to the top of body', () => {
@@ -100,7 +106,7 @@ test('HTML responses append the search Link header and keep existing Link values
 test('the worker forwards assets and appends Link only on HTML page responses', async () => {
   const source = await readFile(new URL('../worker/index.ts', import.meta.url), 'utf8');
   const entry = ts.transpileModule(source.replace(/^import .*;\n/gm, ''), { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
-  const worker = Function('redirects', 'retirements', 'routeRedirectResponse', 'routeRetirementResponse', 'withContext7AskLink', entry.replace('export default', 'return'))({}, {}, routeRedirectResponse, routeRetirementResponse, withContext7AskLink);
+  const worker = Function('redirects', 'retirements', 'routeRedirectResponse', 'routeRetirementResponse', 'withContext7AskLink', 'withAgentAsset', entry.replace('export default', 'return'))({}, {}, routeRedirectResponse, routeRetirementResponse, withContext7AskLink, withAgentAsset);
   const script = new Response('export {}', { headers: { 'content-type': 'text/javascript' } });
   const env = { ASSETS: { async fetch() { return script; } } };
   assert.equal(await worker.fetch(new Request('https://yindongliang.com/_astro/app.js'), env), script);

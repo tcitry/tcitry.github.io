@@ -2,6 +2,7 @@ import redirects from '../dist/route-redirects.json';
 import retirements from '../dist/route-retirements.json';
 import { routeRedirectResponse, routeRetirementResponse } from './route-redirects.mjs';
 import { withContext7AskLink } from '../src/lib/context7-ask.mjs';
+import { withAgentAsset } from '../src/lib/markdown-routes.mjs';
 
 export default {
   async fetch(request: Request, env: { ASSETS: { fetch(request: Request): Promise<Response> } }): Promise<Response> {
@@ -11,6 +12,6 @@ export default {
     if (redirect) return redirect;
     const retired = routeRetirementResponse(request, retirements);
     if (retired) return retired;
-    return withContext7AskLink(await env.ASSETS.fetch(request));
+    return withContext7AskLink(withAgentAsset(await env.ASSETS.fetch(request), request));
   },
 };

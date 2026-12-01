@@ -105,6 +105,12 @@ test('sitemap keeps canonical pages and drops thin tags, archives, categories, a
   const urls = [...indexable, ...sitemapExcluded];
   assert.deepEqual(urls.filter(url => includeInSitemap(url, { tags })), indexable);
   assert.deepEqual(sitemapExcluded.filter(url => includeInSitemap(url, { tags })), []);
+  assert.equal(includeInSitemap('/llms.txt', { tags }), false);
+  assert.equal(includeInSitemap('/llms-full.txt', { tags }), false);
+  assert.equal(includeInSitemap('/llms.txt/', { tags }), false);
+  assert.equal(includeInSitemap('/docs/guide.md', { tags }), false);
+  assert.equal(includeInSitemap('/docs/guide/index.md', { tags }), false);
+  assert.equal(includeInSitemap('/posts/hello/', { tags }), true);
   assert.equal(listingRoot('/posts/page/2/'), '/posts/');
   assert.equal(listingRoot('/page/2/'), '/');
   assert.equal(listingRoot('/archives/2026/page/2/'), '/archives/2026/');

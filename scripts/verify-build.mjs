@@ -13,6 +13,8 @@ import { publishedRouteHistory, routeLifecycle } from './route-lifecycle.mjs';
 import { publicHtmlRoutes } from './canonical-links.mjs';
 import { assertCanonical, assertComments, assertSitemapLocations, canonicalLinks, caseVariantDirectoryConflicts, sitemapLocations, assertPageIndexing, assertRecentUpdates, assertRobotsPolicy, assertXMLSiteURLs, assetReferences, parseRedirects, removedAuthRoutes } from './verify-deployment.mjs';
 import { aggregationRobots, collapsedListingAliases, headerRobotsValue, includeInSitemap, pageNumberFromPath, renderAssetHeaders } from '../src/lib/seo-indexing.mjs';
+import { context7AskPageIndexSentence, context7AskSearchParagraph } from '../src/lib/context7-ask.mjs';
+import { isAgentPublicPage } from './lib/agent-markdown.mjs';
 import { auditContentLinks } from './internal-links.mjs';
 import { mapLimit } from './lib/map-limit.mjs';
 import { assertPostsIndexHtml } from './lib/posts-index-html.mjs';
@@ -222,6 +224,32 @@ for (const url of ['/index.xml', '/posts/index.xml', '/weekly/index.xml', '/link
 assertRobotsPolicy(await readFile(path.join(output, 'robots.txt'), 'utf8'), environment);
 const sitemap = await readFile(path.join(output, 'sitemap.xml'), 'utf8');
 assert.match(sitemap, /<urlset\b/); assertXMLSiteURLs(sitemap, 'sitemap.xml');
+assert.equal(includeInSitemap('/llms.txt', { tags: content.tags }), false);
+assert.equal(includeInSitemap('/llms-full.txt', { tags: content.tags }), false);
+assert.equal(includeInSitemap('/docs/guide.md', { tags: content.tags }), false);
+assert.ok(!sitemap.includes('llms.txt') && !/\.md<\/loc>/.test(sitemap), 'Sitemap stays on HTML URLs');
+for (const name of ['llms.txt', 'llms-full.txt', '404.md']) await access(path.join(output, name));
+const llmsIndex = await readFile(path.join(output, 'llms.txt'), 'utf8');
+assert.ok(llmsIndex.includes(`## Search\n\n${context7AskSearchParagraph(false)}`), 'llms.txt search section must use the shared endpoint');
+assert.equal(llmsIndex.includes('Page index:'), false, 'llms.txt search section does not repeat the page-index sentence');
+const llmsFull = await readFile(path.join(output, 'llms-full.txt'), 'utf8');
+assert.ok(llmsFull.includes(`## Search\n\n${context7AskSearchParagraph(false)}`));
+const markdownNotFound = await readFile(path.join(output, '404.md'), 'utf8');
+assert.ok(markdownNotFound.startsWith(`## Search\n\n${context7AskPageIndexSentence()}`), 'Markdown 404 must lead with the page index');
+for (const type of ['docs', 'posts']) {
+  const sample = content.pages.find((page) => page.kind === 'page' && page.type === type && page.html?.trim() && isAgentPublicPage(page));
+  assert.ok(sample, `Published ${type} sample missing`);
+  const relative = decodeURIComponent(sample.url).replace(/^\/|\/$/g, '');
+  const markdown = await readFile(path.join(output, `${relative}.md`), 'utf8');
+  assert.equal(await readFile(path.join(output, relative, 'index.md'), 'utf8'), markdown, `${sample.url} folder Markdown must match /path.md`);
+  assert.ok(markdown.startsWith(`## Search\n\n${context7AskPageIndexSentence()}`), `${sample.url} Markdown must lead with the page index`);
+  assert.ok(markdown.indexOf('\n# ') > 0, `${sample.url} Markdown title follows the search section`);
+  assert.ok(!sitemap.includes(`<loc>${publicURL(sample.url.replace(/\/$/, '.md'))}</loc>`), `${sample.url} Markdown stays out of the sitemap`);
+}
+if (environment === 'production') {
+  const headers = await readFile(path.join(output, '_headers'), 'utf8');
+  assert.match(headers, /\/\*\.md\n  Content-Type: text\/markdown; charset=utf-8\n  X-Robots-Tag: noindex, follow/);
+}
 const notFound = await readFile(path.join(output, '404.html'), 'utf8');
 assert.match(notFound, /页面未找到/); assertComments(notFound, false, '/404.html');
 // The 404 body answers every missing URL, so it must not claim an address or article.
