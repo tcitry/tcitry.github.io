@@ -105,14 +105,16 @@ export function includesPage(node: NavigationNode, id: string): boolean {
 export function isNavigationNode(node: NavigationNode): boolean {
   return !node.page.hidden && (node.page.kind !== 'page' || Boolean(node.page.html));
 }
-/** Folder titles link to their overview. Collapsible sections keep that link and the theme's chevron. */
-export function navigationHref(page: ContentPage): string | undefined {
-  const href = param(page, 'bookHref') || page.url;
-  return href ? String(href) : undefined;
-}
 /** Rendered markdown that contains visible text. Empty markup still counts as an unauthored folder. */
 export function hasAuthoredHtml(html: string): boolean {
   return String(html || '').replace(/<[^>]*>/g, ' ').replace(/&(?:nbsp|#160);/gi, ' ').trim().length > 0;
+}
+/** Collapsed sections without prose stay expandable labels. A docs folder links only when its `_index` has written text. */
+export function navigationHref(page: ContentPage): string | undefined {
+  const prose = page.section === 'docs' && page.kind === 'section' ? hasAuthoredHtml(page.html) : Boolean(page.html);
+  if (page.collapse && !prose) return undefined;
+  const href = param(page, 'bookHref') || page.url;
+  return href ? String(href) : undefined;
 }
 /** Labels and hrefs the theme actually emits, in walk order. */
 export function sidebarLinkKeys(nodes: NavigationNode[]): string[] {

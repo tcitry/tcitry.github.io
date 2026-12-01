@@ -93,6 +93,7 @@ test('docs pages keep the article title order and the previous/next footer witho
   assert.doesNotMatch(menu, /\/docs\//);
   assert.match(menu, /id: 'github'/);
   assert.match(layout, /const docsLink = \{ id: 'docs'/);
-  assert.match(content, /data-docs-folder-index/);
-  assert.match(content, /hasAuthoredHtml\(page\.html\)/);
+  assert.doesNotMatch(content, /data-docs-folder-index/);
+  assert.match(content, /page\.section !== 'docs'/);
+  assert.match(readFileSync(new URL('../src/components/book/helpers.ts', import.meta.url), 'utf8'), /hasAuthoredHtml\(page\.html\)/);
 });

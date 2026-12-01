@@ -112,8 +112,7 @@ for (const route of routes) {
   }
   const page = pages.get(route.id);
   if (page?.section === 'docs' && page.kind === 'section' && !page.hidden && !hasAuthoredHtml(page.html)) {
-    const children = content.pages.filter(child => !child.hidden && child.id !== page.id && (child.parent === page.url || child.parent === page.id || child.parent === page.source));
-    if (children.length) assert.match(html, /data-docs-folder-index/, `Empty docs folder must list its children: ${route.url}`);
+    assert.doesNotMatch(html, /data-docs-folder-index/, `Docs folder without authored prose must not render a generated index: ${route.url}`);
   }
   if (environment === 'production') {
     assert.ok(html.includes('https://www.googletagmanager.com/gtag/js?id=G-Q20952BPE6'), `Production analytics missing: ${route.url}`);
@@ -135,14 +134,11 @@ for (const route of routes) {
   }
 }
 for (const page of content.pages) {
-  if (page.section !== 'docs' || !String(page.source || '').startsWith('docs/')) continue;
-  const parts = page.source.split('/');
-  for (let index = 2; index < parts.length; index++) {
-    const directory = parts.slice(0, index).join('/');
-    const section = content.pages.find(item => item.kind === 'section' && (item.source === `${directory}/_index.md` || item.source === `${directory}/_index.mdx` || item.id === `@section:${directory}`));
-    assert.ok(section, `Docs folder needs an overview route: ${directory}`);
-    if (!section.hidden) assert.ok(urls.has(section.url), `Docs folder overview is not routed: ${section.url}`);
-  }
+  if (page.section !== 'docs' || !page.params?.synthetic) continue;
+  const directory = String(page.id || '').startsWith('@section:')
+    ? String(page.id).slice('@section:'.length)
+    : String(page.source || '').replace(/\/_index\.mdx?$/i, '');
+  assert.ok(!directory.includes('/'), `Docs folder without a hand-written _index.md must not become an overview page: ${directory || page.id}`);
 }
 assert.equal(counts.blogMdx, content.pages.filter(page => page.mdx).length, 'Every public Blog MDX page must have a verified final route');
 assert.ok(counts.code > 0, 'Article code blocks must retain static source for the blog Pro renderer');

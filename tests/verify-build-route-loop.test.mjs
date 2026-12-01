@@ -73,6 +73,13 @@ const routeFor = (page, overrides = {}) => ({
   ...overrides,
 });
 
+test('verify-build rejects generated docs indexes and synthetic nested folders', () => {
+  assert.match(source, /Docs folder without authored prose must not render a generated index/);
+  assert.match(source, /must not become an overview page/);
+  assert.doesNotMatch(source, /Docs folder needs an overview route/);
+  assert.doesNotMatch(source, /Empty docs folder must list its children/);
+});
+
 test('the route loop initializes page before the docs folder check', () => {
   assert.ok(loopSource.startsWith('for (const route of routes)'), 'the dry run must execute the route loop');
   assert.equal(loopSource.includes('for (const page of content.pages)'), false);
@@ -81,25 +88,28 @@ test('the route loop initializes page before the docs folder check', () => {
   assert.ok(declaration > 0 && use > declaration, 'page must be declared before the docs folder check');
 });
 
-test('an empty docs folder with children requires the folder index and does not hit a temporal dead zone', async () => {
+test('an empty docs folder must not render a generated index and does not hit a temporal dead zone', async () => {
   const page = section();
   const pages = [page, child()];
-  const run = createRun(() => '<article></article>');
-  await assert.rejects(run([routeFor(page)], pages), (error) => {
+  const run = createRun(() => '<article><h1>AI</h1></article>');
+  const counts = await run([routeFor(page)], pages);
+  assert.equal(counts.blogMdx, 0);
+  const generated = '<nav data-docs-folder-index><a href="/docs/AI/guide/">Guide</a></nav>';
+  const rejectGenerated = createRun(() => generated);
+  await assert.rejects(rejectGenerated([routeFor(page)], pages), (error) => {
     assert.equal(error.name, 'AssertionError');
-    assert.match(error.message, /Empty docs folder must list its children: \/docs\/AI\//);
+    assert.match(error.message, /Docs folder without authored prose must not render a generated index: \/docs\/AI\//);
     return true;
   });
   await assert.rejects(
-    run([routeFor(section({ html: '<p> &nbsp; </p>' }))], [section({ html: '<p> &nbsp; </p>' }), child()]),
-    /Empty docs folder must list its children: \/docs\/AI\//,
+    rejectGenerated([routeFor(section({ html: '<p> &nbsp; </p>' }))], [section({ html: '<p> &nbsp; </p>' }), child()]),
+    /Docs folder without authored prose must not render a generated index: \/docs\/AI\//,
   );
 });
 
-test('the route loop accepts an empty docs folder once its child index is rendered', async () => {
+test('the route loop accepts an empty docs folder without a generated child index', async () => {
   const page = section();
-  const rendered = '<nav data-docs-folder-index><a href="/docs/AI/guide/">Guide</a></nav>';
-  const run = createRun(() => rendered);
+  const run = createRun(() => '<article><h1>AI</h1></article>');
   const byUrl = await run([routeFor(page)], [page, child()]);
   const byId = await run([routeFor(page)], [page, child({ parent: page.id })]);
   const bySource = await run([routeFor(page)], [page, child({ parent: page.source })]);
