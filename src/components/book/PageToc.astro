@@ -4,6 +4,7 @@ import HeadingTree from '@tcitry/astro-book/components/HeadingTree';
 import TermList from '@tcitry/astro-book/components/TermList';
 import LinkRows from './LinkRows.astro';
 import { archiveYearFromPath, archiveYearPath, archiveYears, isArchiveIndexPath } from '../../lib/archive-listing';
+import { postYearTocItems } from '../../lib/post-listing';
 import { byDate, dateText, displayDate, groups, headingTree, timelineBlocks } from './helpers';
 import { compareLegacyTitles } from '../../lib/site';
 interface Props { view: PageView; allPages: ContentPage[]; tags: TaxonomyTerm[]; categories: TaxonomyTerm[]; portfolio?: any[] }
@@ -33,6 +34,8 @@ const yearItems = yearGroups.map((group) => ({
   count: group.pages.length,
   active: group.year === activeArchiveYear,
 }));
+const postYearItems = isPostIndex ? postYearTocItems(view.entries) : [];
+const postTotal = postYearItems.reduce((sum, item) => sum + item.count, 0);
 const termItems = terms.map((term) => ({
   href: term.url,
   label: term.name,
@@ -44,7 +47,7 @@ const termItems = terms.map((term) => ({
   : page.type === 'weekly' && page.kind === 'page' ? <nav><LinkRows items={weeklies.map((item) => ({ href: item.url, label: item.title, dateLabel: displayDate(item, 'month'), active: item.id === page.id }))} /></nav>
   : page.type === 'links' && listing ? <nav><p class="text-[dimgray]">共 {view.entries.length} 篇转载，通过 <a href="/links/index.xml">RSS</a> 订阅</p><TermList items={groups(view.entries, 'month').map((group) => ({ href: `#${group.key}`, label: group.key, count: group.pages.length }))} /></nav>
   : isPostIndex ? <nav id="TableOfContents" data-blog-posts-toc>
-    <HeadingTree nodes={headingTree(page.headings)} />
+    <TermList title="Posts" total={postTotal} items={postYearItems} />
   </nav> : showArchiveNav ? <nav data-blog-archive-toc>
     <p class="text-[dimgray]">共 {countPages.length} 篇，{countPages.reduce((sum, item) => sum + item.wordCount, 0)} 字，跨 <a href="/categories/" aria-label="按年份浏览">{yearGroups.length}</a> 年</p>
     <TermList items={yearItems} />

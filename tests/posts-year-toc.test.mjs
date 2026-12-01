@@ -11,6 +11,14 @@ const page = (overrides = {}) => ({
   image: '', link: '', redirect: false, parent: '/posts/', wordCount: 1, params: {}, ...overrides,
 });
 
+async function loadListing() {
+  const result = await build({
+    entryPoints: [new URL('../src/lib/post-listing.ts', import.meta.url).pathname],
+    bundle: true, platform: 'node', format: 'esm', write: false,
+  });
+  return import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64'));
+}
+
 async function loadSite(fixture) {
   const result = await build({
     entryPoints: [new URL('../src/lib/site.ts', import.meta.url).pathname], bundle: true, platform: 'node', format: 'esm', write: false,
@@ -57,6 +65,15 @@ test('posts index keeps every article on one page and exposes newest-first year 
     { depth: 2, slug: '2024', text: '2024' },
     { depth: 2, slug: '2023', text: '2023' },
   ]);
+  const listing = await loadListing();
+  const yearToc = listing.postYearTocItems(postsViews[0].entries);
+  assert.deepEqual(yearToc, [
+    { href: '#2026', label: '2026', count: 2 },
+    { href: '#2025', label: '2025', count: 1 },
+    { href: '#2024', label: '2024', count: 1 },
+    { href: '#2023', label: '2023', count: 40 },
+  ]);
+  assert.equal(yearToc.reduce((sum, item) => sum + item.count, 0), postsViews[0].entries.length);
   assert.deepEqual(postsSection.headings, [], 'Year headings belong to the posts view, not the shared content page');
   const archive = views.find((view) => view.page.url === '/archives/');
   assert.equal(archive.pagination, undefined);
@@ -68,11 +85,19 @@ test('posts index keeps every article on one page and exposes newest-first year 
 test('posts year TOC uses the layout headings and archive years stay separate pages', () => {
   const toc = readFileSync(new URL('../src/components/book/PageToc.astro', import.meta.url), 'utf8');
   const content = readFileSync(new URL('../src/components/book/PageContent.astro', import.meta.url), 'utf8');
+  const listingSource = readFileSync(new URL('../src/lib/post-listing.ts', import.meta.url), 'utf8');
   const showCategories = toc.match(/const showCategories = .*/)?.[0] ?? '';
   assert.equal(showCategories.includes('/posts/'), false);
   assert.match(toc, /const isPostIndex = page\.url === '\/posts\/'/);
-  assert.match(toc, /isPostIndex \? <nav id="TableOfContents" data-blog-posts-toc>/);
+  const postStart = toc.indexOf(': isPostIndex ?');
+  const postBranch = toc.slice(postStart, toc.indexOf('showArchiveNav ?', postStart));
+  assert.match(postBranch, /<nav id="TableOfContents" data-blog-posts-toc>/);
+  assert.match(postBranch, /<TermList title="Posts" total=\{postTotal\} items=\{postYearItems\} \/>/);
+  assert.doesNotMatch(postBranch, /HeadingTree/);
+  assert.match(toc, /const postYearItems = isPostIndex \? postYearTocItems\(view\.entries\) : \[\]/);
   assert.match(toc, /<HeadingTree nodes=\{headingTree\(page\.headings\)\} \/>/);
+  assert.match(listingSource, /href: `#\$\{group\.key\}`/);
+  assert.match(listingSource, /count: group\.pages\.length/);
   assert.match(toc, /showArchiveNav \? <nav data-blog-archive-toc>/);
   assert.match(toc, /href: archiveYearPath\(group\.year\)/);
   const postListStart = content.indexOf('isPostList || isLinksList');
@@ -81,21 +106,25 @@ test('posts year TOC uses the layout headings and archive years stay separate pa
   assert.doesNotMatch(postList, /archiveYearPath|href=\{`\/archives\//);
 });
 
-const postsHtml = ({ tocHref = '#2026', extra = '' } = {}) => `<!doctype html><html><body>
+const postsHtml = ({ tocHref = '#2026', extra = '', total = 3, counts = [2, 1] } = {}) => `<!doctype html><html><body>
   <h2 class="text-[dimgray]" id="2026" data-post-year="2026">2026</h2>
   <div class="posts"><div class="post"></div><div class="post"></div></div>
   <h2 class="text-[dimgray]" id="2024" data-post-year="2024">2024</h2>
   <div class="posts"><div class="post"></div></div>
-  <nav id="TableOfContents" data-blog-posts-toc><ul>
-    <li><a href="${tocHref}">2026</a></li><li><a href="#2024">2024</a></li>
+  <nav id="TableOfContents" data-blog-posts-toc><strong>Posts<sup>${total}</sup></strong><ul>
+    <li><a href="${tocHref}">2026</a><span>${counts[0]}</span></li><li><a href="#2024">2024</a><span>${counts[1]}</span></li>
   </ul></nav>
-  <aside class="book-toc"><nav data-blog-posts-toc><a href="${tocHref}">2026</a><a href="#2024">2024</a></nav></aside>
+  <aside class="book-toc"><nav data-blog-posts-toc><strong>Posts<sup>${total}</sup></strong><ul>
+    <li><a href="${tocHref}">2026</a><span>${counts[0]}</span></li><li><a href="#2024">2024</a><span>${counts[1]}</span></li>
+  </ul></nav></aside>
   ${extra}
 </body></html>`;
 
 test('rendered posts index HTML keeps year anchors aligned with the right-hand TOC', () => {
   assert.doesNotThrow(() => assertPostsIndexHtml(postsHtml(), 3));
   assert.throws(() => assertPostsIndexHtml(postsHtml({ tocHref: '/archives/2026/' }), 3), /scrolls to the matching heading|stays on this page/);
+  assert.throws(() => assertPostsIndexHtml(postsHtml({ total: 9 }), 3), /total is the sum/);
+  assert.throws(() => assertPostsIndexHtml(postsHtml({ counts: [9, 1], total: 10 }), 3), /matches the articles/);
   assert.throws(() => assertPostsIndexHtml(postsHtml({ extra: '<a href="/posts/page/2/">2</a>' }), 3), /must not render pagination/);
-  assert.throws(() => assertPostsIndexHtml(postsHtml(), 2), /renders every article/);
+  assert.throws(() => assertPostsIndexHtml(postsHtml(), 2), /renders every article|sits under a year heading/);
 });
