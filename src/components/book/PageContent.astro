@@ -58,7 +58,7 @@ const cloudSize = (count: number) => {
 </> : page.kind === 'taxonomy' ? <>
   <h1>{page.title}<sup>{taxonomy.length}</sup></h1>
   {isCategoriesIndex
-    ? <TermList items={[...taxonomy].reverse().map((term) => ({ href: term.url, label: term.name, count: term.pageIds.length }))} />
+    ? <div class="max-w-28"><TermList items={[...taxonomy].reverse().map((term) => ({ href: term.url, label: term.name, count: term.pageIds.length }))} /></div>
     : <TagCloud items={taxonomy.map((term) => ({ href: term.url, label: term.name, count: term.pageIds.length, size: cloudSize(term.pageIds.length) }))} />}
 </> : page.kind === 'term' ? <>
   <TagsNavbar url={page.url} tags={tags} /><h1 class="text-[dimgray]">{page.title}&nbsp;<sup>{view.term?.pageIds.length || entries.length}</sup></h1>
