@@ -62,15 +62,93 @@ export function isDocsBranchPage(page) {
   return typeof page?.url === 'string' && page.url.startsWith('/docs/') && page.url !== '/docs/';
 }
 
+function normalizePath(url) {
+  if (typeof url !== 'string' || !url.startsWith('/')) return '';
+  const pathname = url.split(/[?#]/, 1)[0];
+  let decoded = pathname;
+  try {
+    decoded = pathname.split('/').map((part) => (part ? decodeURIComponent(part) : '')).join('/');
+  } catch {
+    decoded = pathname;
+  }
+  if (decoded.length > 1 && !decoded.endsWith('/')) return `${decoded}/`;
+  return decoded;
+}
+
+/**
+ * `path` is `root` or a page inside it. A trailing slash on `root` is the segment
+ * boundary, so `/docs/App/` does not contain `/docs/Apple/` or `/docs/Apple/AppKit/`.
+ */
+export function isPathWithin(path, root) {
+  const current = normalizePath(path);
+  const base = normalizePath(root);
+  if (!current || !base) return false;
+  return current === base || current.startsWith(base);
+}
+
+/** `/docs/<Section>/` for a docs URL. Empty for the docs index and every non-docs URL. */
+export function docsSectionRoot(url) {
+  const parts = normalizePath(url).split('/').filter(Boolean);
+  if (parts[0] !== 'docs' || parts.length < 2) return '';
+  return `/docs/${parts[1]}/`;
+}
+
+/** Non-docs URLs keep their parent. A docs URL must share the top-level section segment. */
+function belongsToDocsSection(url, sectionRoot) {
+  const section = docsSectionRoot(url);
+  return !section || section === sectionRoot;
+}
+
+function pruneToSection(node, sectionRoot) {
+  return {
+    page: node.page,
+    children: node.children
+      .filter((child) => belongsToDocsSection(child.page.url, sectionRoot))
+      .map((child) => pruneToSection(child, sectionRoot)),
+  };
+}
+
+function markIds(node, ids) {
+  ids.add(node.page.id);
+  for (const child of node.children) markIds(child, ids);
+}
+
+function collectSectionNodes(nodes, sectionRoot, skip) {
+  const found = [];
+  const visit = (items) => {
+    for (const node of items) {
+      if (!skip.has(node.page.id) && docsSectionRoot(node.page.url) === sectionRoot) {
+        const copy = pruneToSection(node, sectionRoot);
+        found.push(copy);
+        markIds(copy, skip);
+        continue;
+      }
+      visit(node.children);
+    }
+  };
+  visit(nodes);
+  return found;
+}
+
 /**
  * Sidebar docs tree for one page. The Docs link itself is added by the layout.
  * Post articles get no tree. A page under `/docs/<TopSection>/...` gets that
- * top-level section's entire subtree. Every other page, including `/docs/`,
- * gets the full tree. A returned branch is a copy of the shared navigation.
+ * top-level section's entire subtree. Membership uses the public URL's section
+ * segment, so `/docs/App/` and `/docs/Apple/` never include each other. A URL
+ * outside `/docs/` stays on the parent it was given. Every other page, including
+ * `/docs/`, gets the full tree. A returned branch is a copy of the shared navigation.
  */
 export function scopeDocsNavigation(nodes, page) {
   if (!page || isPostArticle(page)) return [];
   if (!isDocsBranchPage(page)) return nodes.map(cloneNode);
-  const top = nodes.find((node) => nodeIncludes(node, page.id));
-  return top ? [cloneNode(top)] : [];
+  const sectionRoot = docsSectionRoot(page.url);
+  if (!sectionRoot) return [];
+  const top = nodes.find((node) => normalizePath(node.page.url) === sectionRoot)
+    || nodes.find((node) => belongsToDocsSection(node.page.url, sectionRoot) && nodeIncludes(node, page.id));
+  if (!top) return collectSectionNodes(nodes, sectionRoot, new Set());
+  const scoped = pruneToSection(top, sectionRoot);
+  const skip = new Set();
+  markIds(scoped, skip);
+  scoped.children.push(...collectSectionNodes(nodes, sectionRoot, skip));
+  return [scoped];
 }
