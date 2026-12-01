@@ -110,6 +110,7 @@ for (const route of routes) {
   if (route.url === '/archives/' || /^\/archives\/\d{4}\/$/.test(route.url) || /^\/categories\/\d{4}\/$/.test(route.url)) {
     assert.doesNotMatch(html, /\/page\/\d+\//, `Listing pagination must not render: ${route.url}`);
   }
+  const page = pages.get(route.id);
   if (page?.section === 'docs' && page.kind === 'section' && !page.hidden && !hasAuthoredHtml(page.html)) {
     const children = content.pages.filter(child => !child.hidden && child.id !== page.id && (child.parent === page.url || child.parent === page.id || child.parent === page.source));
     if (children.length) assert.match(html, /data-docs-folder-index/, `Empty docs folder must list its children: ${route.url}`);
@@ -121,7 +122,6 @@ for (const route of routes) {
   const expectedComments = route.kind === 'page' && ['docs', 'posts', 'about', 'weekly', 'links'].includes(route.type);
   assertComments(html, expectedComments, route.url);
   if (expectedComments) counts.comments++;
-  const page = pages.get(route.id);
   if (page?.mdx) { assertMdxPage(html, page); counts.blogMdx++; }
   const navigationTitle = page?.params?.linkTitle || page?.params?.linktitle || page?.params?.bookTitle || page?.params?.booktitle;
   if (route.kind === 'page' && ['docs', 'posts', 'weekly', 'links'].includes(route.type) && navigationTitle && navigationTitle !== page.title) {
@@ -131,7 +131,7 @@ for (const route of routes) {
     assert.equal(normalizeText(textContent(heading)), normalizeText(page.title), `Article H1 must use the full title: ${route.url}`);
   }
   for (const [feature, pattern] of [['math', 'class="katex"'], ['mermaid', 'class="mermaid"'], ['code', 'data-blog-code-language=']]) {
-    if (page?.html.includes(pattern)) { assert.ok(html.includes(pattern), `${feature} lost in ${route.url}`); counts[feature]++; }
+    if (page?.html?.includes(pattern)) { assert.ok(html.includes(pattern), `${feature} lost in ${route.url}`); counts[feature]++; }
   }
 }
 for (const page of content.pages) {
