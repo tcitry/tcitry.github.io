@@ -1,5 +1,5 @@
 import generated from '../../.generated/content.json';
-import { ARCHIVE_PAGE_SIZE, archiveYears } from './archive-listing';
+import { ARCHIVE_PAGE_SIZE, archiveYears, datedArchivePages } from './archive-listing';
 import { buildDocsNavigation, byDate, byMenu, compareLegacyTitles, docsSectionRoot, scopeDocsNavigation } from './docs-navigation.mjs';
 import type { ContentPage, PageView, SiteContent, TaxonomyTerm } from './types';
 export { compareLegacyTitles, byDate };
@@ -22,11 +22,9 @@ export function docsTreeForPage(page: Pick<ContentPage, 'id' | 'url' | 'kind'>) 
   return scopeDocsNavigation(navigation, page);
 }
 
-const archiveTypes = new Set(['docs', 'posts', 'weekly']);
-const datedArchivePages = () => regularPages.filter(p => archiveTypes.has(p.type) && p.date);
 function entriesFor(page: ContentPage): ContentPage[] {
-  if (page.kind === 'home') return datedArchivePages().sort(byDate);
-  if (page.url === '/archives/') return datedArchivePages().sort(byDate);
+  if (page.kind === 'home') return datedArchivePages(content.pages).sort(byDate);
+  if (page.url === '/archives/') return datedArchivePages(content.pages).sort(byDate);
   if (page.type === 'timeline') return regularPages.filter(p => p.type === 'timeline' && dateValue(p.date) >= Date.parse('2000-01-01')).sort(byDate);
   if (page.kind === 'section') {
     if (page.url === '/posts/') return regularPages.filter(p => ['posts', 'weekly'].includes(p.type) && p.date).sort(byDate);

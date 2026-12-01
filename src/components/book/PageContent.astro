@@ -11,7 +11,7 @@ import Portfolio from './Portfolio.astro';
 import Pagination from '@tcitry/astro-book/components/Pagination';
 import WeeklyPagination from './WeeklyPagination';
 import Notice from '@tcitry/astro-book/components/Notice';
-import { archiveYearFromPath, archiveYearPath, archiveYears, isArchiveIndexPath } from '../../lib/archive-listing';
+import { archiveIndexLimitNote, archiveYearFromPath, archiveYearPath, archiveYears, isArchiveIndexPath } from '../../lib/archive-listing';
 import { articleItem } from './presentation';
 import PostMeta from './PostMeta.astro';
 import PostRow from './PostRow.astro';
@@ -28,7 +28,7 @@ const archiveYear = archiveYearFromPath(page.url);
 const isArchiveYear = page.type === 'archives-year';
 const yearCatalog = isArchiveIndex || isArchiveYear ? archiveYears(allPages) : [];
 const yearTotal = archiveYear ? yearCatalog.find((group) => group.year === archiveYear)?.pages.length ?? entries.length : 0;
-const newestYear = yearCatalog[0]?.year;
+const archiveLimitNote = isArchiveIndex ? archiveIndexLimitNote(allPages) : undefined;
 const isWeeklyList = (page.type === 'weekly' || page.section === 'weekly') && page.kind !== 'page';
 const isLinksList = (page.type === 'links' || page.section === 'links') && page.kind !== 'page';
 const isPostList = page.kind !== 'page' && (page.type === 'posts' || page.section === 'posts');
@@ -78,7 +78,7 @@ const cloudSize = (count: number) => {
   <div class="posts" data-pagefind-body>
     {entries.map((item) => <ArchivePostRow item={articleItem(item, tags, { showBreadcrumb: true })} />)}
   </div>
-  {newestYear && <p class="text-[dimgray]"><a href={archiveYearPath(newestYear)}>查看 {newestYear} 年全部 →</a></p>}
+  {archiveLimitNote && <p class="text-[dimgray] [font-size:small]" data-archive-limit-note>{archiveLimitNote}</p>}
 </> : isArchiveYear ? <>
   <TagsNavbar url={page.url} tags={tags} />
   <h1 class="text-[dimgray]">{page.title}&nbsp;<sup>{yearTotal}</sup></h1>

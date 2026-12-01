@@ -135,6 +135,11 @@ test('a route with no content page, or a page without html, does not throw befor
     paginated([{ id: 'year', url: '/archives/2024/', kind: 'page', type: 'archives-year' }], []),
     /Listing pagination must not render: \/archives\/2024\//,
   );
+  const year = { id: 'year', url: '/archives/2024/', kind: 'page', type: 'archives-year' };
+  const capped = createRun(() => '<p data-archive-limit-note>仅展示最新 200 篇</p>');
+  await assert.rejects(capped([year], []), /Year archive must list every article without the index cap note: \/archives\/2024\//);
+  const retired = createRun(() => '<a href="/archives/2024/">查看 2024 年全部 →</a>');
+  await assert.rejects(retired([year], []), /Year archive must not use the retired year-all footer: \/archives\/2024\//);
 });
 
 test('metadata feature markers are read from the initialized page', async () => {

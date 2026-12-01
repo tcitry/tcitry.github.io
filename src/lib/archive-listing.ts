@@ -4,7 +4,20 @@ import type { ContentPage } from './types';
 /** The archive index lists this many of the newest articles and has no further pages. */
 export const ARCHIVE_PAGE_SIZE = 200;
 
+/** Single-line note under `/archives/` when older articles remain on the yearly pages. */
+export const ARCHIVE_INDEX_LIMIT_NOTE = `仅展示最新 ${ARCHIVE_PAGE_SIZE} 篇`;
+
 const archiveTypes = new Set(['docs', 'posts', 'weekly']);
+
+/** Dated docs, posts, and weeklies — the same set the archive index slices. */
+export function datedArchivePages(pages: readonly ContentPage[]): ContentPage[] {
+  return pages.filter((page) => page.kind === 'page' && archiveTypes.has(page.type) && page.date);
+}
+
+/** Footer copy for `/archives/` when that slice hides older articles. Year pages list everything, so they stay quiet. */
+export function archiveIndexLimitNote(pages: readonly ContentPage[]): string | undefined {
+  return datedArchivePages(pages).length > ARCHIVE_PAGE_SIZE ? ARCHIVE_INDEX_LIMIT_NOTE : undefined;
+}
 
 export function archiveYearPath(year: string): string {
   return `/archives/${year}/`;
