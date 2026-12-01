@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { flattenNavigation, scopeNavigationForPage, sidebarLinkKeys } from '../src/components/book/helpers.ts';
+import { flattenNavigation, navigationHref, sidebarLinkKeys } from '../src/components/book/helpers.ts';
+import { isDocsBranchPage, isPostArticle, scopeDocsNavigation } from '../src/lib/docs-navigation.mjs';
 import { assertDocsSidebarScope, docsSidebarLinkKeys } from '../scripts/lib/docs-sidebar.mjs';
 
 const page = (id, title, overrides = {}) => ({
@@ -15,6 +16,7 @@ const section = (id, title, children, overrides = {}) => ({
   children,
 });
 const shape = nodes => nodes.map(node => ({ id: node.page.id, children: shape(node.children) }));
+const ids = nodes => shape(nodes);
 
 const rate = leaf('rate-limit', 'Rate Limiting API', '/docs/Cloudflare/cloudflare-workers-rate-limiting-api/');
 const runtime = leaf('runtime', 'Workers 运行时', '/docs/Cloudflare/workers-runtime/');
@@ -30,123 +32,92 @@ const awesomeNested = section('awesome-nested', '更多清单', [leaf('awesome-e
 const awesome = section('awesome', 'Awesome', [awesomeOverview, awesomeFrontend, awesomeNested], { url: '/docs/Awesome/' });
 const ai = section('ai', 'AI', [leaf('ai-article', 'AI 文章', '/docs/AI/article/')], { url: '/docs/AI/' });
 const tree = [ai, awesome, cloudflare];
+const fullShape = ids(tree);
 
-test('a three-level docs page keeps the ancestor overview, the active section, and its sibling articles', () => {
-  const scoped = scopeNavigationForPage(tree, rate.page);
-  assert.deepEqual(shape(scoped), [{
-    id: 'cloudflare',
-    children: [
-      { id: 'cf-overview', children: [] },
-      { id: 'workers', children: [{ id: 'runtime', children: [] }, { id: 'rate-limit', children: [] }] },
-    ],
-  }]);
+test('a docs page keeps the entire top-level section and drops every other root', () => {
+  const scoped = scopeDocsNavigation(tree, rate.page);
+  assert.deepEqual(ids(scoped), ids([cloudflare]));
   const labels = sidebarLinkKeys(scoped).map(key => key.split('\n')[1]);
-  assert.deepEqual(labels, ['Cloudflare', '文档导航', 'Workers 与开发工具', 'Workers 运行时', 'Rate Limiting API']);
+  assert.ok(labels.includes('Cloudflare') && labels.includes('Workers 与开发工具') && labels.includes('Durable Objects') && labels.includes('Workflows'));
   assert.ok(!labels.includes('AI') && !labels.includes('Awesome'));
-  assert.ok(!labels.includes('Durable Objects') && !labels.includes('Workflows'));
 });
 
-test('a two-level docs page keeps sibling articles and drops other roots and sibling sections', () => {
-  assert.deepEqual(shape(scopeNavigationForPage(tree, awesomeFrontend.page)), [{
-    id: 'awesome',
-    children: [{ id: 'awesome-overview', children: [] }, { id: 'awesome-frontend', children: [] }],
-  }]);
+test('nested docs pages and the section index use the same top-level subtree', () => {
+  assert.deepEqual(ids(scopeDocsNavigation(tree, awesomeFrontend.page)), ids([awesome]));
+  assert.deepEqual(ids(scopeDocsNavigation(tree, overview.page)), ids([cloudflare]));
+  assert.deepEqual(ids(scopeDocsNavigation(tree, cloudflare.page)), ids([cloudflare]));
+  assert.deepEqual(ids(scopeDocsNavigation(tree, workers.page)), ids([cloudflare]));
 });
 
-test('an ancestor overview page keeps that folder’s leaf pages only', () => {
-  assert.deepEqual(shape(scopeNavigationForPage(tree, overview.page)), [{
-    id: 'cloudflare',
-    children: [{ id: 'cf-overview', children: [] }],
-  }]);
-});
-
-test('pages outside the docs tree, including the docs index, render no docs sidebar', () => {
-  for (const id of ['home', 'post', 'docs', 'archives', 'weekly', '']) {
-    assert.deepEqual(scopeNavigationForPage(tree, { id }), []);
+test('site listings, the docs root, and the posts index render the full docs tree', () => {
+  const pages = [
+    { id: 'home', url: '/', kind: 'home' },
+    { id: 'docs', url: '/docs/', kind: 'section' },
+    { id: 'archives', url: '/archives/', kind: 'page' },
+    { id: 'year', url: '/archives/2026/', kind: 'page' },
+    { id: 'tags', url: '/tags/', kind: 'taxonomy' },
+    { id: 'tag', url: '/tags/weekly/', kind: 'term' },
+    { id: 'weekly', url: '/weekly/', kind: 'section' },
+    { id: 'weekly-article', url: '/weekly/12/', kind: 'page' },
+    { id: 'posts', url: '/posts/', kind: 'section' },
+    { id: 'posts-page', url: '/posts/page/2/', kind: 'section' },
+    { id: 'links', url: '/links/', kind: 'section' },
+    { id: 'about', url: '/about/', kind: 'page' },
+    { id: 'labs', url: '/labs/', kind: 'page' },
+    { id: 'category-year', url: '/categories/2026/', kind: 'term' },
+  ];
+  for (const item of pages) {
+    assert.equal(isPostArticle(item), false, item.url);
+    assert.equal(isDocsBranchPage(item), false, item.url);
+    assert.deepEqual(ids(scopeDocsNavigation(tree, item)), fullShape, item.url);
   }
 });
 
-test('the current section keeps its own leaves, or empty child sections when it has no leaves', () => {
-  assert.deepEqual(shape(scopeNavigationForPage(tree, cloudflare.page)), [{
-    id: 'cloudflare',
-    children: [{ id: 'cf-overview', children: [] }],
-  }]);
-  assert.deepEqual(shape(scopeNavigationForPage(tree, workers.page)), [{
-    id: 'cloudflare',
-    children: [
-      { id: 'cf-overview', children: [] },
-      { id: 'workers', children: [{ id: 'runtime', children: [] }, { id: 'rate-limit', children: [] }] },
-    ],
-  }]);
-  const bare = section('bare', 'Bare', [
-    section('left', 'Left', [leaf('left-article', 'Left')]),
-    section('right', 'Right', [leaf('right-article', 'Right')]),
-  ]);
-  assert.deepEqual(shape(scopeNavigationForPage([bare], bare.page)), [{
-    id: 'bare',
-    children: [{ id: 'left', children: [] }, { id: 'right', children: [] }],
-  }]);
+test('post detail pages render no docs tree', () => {
+  const post = { id: 'post', url: '/posts/hello/', kind: 'page' };
+  assert.equal(isPostArticle(post), true);
+  assert.deepEqual(scopeDocsNavigation(tree, post), []);
+  assert.equal(isPostArticle({ id: 'posts', url: '/posts/', kind: 'section' }), false);
+  assert.equal(isPostArticle({ id: 'posts-page', url: '/posts/page/2/', kind: 'page' }), false);
 });
 
-test('deeper branches keep each ancestor’s leaf pages and only the active child section', () => {
-  const toolA = leaf('tool-a', 'Tool A');
-  const toolB = leaf('tool-b', 'Tool B');
-  const nested = section('nested', 'Nested', [leaf('nested-article', 'Nested article')]);
-  const tools = section('tools', 'Tools', [toolA, nested, toolB]);
-  const other = section('other', 'Other', [leaf('other-article', 'Other')]);
-  const workersOverview = leaf('workers-overview', 'Workers Overview');
-  const workersDeep = section('workers', 'Workers 与开发工具', [workersOverview, tools, other]);
-  const root = section('cloudflare', 'Cloudflare', [overview, workersDeep, durable]);
-  assert.deepEqual(shape(scopeNavigationForPage([ai, root], toolA.page)), [{
-    id: 'cloudflare',
-    children: [
-      { id: 'cf-overview', children: [] },
-      {
-        id: 'workers',
-        children: [
-          { id: 'workers-overview', children: [] },
-          { id: 'tools', children: [{ id: 'tool-a', children: [] }, { id: 'tool-b', children: [] }] },
-        ],
-      },
-    ],
-  }]);
-  assert.deepEqual(shape(scopeNavigationForPage([root], workersOverview.page)), [{
-    id: 'cloudflare',
-    children: [
-      { id: 'cf-overview', children: [] },
-      { id: 'workers', children: [{ id: 'workers-overview', children: [] }] },
-    ],
-  }]);
+test('a docs page that sits directly under /docs/ stays visible without other roots', () => {
+  const note = leaf('note', '一篇文档', '/docs/note/');
+  assert.deepEqual(ids(scopeDocsNavigation([note, ai], note.page)), [{ id: 'note', children: [] }]);
 });
 
 test('scoping copies the branch and leaves the shared navigation tree unchanged', () => {
-  const before = JSON.stringify(shape(tree));
-  const scoped = scopeNavigationForPage(tree, rate.page);
+  const before = JSON.stringify(fullShape);
+  const scoped = scopeDocsNavigation(tree, rate.page);
   scoped[0].children.push(section('extra', 'Extra', []));
-  assert.equal(JSON.stringify(shape(tree)), before);
+  assert.equal(JSON.stringify(ids(tree)), before);
   assert.equal(workers.children.length, 2);
   assert.equal(cloudflare.children.length, 4);
+  const full = scopeDocsNavigation(tree, { id: 'home', url: '/', kind: 'home' });
+  full.pop();
+  assert.equal(JSON.stringify(ids(tree)), before);
 });
 
-test('previous and next still walk the full docs order, including pages outside the scoped branch', () => {
+test('previous and next still walk the full docs order', () => {
   const docs = flattenNavigation(tree);
   const index = docs.findIndex(item => item.id === 'rate-limit');
   assert.equal(docs[index - 1].id, 'runtime');
   assert.equal(docs[index + 1].id, 'do-article');
-  const visible = new Set(sidebarLinkKeys(scopeNavigationForPage(tree, rate.page)).map(key => key.split('\n')[0]).filter(Boolean));
-  assert.equal(visible.has(docs[index + 1].url), false);
-  assert.equal(visible.has(rate.page.url), true);
+  const visible = new Set(sidebarLinkKeys(scopeDocsNavigation(tree, rate.page)).map(key => key.split('\n')[0]).filter(Boolean));
+  assert.equal(visible.has(docs[index + 1].url), true);
+  assert.equal(visible.has('/docs/AI/article/'), false);
 });
 
-test('sidebar keys use the same label and href rules as the theme tree', () => {
+test('collapsed folder titles link to their overview page', () => {
   const linked = leaf('linked', 'Title', '/docs/linked/');
   linked.page.params = { linkTitle: '短标题', bookHref: 'https://example.test/docs' };
   const hidden = leaf('hidden', 'Hidden', '/docs/hidden/');
   hidden.page.hidden = true;
   const empty = leaf('empty', 'Empty', '/docs/empty/');
   empty.page.html = '';
-  const button = section('folder', 'Folder', [linked, hidden, empty]);
-  assert.deepEqual(sidebarLinkKeys([button]), ['\nFolder', 'https://example.test/docs\n短标题']);
+  const button = section('folder', 'Folder', [linked, hidden, empty], { url: '/docs/folder/' });
+  assert.equal(navigationHref(button.page), '/docs/folder/');
+  assert.deepEqual(sidebarLinkKeys([button]), ['/docs/folder/\nFolder', 'https://example.test/docs\n短标题']);
 });
 
 test('C-C++ sidebar hrefs match when rendering percent-encodes plus, spaces, and CJK segments', () => {
@@ -159,8 +130,10 @@ test('C-C++ sidebar hrefs match when rendering percent-encodes plus, spaces, and
   const spaced = leaf('spaced', '带空格', '/docs/C-C++/a b/');
   const rawCjk = leaf('raw-cjk', '语言', '/docs/C-C++/语言/');
   const root = section('cpp', 'C/C++', [overview, syscall, stdlib, basics, cppBasics, cppStdlib, spaced, rawCjk], { url: '/docs/C-C++/' });
-  const html = `<!doctype html><nav aria-label="主导航"><ul><li><a href="/docs/">Docs</a></li></ul><hr>
-    <ul><li><a role="button">C/C++</a><ul>
+  const html = `<!doctype html><nav aria-label="主导航"><ul><li><a href="/archives/">Archives</a></li></ul><hr>
+    <ul>
+      <li><a href="/docs/">Docs</a></li>
+      <li><a role="button" href="/docs/C-C%2b%2b/">C/C++</a><ul>
       <li><a href="/docs/C-C%2b%2b/00-overview/">Overview</a></li>
       <li><a href="/docs/C-C%2B%2B/%E7%B3%BB%E7%BB%9F%E8%B0%83%E7%94%A8/">系统调用</a></li>
       <li><a href="/docs/C-C%2B%2B/C-%E6%A0%87%E5%87%86%E5%BA%93/">C 标准库</a></li>
@@ -171,9 +144,9 @@ test('C-C++ sidebar hrefs match when rendering percent-encodes plus, spaces, and
       <li><a href="/docs/C-C%2B%2B/%E8%AF%AD%E8%A8%80/">语言</a></li>
     </ul></li></ul></nav>
     <main><a href="/docs/C-C++/other/">正文链接</a></main>`;
-  const expected = sidebarLinkKeys(scopeNavigationForPage([root], syscall.page));
+  const expected = sidebarLinkKeys(scopeDocsNavigation([root], syscall.page));
   assert.ok(expected.some(key => key.startsWith('/docs/C-C++/%E7%B3%BB%E7%BB%9F%E8%B0%83%E7%94%A8/\n')));
-  assert.deepEqual(docsSidebarLinkKeys(html).filter(key => key.endsWith('\n系统调用')), ['/docs/C-C%2B%2B/%E7%B3%BB%E7%BB%9F%E8%B0%83%E7%94%A8/\n系统调用']);
+  assert.ok(expected.some(key => key.startsWith('/docs/C-C++/\n')));
   assertDocsSidebarScope(html, expected, '/docs/C-C++/');
   const rawHtml = html
     .replaceAll('/docs/C-C%2b%2b/', '/docs/C-C++/')
@@ -181,32 +154,42 @@ test('C-C++ sidebar hrefs match when rendering percent-encodes plus, spaces, and
     .replace('/docs/C-C++/a%20b/', '/docs/C-C++/a b/')
     .replace('/docs/C-C++/%E8%AF%AD%E8%A8%80/', '/docs/C-C++/语言/');
   assertDocsSidebarScope(rawHtml, expected, '/docs/C-C++/');
-  assert.throws(() => assertDocsSidebarScope(html.replace('>Overview<', '>其他<'), expected, '/docs/C-C++/'), /active branch: \/docs\/C-C\+\+\//);
+  assert.throws(() => assertDocsSidebarScope(html.replace('>Overview<', '>其他<'), expected, '/docs/C-C++/'), /scope mismatch: \/docs\/C-C\+\+\//);
 });
 
 test('rendered docs sidebar ignores the site menu, footer, and article body', () => {
   const html = `<!doctype html><nav aria-label="主导航"><h2><a href="/">LYon's Blog</a></h2>
     <ul><li><a href="/archives/">Archives</a></li><li><a href="/docs/">Docs</a></li></ul><hr>
-    <ul><li><a role="button">Cloudflare</a><ul>
+    <ul><li><a href="/docs/">Docs</a></li><li><a href="/docs/Cloudflare/">Cloudflare</a><ul>
       <li><a href="/docs/Cloudflare/00-overview/">文档导航</a></li>
-      <li><a role="button">Workers 与开发工具</a><ul>
+      <li><a href="/docs/Cloudflare/workers/">Workers 与开发工具</a><ul>
         <li><a href="/docs/Cloudflare/workers-runtime/">Workers 运行时</a></li>
         <li><a href="/docs/Cloudflare/cloudflare-workers-rate-limiting-api/"><img alt="">Rate Limiting API</a></li>
       </ul></li>
+      <li><a href="/docs/Cloudflare/durable-objects-section/">Durable Objects</a><ul>
+        <li><a href="/docs/Cloudflare/durable-objects/">Durable Objects 指南</a></li>
+      </ul></li>
+      <li><a href="/docs/Cloudflare/workflows-section/">Workflows</a><ul>
+        <li><a href="/docs/Cloudflare/workflows/">Workflows 指南</a></li>
+      </ul></li>
     </ul></li></ul></nav>
-    <footer class="book-footer"><nav data-docs-related><a href="/docs/">文档</a><a href="/docs/AI/article/">AI 文章</a></nav><a href="/docs/AI/other/" rel="next">下一篇</a></footer>
-    <main><a href="/docs/Cloudflare/durable-objects/">Durable Objects</a></main>`;
-  assert.deepEqual(docsSidebarLinkKeys(html), sidebarLinkKeys(scopeNavigationForPage(tree, rate.page)));
-  assert.deepEqual(docsSidebarLinkKeys(html.replace(/<ul><li><a role="button">[\s\S]*<\/ul>\s*<\/nav>/, '<ul></ul></nav>')), []);
-  assert.throws(() => assertDocsSidebarScope(html.replace('Cloudflare', 'AI'), sidebarLinkKeys(scopeNavigationForPage(tree, rate.page)), '/docs/Cloudflare/cloudflare-workers-rate-limiting-api/'), /active branch: \/docs\/Cloudflare\/cloudflare-workers-rate-limiting-api\//);
+    <footer class="book-footer"><a href="/docs/AI/other/" rel="next">下一篇</a></footer>
+    <main><a href="/docs/AI/article/">AI 文章</a></main>`;
+  assert.throws(() => assertDocsSidebarScope(html, sidebarLinkKeys(scopeDocsNavigation(tree, rate.page)), rate.page.url), /below the divider/);
+  const moved = html.replace('<li><a href="/archives/">Archives</a></li><li><a href="/docs/">Docs</a></li>', '<li><a href="/archives/">Archives</a></li>');
+  assert.deepEqual(docsSidebarLinkKeys(moved), ['/docs/\nDocs', ...sidebarLinkKeys(scopeDocsNavigation(tree, rate.page))]);
+  assertDocsSidebarScope(moved, sidebarLinkKeys(scopeDocsNavigation(tree, rate.page)), rate.page.url);
+  const postHtml = `<nav aria-label="主导航"><ul><li><a href="/archives/">Archives</a></li></ul><hr><ul><li><a href="/docs/">Docs</a></li></ul></nav>`;
+  assertDocsSidebarScope(postHtml, [], '/posts/hello/');
   assert.throws(() => docsSidebarLinkKeys('<nav></nav>', '/'), /Docs sidebar nav missing: \//);
 });
 
-test('BookLayout scopes the sidebar and keeps previous/next on the unscoped docs order', () => {
+test('BookLayout puts Docs below the divider and keeps previous/next on the full docs order', () => {
   const layout = readFileSync(new URL('../src/layouts/BookLayout.astro', import.meta.url), 'utf8');
   assert.match(layout, /const docs = flattenNavigation\(navigation\);/);
   assert.match(layout, /const previous = index >= 0 \? pageLink\(docs\[index - 1\]\) : undefined;/);
   assert.match(layout, /const next = index >= 0 \? pageLink\(docs\[index \+ 1\]\) : undefined;/);
-  assert.match(layout, /navigation=\{toNavigation\(scopeNavigationForPage\(navigation, page\)\)\}/);
-  assert.doesNotMatch(layout, /flattenNavigation\(scopeNavigationForPage/);
+  assert.match(layout, /navigation=\{\[docsLink, \.\.\.toNavigation\(docsTreeForPage\(page\)\)\]\}/);
+  assert.doesNotMatch(layout, /flattenNavigation\(docsTreeForPage/);
+  assert.doesNotMatch(layout, /DocsRelatedNav/);
 });

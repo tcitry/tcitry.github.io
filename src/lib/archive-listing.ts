@@ -1,7 +1,7 @@
 import { displayDate } from '../components/book/helpers';
 import type { ContentPage } from './types';
 
-/** Archive index and each year page render at most this many articles. */
+/** The archive index lists this many of the newest articles and has no further pages. */
 export const ARCHIVE_PAGE_SIZE = 200;
 
 const archiveTypes = new Set(['docs', 'posts', 'weekly']);
@@ -11,11 +11,11 @@ export function archiveYearPath(year: string): string {
 }
 
 export function archiveYearFromPath(url: string): string | undefined {
-  return /^\/archives\/(\d{4})\/(?:page\/\d+\/)?$/.exec(url)?.[1];
+  return /^\/archives\/(\d{4})\/$/.exec(url)?.[1];
 }
 
 export function isArchiveIndexPath(url: string): boolean {
-  return url === '/archives/' || /^\/archives\/page\/\d+\/$/.test(url);
+  return url === '/archives/';
 }
 
 function publicationStamp(page: ContentPage): number {

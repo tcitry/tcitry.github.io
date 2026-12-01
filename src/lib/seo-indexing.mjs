@@ -3,9 +3,11 @@
  * and pagination. Layout robots, sitemap selection, `_headers`, and the
  * production/preview verifiers all read this module.
  *
- * Pagination never adds noindex by itself. Page 2+ drops out of the sitemap
- * but stays followable, so older articles keep a crawl path. A paginated URL
- * inherits noindex only when its listing root is already an aggregation page.
+ * Pagination never adds noindex by itself. Page 2+ of an indexable listing drops
+ * out of the sitemap but stays followable. Archive, year archive, and year
+ * category listings are a single page: their old `/page/N/` URLs are not
+ * generated. A paginated URL inherits noindex only when its listing root is
+ * already an aggregation page.
  */
 
 export const TAG_HUB_MIN_PAGES = 20;
@@ -34,6 +36,34 @@ export function listingRoot(url) {
   const path = canonicalPath(url);
   const match = PAGINATION.exec(path);
   return match ? match[1] : path;
+}
+
+const REMOVED_LISTING_PAGINATION = [
+  [/^\/archives\/page\/\d+\/$/, () => '/archives/'],
+  [/^\/archives\/(\d{4})\/page\/\d+\/$/, (match) => `/archives/${match[1]}/`],
+  [/^\/categories\/(\d{4})\/page\/\d+\/$/, (match) => `/categories/${match[1]}/`],
+];
+
+/**
+ * Old archive and year-listing pagination URLs redirect to the single listing
+ * page when that page is still canonical. Homepage, posts, weekly, and tag
+ * pagination are unchanged.
+ */
+export function collapsedListingAliases(paths, canonicalUrls) {
+  const canonical = new Set([...canonicalUrls].map((url) => canonicalPath(url)));
+  const aliases = [];
+  for (const path of paths) {
+    const url = canonicalPath(path);
+    if (canonical.has(url)) continue;
+    for (const [pattern, target] of REMOVED_LISTING_PAGINATION) {
+      const match = pattern.exec(url);
+      if (!match) continue;
+      const to = target(match);
+      if (canonical.has(to)) aliases.push([url, to]);
+      break;
+    }
+  }
+  return aliases;
 }
 
 export function tagPageCount(url, tags = [], pageCount) {
