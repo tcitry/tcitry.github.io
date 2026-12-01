@@ -1,0 +1,89 @@
+.nav {
+  margin-block-end: 1rem;
+  padding-block-end: 0.85rem;
+  border-block-end: 1px solid var(--gray-200);
+  color: var(--body-font-color);
+}
+
+.crumbs,
+.related {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.45rem;
+  color: color-mix(in srgb, var(--body-font-color) 72%, var(--body-background));
+  font-size: var(--font-size-smallest);
+  line-height: 1.5;
+}
+
+.crumbs li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.sep {
+  color: var(--gray-500);
+}
+
+.nav .crumbs a,
+.nav .related a {
+  flex: none;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 0.15rem 0;
+  overflow-wrap: anywhere;
+  color: var(--color-link);
+  text-decoration: none;
+}
+
+.nav .crumbs a:hover,
+.nav .related a:hover {
+  text-decoration: underline;
+}
+
+.related {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.1rem 1.25rem;
+  margin-block-start: 0.65rem;
+  font-size: var(--font-size-smaller);
+  line-height: 1.45;
+}
+
+.related li {
+  min-width: 0;
+}
+
+:global(html.dark) .nav {
+  border-block-end-color: #5c6165;
+  color: #e9ecef;
+}
+
+:global(html.dark) .crumbs {
+  color: #c5c9cc;
+}
+
+:global(html.dark) .sep {
+  color: #999d9f;
+}
+
+:global(html.dark) .nav .crumbs a,
+:global(html.dark) .nav .related a {
+  color: #84b2ff;
+}
+
+@media (min-width: 40rem) {
+  .related {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

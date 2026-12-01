@@ -1,5 +1,6 @@
 ---
 import ThemeLayout from '@tcitry/astro-book/components/BookLayout';
+import PageNavigation from '@tcitry/astro-book/components/PageNavigation';
 import Comments from '../components/comments/Comments.astro';
 import HeadingTree from '@tcitry/astro-book/components/HeadingTree';
 import TermList from '@tcitry/astro-book/components/TermList';
@@ -7,7 +8,8 @@ import docsIcon from '@gravity-ui/icons/svgs/book-open.svg?url';
 import githubIcon from '@gravity-ui/icons/svgs/logo-github.svg?url';
 import type { NavigationItem } from '@tcitry/astro-book/types';
 import type { ContentPage, NavigationNode, TaxonomyTerm } from '../lib/types';
-import { bookTitle, headTitle, dateText, flattenNavigation, includesPage, isNavigationNode, navigationHref, param, scopeNavigationForPage } from '../components/book/helpers';
+import { bookTitle, docsRelatedFooter, headTitle, dateText, flattenNavigation, includesPage, isNavigationNode, navigationHref, param, scopeNavigationForPage } from '../components/book/helpers';
+import DocsRelatedNav from '../components/book/DocsRelatedNav.astro';
 import '../styles/tailwind.css';
 import '../styles/floating-scrollbars.css';
 import '../styles/reader-annotations.css';
@@ -37,6 +39,7 @@ const index = docs.findIndex((item) => item.id === page.id);
 const pageLink = (item?: ContentPage) => item ? { title: bookTitle(item), url: item.url } : undefined;
 const previous = index >= 0 ? pageLink(docs[index - 1]) : undefined;
 const next = index >= 0 ? pageLink(docs[index + 1]) : undefined;
+const docsFooter = docsRelatedFooter(navigation, page);
 // Only independent public articles get a Convex discussion, after footer navigation.
 const comments = page.kind === 'page' && ['docs', 'posts', 'about', 'weekly', 'links'].includes(page.type);
 const readerArticle = page.kind === 'page' && ['docs', 'posts', 'weekly', 'links'].includes(page.type) && Boolean(page.html);
@@ -89,6 +92,10 @@ const site = {
     <slot name="head" />
   </Fragment>
   <slot />
+  <Fragment slot="footer">
+    {docsFooter && <DocsRelatedNav footer={docsFooter} />}
+    <PageNavigation previous={previous} next={next} previousLabel="上一篇" nextLabel="下一篇" />
+  </Fragment>
   <Fragment slot="toc">
     {tocHTML ? <Fragment set:html={tocHTML} /> : page.headings.length ? <nav id="TableOfContents"><HeadingTree headings={page.headings} /></nav> : <nav><TermList title="Tags" total={tags.length} items={tags.map((term) => ({ label: term.name, href: term.url, count: term.pageIds.length }))} /></nav>}
   </Fragment>
