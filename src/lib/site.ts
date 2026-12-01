@@ -1,6 +1,7 @@
 import generated from '../../.generated/content.json';
 import { ARCHIVE_PAGE_SIZE, archiveYears, datedArchivePages } from './archive-listing';
 import { buildDocsNavigation, byDate, byMenu, compareLegacyTitles, docsSectionRoot, scopeDocsNavigation } from './docs-navigation.mjs';
+import { postYearHeadings } from './post-listing';
 import type { ContentPage, PageView, SiteContent, TaxonomyTerm } from './types';
 export { compareLegacyTitles, byDate };
 
@@ -56,12 +57,14 @@ export function buildViews(): PageView[] {
     if (page.kind === 'taxonomy' || page.kind === 'term') continue;
     const entries = entriesFor(page);
     const archiveIndex = page.url === '/archives/';
-    const pageSize = page.kind === 'home' ? 10 : page.kind === 'section' && page.type === 'weekly' ? 40 : 0;
+    // `/posts/` stays one page. Its years are in-page headings, not extra routes.
+    const pageSize = page.url === '/posts/' ? 0 : page.kind === 'home' ? 10 : page.kind === 'section' && page.type === 'weekly' ? 40 : 0;
     const total = pageSize ? Math.max(1, Math.ceil(entries.length / pageSize)) : 1;
     const paginationUrls = Array.from({ length: total }, (_, index) => index === 0 ? page.url : `${page.url}page/${index + 1}/`);
     for (let index = 0; index < total; index++) {
+      const viewPage = index === 0 ? page : { ...page, id: `${page.id}:page:${index + 1}`, url: paginationUrls[index], aliases: [] };
       push({
-        page: index === 0 ? page : { ...page, id: `${page.id}:page:${index + 1}`, url: paginationUrls[index], aliases: [] },
+        page: page.url === '/posts/' && index === 0 ? { ...page, toc: true, headings: postYearHeadings(entries) } : viewPage,
         entries: archiveIndex ? entries.slice(0, ARCHIVE_PAGE_SIZE) : pageSize ? entries.slice(index * pageSize, (index + 1) * pageSize) : entries,
         ...(pageSize > 0 ? { pagination: { current: index + 1, total, urls: paginationUrls } } : {}),
       });

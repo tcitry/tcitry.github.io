@@ -15,6 +15,7 @@ import { assertCanonical, assertComments, assertSitemapLocations, canonicalLinks
 import { aggregationRobots, collapsedListingAliases, headerRobotsValue, includeInSitemap, pageNumberFromPath, renderAssetHeaders } from '../src/lib/seo-indexing.mjs';
 import { auditContentLinks } from './internal-links.mjs';
 import { mapLimit } from './lib/map-limit.mjs';
+import { assertPostsIndexHtml } from './lib/posts-index-html.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url)), output = path.join(root, 'dist');
 const { values } = parseArgs({ options: { env: { type: 'string' }, help: { type: 'boolean' } } });
 if (values.help) { console.log('Usage: node scripts/verify-build.mjs [--env production|preview]\nDefaults to PUBLIC_SITE_ENV, then preview.'); process.exit(0); }
@@ -214,6 +215,9 @@ const yearPage = await readFile(htmlPath(sampleYear.url), 'utf8');
 assert.match(yearPage, /data-blog-archive-toc/, 'Year archives share the year navigation');
 assert.match(yearPage, new RegExp(`href="${sampleYear.url}"[^>]*aria-current="page"`), 'The open year is highlighted');
 assert.match(yearPage, /data-archive-year-jump/, 'Narrow screens keep a year jump list');
+const postsIndex = routes.find(route => route.url === '/posts/');
+assert.equal(routes.some(route => /^\/posts\/page\/\d+\/$/.test(route.url)), false, 'Posts index must not paginate');
+assertPostsIndexHtml(await readFile(htmlPath('/posts/'), 'utf8'), postsIndex?.entryIds.length ?? 0);
 for (const url of ['/index.xml', '/posts/index.xml', '/weekly/index.xml', '/links/index.xml', '/sitemap.xml', '/robots.txt', '/404.html', '/favicon.ico', '/apple-touch-icon.png', '/icons/menu.svg', '/icons/chevron-right.svg', '/icons/favicon.ico', '/katex/katex.min.css', '/katex/katex.min.js', '/katex/fonts/KaTeX_Main-Regular.woff2', '/pagefind/pagefind.js', '/pagefind/pagefind-entry.json', '/pagefind/pagefind-worker.js', '/demos/2026/rounded-timeline/index.html', '/labs/index.html', '/labs/agent-replay/index.html']) await access(path.join(output, url));
 assertRobotsPolicy(await readFile(path.join(output, 'robots.txt'), 'utf8'), environment);
 const sitemap = await readFile(path.join(output, 'sitemap.xml'), 'utf8');
