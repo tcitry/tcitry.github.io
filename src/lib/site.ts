@@ -1,6 +1,8 @@
 import generated from '../../.generated/content.json';
 import { ARCHIVE_PAGE_SIZE, archiveYears } from './archive-listing';
-import type { ContentPage, NavigationNode, PageView, SiteContent, TaxonomyTerm } from './types';
+import { buildDocsNavigation, byDate, byMenu, compareLegacyTitles } from './docs-navigation.mjs';
+import type { ContentPage, PageView, SiteContent, TaxonomyTerm } from './types';
+export { compareLegacyTitles, byDate };
 
 export const content = generated as SiteContent;
 export function createPage(overrides: Partial<ContentPage> = {}): ContentPage {
@@ -14,51 +16,8 @@ export function createPage(overrides: Partial<ContentPage> = {}): ContentPage {
 }
 
 const dateValue = (value: string) => Date.parse(value) || 0;
-// Hugo's Chinese collator puts ASCII titles before Han titles; browser Intl
-// defaults put Han first. Preserve the existing menu and equal-date ordering.
-export const compareLegacyTitles = (a: string, b: string) =>
-  Number(!/^$|^[\x00-\x7f]/.test(a)) - Number(!/^$|^[\x00-\x7f]/.test(b)) || a.localeCompare(b, 'zh-CN');
-const sortTitle = (page: ContentPage) => String(page.params.legacySortTitle ?? page.params.linktitle ?? page.title);
-export const byDate = (a: ContentPage, b: ContentPage) =>
-  dateValue(b.date) - dateValue(a.date) || compareLegacyTitles(sortTitle(a), sortTitle(b));
-const isDocsRoot = (page: ContentPage) => page.parent === '/docs/';
-const docsRootSortTitle = (page: ContentPage) => page.title.replace(/^[\p{P}\s]+/u, '');
-const byMenu = (a: ContentPage, b: ContentPage) => {
-  if (isDocsRoot(a) && isDocsRoot(b)) return compareLegacyTitles(docsRootSortTitle(a), docsRootSortTitle(b));
-  const aWeight = a.weight || Number.MAX_SAFE_INTEGER;
-  const bWeight = b.weight || Number.MAX_SAFE_INTEGER;
-  return aWeight - bWeight || byDate(a, b);
-};
 export const regularPages = content.pages.filter(p => p.kind === 'page');
-
-function buildNavigation(): NavigationNode[] {
-  const nodes = new Map<string, NavigationNode>();
-  // Build the complete tree before pruning: removing hidden parents first would
-  // incorrectly promote their descendants to the visible root navigation.
-  for (const page of content.pages.filter(p => p.section === 'docs')) {
-    nodes.set(page.id, { page, children: [] });
-  }
-  const roots: NavigationNode[] = [];
-  const urlNodes = new Map([...nodes.values()].map(node => [node.page.url, node]));
-  const sourceNodes = new Map([...nodes.values()].map(node => [node.page.source, node]));
-  for (const node of nodes.values()) {
-    if (node.page.url === '/docs/') continue;
-    const parent = nodes.get(node.page.parent) || urlNodes.get(node.page.parent) || sourceNodes.get(node.page.parent);
-    if (parent && parent.page.url !== '/docs/' && parent !== node) parent.children.push(node);
-    else roots.push(node);
-  }
-  const sort = (items: NavigationNode[]) => {
-    items.sort((a, b) => byMenu(a.page, b.page));
-    items.forEach(item => sort(item.children));
-  };
-  const visible = (items: NavigationNode[]): NavigationNode[] => items
-    .filter(node => !node.page.hidden && (node.page.kind === 'section' || Boolean(node.page.html)))
-    .map(node => ({ ...node, children: visible(node.children) }));
-  const result = visible(roots);
-  sort(result);
-  return result;
-}
-export const navigation = buildNavigation();
+export const navigation = buildDocsNavigation(content.pages);
 
 const archiveTypes = new Set(['docs', 'posts', 'weekly']);
 const datedArchivePages = () => regularPages.filter(p => archiveTypes.has(p.type) && p.date);

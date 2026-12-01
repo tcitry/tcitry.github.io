@@ -5,6 +5,9 @@ import assert from 'node:assert/strict';
 import { parseArgs } from 'node:util';
 import { parse, parseFragment } from 'parse5';
 import { assetPathname, defaultSocialImage, publicURL } from '../src/lib/public-url.mjs';
+import { buildDocsNavigation } from '../src/lib/docs-navigation.mjs';
+import { scopeNavigationForPage, sidebarLinkKeys } from '../src/components/book/helpers.ts';
+import { assertDocsSidebarScope } from './lib/docs-sidebar.mjs';
 import { generateRouteRedirects } from './route-redirects.mjs';
 import { publishedRouteHistory, routeLifecycle } from './route-lifecycle.mjs';
 import { publicHtmlRoutes } from './canonical-links.mjs';
@@ -17,6 +20,7 @@ if (values.help) { console.log('Usage: node scripts/verify-build.mjs [--env prod
 const environment = values.env || process.env.PUBLIC_SITE_ENV || 'preview';
 assert.ok(['production', 'preview'].includes(environment), 'Verification environment must be production or preview');
 const content = JSON.parse(await readFile(path.join(root, '.generated/content.json'), 'utf8'));
+const docsNavigation = buildDocsNavigation(content.pages);
 assert.deepEqual(content.diagnostics.warnings.filter(warning => warning.startsWith('Unresolved relref')), [], 'Every prose relref must resolve before publishing');
 const routes = JSON.parse(await readFile(path.join(root, '.generated/routes.json'), 'utf8'));
 const searchRecentUpdates = JSON.parse(await readFile(path.join(output, 'search/recent.json'), 'utf8'));
@@ -106,6 +110,7 @@ const pages = new Map(content.pages.map(page => [page.id, page]));
 for (const route of routes) {
   const html = await readFile(htmlPath(route.url), 'utf8');
   checkPage(html, route.url);
+  assertDocsSidebarScope(html, sidebarLinkKeys(scopeNavigationForPage(docsNavigation, { id: route.id })), route.url);
   if (environment === 'production') {
     assert.ok(html.includes('https://www.googletagmanager.com/gtag/js?id=G-Q20952BPE6'), `Production analytics missing: ${route.url}`);
     assert.ok(html.includes('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1305150098246428'), `Production AdSense missing: ${route.url}`);

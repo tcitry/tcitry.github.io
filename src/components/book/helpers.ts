@@ -64,6 +64,60 @@ export function flattenNavigation(nodes: NavigationNode[]): ContentPage[] {
 export function includesPage(node: NavigationNode, id: string): boolean {
   return node.page.id === id || node.children.some((child) => includesPage(child, id));
 }
+export function isNavigationNode(node: NavigationNode): boolean {
+  return !node.page.hidden && (node.page.kind !== 'page' || Boolean(node.page.html));
+}
+/** Section pages without HTML stay expandable labels; every other item links to its URL. */
+export function navigationHref(page: ContentPage): string | undefined {
+  if (page.collapse && !page.html) return undefined;
+  return String(param(page, 'bookHref') || page.url);
+}
+function branchWithoutChildren(node: NavigationNode): NavigationNode {
+  return { page: node.page, children: [] };
+}
+function pruneActiveBranch(node: NavigationNode, pageId: string): NavigationNode {
+  if (node.page.id === pageId) {
+    const leaves = node.children.filter((child) => child.children.length === 0);
+    const kept = leaves.length > 0 ? leaves : node.children;
+    return { page: node.page, children: kept.map(branchWithoutChildren) };
+  }
+  const activeSection = node.children.find((child) => child.children.length > 0 && includesPage(child, pageId));
+  if (activeSection) {
+    return {
+      page: node.page,
+      children: node.children.flatMap((child) => {
+        if (child.children.length === 0) return [branchWithoutChildren(child)];
+        if (child === activeSection) return [pruneActiveBranch(child, pageId)];
+        return [];
+      }),
+    };
+  }
+  return {
+    page: node.page,
+    children: node.children.filter((child) => child.children.length === 0).map(branchWithoutChildren),
+  };
+}
+/**
+ * Sidebar docs tree for one page. Pages outside the tree get no docs links.
+ * Ancestors keep their own leaf pages (Overview / 文档导航) and the single child section that contains the page.
+ */
+export function scopeNavigationForPage(nodes: NavigationNode[], page: Pick<ContentPage, 'id'>): NavigationNode[] {
+  if (!page?.id) return [];
+  return nodes.filter((node) => includesPage(node, page.id)).map((node) => pruneActiveBranch(node, page.id));
+}
+/** Labels and hrefs the theme actually emits, in walk order. Empty href is a section button. */
+export function sidebarLinkKeys(nodes: NavigationNode[]): string[] {
+  const keys: string[] = [];
+  const visit = (items: NavigationNode[]) => {
+    for (const node of items) {
+      if (!isNavigationNode(node)) continue;
+      keys.push(`${navigationHref(node.page) ?? ''}\n${bookTitle(node.page).replace(/\s+/g, ' ').trim()}`);
+      visit(node.children);
+    }
+  };
+  visit(nodes);
+  return keys;
+}
 export function breadcrumb(page: ContentPage): string {
   if (page.type !== 'docs') return '';
   const parts = page.source.replaceAll('\\', '/').split('/').slice(0, -1);
