@@ -9,6 +9,7 @@ import githubIcon from '@gravity-ui/icons/svgs/logo-github.svg?url';
 import type { NavigationItem } from '@tcitry/astro-book/types';
 import type { ContentPage, NavigationNode, TaxonomyTerm } from '../lib/types';
 import { bookTitle, headTitle, dateText, flattenNavigation, includesPage, isNavigationNode, navigationHref, param } from '../components/book/helpers';
+import { isDocsIndexPage } from '../lib/docs-index.mjs';
 import { docsTreeForPage } from '../lib/site';
 import '../styles/tailwind.css';
 import '../styles/floating-scrollbars.css';
@@ -75,7 +76,7 @@ const site = {
 <ThemeLayout site={site}
   components={{Search: BlogSearch}}
   code={false}
-  page={{ title, url: page.url, headings: page.headings, toc: page.toc, bodyClass: `${blogStyles.site} ${codeStyles.scope} blog-chat-layout book-kind-${page.kind} book-type-${page.type}${page.layout ? ` book-layout-${page.layout}` : ''}` }}
+  page={{ title, url: page.url, headings: page.headings, toc: isDocsIndexPage(page) || page.toc, bodyClass: `${blogStyles.site} ${codeStyles.scope} blog-chat-layout book-kind-${page.kind} book-type-${page.type}${page.layout ? ` book-layout-${page.layout}` : ''}` }}
   navigation={[docsLink, ...toNavigation(docsTreeForPage(page))]} previous={previous} next={next}
   seo={{ title, openGraphTitle: pageNumber > 1 ? title : page.title, description, canonical, robots, siteName: site.title, locale: 'zh_CN', type: article ? 'article' : 'website', image: notFound ? undefined : coverImage ?? defaultSocialImage, twitterSite: '@tcitry', feeds: [{ title: site.title, href: '/index.xml' }], structuredData: articleSchema }}
   mermaid={{ errorMessage: '图表未能渲染，已保留 Mermaid 源码。' }}

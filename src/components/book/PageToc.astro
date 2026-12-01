@@ -5,6 +5,7 @@ import TermList from '@tcitry/astro-book/components/TermList';
 import LinkRows from './LinkRows.astro';
 import { archiveYearFromPath, archiveYearPath, archiveYears, isArchiveIndexPath } from '../../lib/archive-listing';
 import { byDate, dateText, displayDate, groups, headingTree, timelineBlocks } from './helpers';
+import { DOCS_INDEX_HEADINGS, isDocsIndexPage } from '../../lib/docs-index.mjs';
 import { compareLegacyTitles } from '../../lib/site';
 interface Props { view: PageView; allPages: ContentPage[]; tags: TaxonomyTerm[]; categories: TaxonomyTerm[]; portfolio?: any[] }
 const { view, allPages, tags, categories } = Astro.props;
@@ -48,6 +49,8 @@ const termItems = terms.map((term) => ({
   </nav> : showArchiveNav ? <nav data-blog-archive-toc>
     <p class="text-[dimgray]">共 {countPages.length} 篇，{countPages.reduce((sum, item) => sum + item.wordCount, 0)} 字，跨 <a href="/categories/" aria-label="按年份浏览">{yearGroups.length}</a> 年</p>
     <TermList items={yearItems} />
+  </nav> : isDocsIndexPage(page) ? <nav id="TableOfContents" data-docs-index-toc>
+    <HeadingTree nodes={headingTree(DOCS_INDEX_HEADINGS)} />
   </nav> : listing || isTags || isCategory ? <nav>
     {showCategories && <p class="text-[dimgray]">共 {countPages.length} 篇，{countPages.reduce((sum, item) => sum + item.wordCount, 0)} 字{showArchiveYears && <>，跨 <a href="/categories/" aria-label="按年份浏览">{categoryYearCount}</a> 年</>}</p>}
     <TermList title={!showCategories ? 'Tags' : undefined} total={!showCategories ? tags.length : undefined} items={termItems} />

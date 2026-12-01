@@ -1,0 +1,9 @@
+---
+import type { ContentPage } from '../../lib/types';
+import { buildDocsIndex, renderDocsIndex } from '../../lib/docs-index.mjs';
+import './docs-index.css';
+interface Props { pages: ContentPage[] }
+const { pages } = Astro.props;
+const html = renderDocsIndex(buildDocsIndex(pages));
+---
+<Fragment set:html={html} />
