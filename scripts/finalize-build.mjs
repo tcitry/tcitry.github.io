@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, access, rm } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile, access, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertBuiltReaderConfig } from './reader-build.mjs';
@@ -8,6 +8,7 @@ import { collapsedListingAliases, includeInSitemap } from '../src/lib/seo-indexi
 import { generateRouteRedirects } from './route-redirects.mjs';
 import { routeBaseline, routeLifecycle } from './route-lifecycle.mjs';
 import { canonicalizeOutputLinks, publicHtmlRoutes } from './canonical-links.mjs';
+import { injectContext7Ask } from '../src/lib/context7-ask.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = await previewBuildOutput(root, process.env.BLOG_PREVIEW_OUTPUT_DIR, process.env.PUBLIC_SITE_ENV);
 // Preserve Astro's snapshot of the configuration actually compiled into JS.
@@ -89,4 +90,21 @@ await writeFile(path.join(root, '.generated/build-summary.json'), JSON.stringify
 const corpus = JSON.parse(await readFile(path.join(root, '.generated/ai-search/manifest.json'), 'utf8'));
 await put('/blog-release.json', JSON.stringify({ version: 1, routeHistoryVersion: 1, ...corpus.revision, corpusHash: corpus.corpusHash, environment: corpus.environment }) + '\n');
 if (process.env.PUBLIC_SITE_ENV === 'production') await assertBuiltReaderConfig(root);
+await injectContext7AskPages(output);
 console.log(`Finalized ${routes.length} content routes, ${feedCount} feeds, sitemap and ${redirects} Worker redirects (${staticRules.length} static aliases; ${aliasHtml} alias HTML pages).`);
+
+/** The theme owns `<body>`, so published HTML is normalized after every page and alias is written. */
+async function injectContext7AskPages(directory) {
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (entry.isSymbolicLink()) continue;
+    const file = path.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      await injectContext7AskPages(file);
+      continue;
+    }
+    if (!entry.isFile() || !entry.name.endsWith('.html')) continue;
+    const html = await readFile(file, 'utf8');
+    const next = injectContext7Ask(html);
+    if (next !== html) await writeFile(file, next);
+  }
+}
