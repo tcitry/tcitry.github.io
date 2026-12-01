@@ -1,6 +1,6 @@
 import generated from '../../.generated/content.json';
-import { ARCHIVE_PAGE_SIZE, archiveYears } from './archive-listing';
-import { buildDocsNavigation, byDate, byMenu, compareLegacyTitles, scopeDocsNavigation } from './docs-navigation.mjs';
+import { ARCHIVE_PAGE_SIZE, archiveYears, datedArchivePages } from './archive-listing';
+import { buildDocsNavigation, byDate, byMenu, compareLegacyTitles, docsSectionRoot, scopeDocsNavigation } from './docs-navigation.mjs';
 import { postYearHeadings } from './post-listing';
 import type { ContentPage, PageView, SiteContent, TaxonomyTerm } from './types';
 export { compareLegacyTitles, byDate };
@@ -23,17 +23,23 @@ export function docsTreeForPage(page: Pick<ContentPage, 'id' | 'url' | 'kind'>) 
   return scopeDocsNavigation(navigation, page);
 }
 
-const archiveTypes = new Set(['docs', 'posts', 'weekly']);
-const datedArchivePages = () => regularPages.filter(p => archiveTypes.has(p.type) && p.date);
 function entriesFor(page: ContentPage): ContentPage[] {
-  if (page.kind === 'home') return datedArchivePages().sort(byDate);
-  if (page.url === '/archives/') return datedArchivePages().sort(byDate);
+  if (page.kind === 'home') return datedArchivePages(content.pages).sort(byDate);
+  if (page.url === '/archives/') return datedArchivePages(content.pages).sort(byDate);
   if (page.type === 'timeline') return regularPages.filter(p => p.type === 'timeline' && dateValue(p.date) >= Date.parse('2000-01-01')).sort(byDate);
   if (page.kind === 'section') {
     if (page.url === '/posts/') return regularPages.filter(p => ['posts', 'weekly'].includes(p.type) && p.date).sort(byDate);
     if (page.url === '/weekly/') return regularPages.filter(p => p.type === 'weekly' && p.date).sort(byDate);
     if (page.url === '/links/') return regularPages.filter(p => p.type === 'links').sort(byDate);
-    if (page.section === 'docs') return content.pages.filter(p => p.parent === page.id || p.parent === page.url || p.parent === page.source).filter(p => !p.hidden).sort(byMenu);
+    if (page.section === 'docs') {
+      const sectionRoot = docsSectionRoot(page.url);
+      return content.pages.filter((child) => {
+        if (child.hidden || (child.parent !== page.id && child.parent !== page.url && child.parent !== page.source)) return false;
+        const childSection = docsSectionRoot(child.url);
+        // A public URL in another top-level docs section is not a child of this one.
+        return !sectionRoot || !childSection || childSection === sectionRoot;
+      }).sort(byMenu);
+    }
     return regularPages.filter(p => p.section === page.section && p.url.startsWith(page.url)).sort(byDate);
   }
   return [];

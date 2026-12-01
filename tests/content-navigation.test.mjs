@@ -154,6 +154,23 @@ test('docs root sections sort A-Z by title, ignoring leading punctuation, while 
   assert.deepEqual(agents.entries.map((entry) => entry.id), nestedOrder);
 });
 
+test('docs folder listings keep relocated pages and drop prefix-overlapping sections', async () => {
+  const site = await loadSite({ pages: [
+    page({ id: 'apple', source: 'docs/Apple/_index.md', url: '/docs/Apple/', kind: 'section', title: 'Apple' }),
+    page({ id: 'app', source: 'docs/App/_index.md', url: '/docs/App/', kind: 'section', title: 'App' }),
+    page({ id: 'privacy', source: 'docs/Apple/OnceOne.md', url: '/docs/App/OnceOne-Privacy-Policy/', title: 'OnceOne', parent: '/docs/Apple/' }),
+    page({ id: 'tab', source: 'docs/Apple/SwiftUI/TabView.md', url: '/docs/Apple/SwiftUI/Layout/TabView/', title: 'TabView', parent: '/docs/Apple/' }),
+    page({ id: 'kit', source: 'docs/Apple/AppKit.md', url: '/docs/Apple/AppKit/', title: 'AppKit', parent: '/docs/Apple/' }),
+    page({ id: 'notes', source: 'docs/App/notes.md', url: '/docs/App/notes/', title: 'Notes', parent: '/docs/App/' }),
+    page({ id: 'settings', source: 'docs/App/ios/settings.md', url: '/docs/App/ios/settings/', title: 'Settings', parent: '/docs/App/' }),
+    page({ id: 'relocated', source: 'docs/App/relocated.md', url: '/posts/relocated/', title: 'Relocated', parent: '/docs/App/' }),
+  ], tags: [], categories: [], diagnostics: { warnings: [], sourceCount: 8 } });
+  const views = site.buildViews();
+  const listed = (url) => views.find((view) => view.page.url === url).entries.map((entry) => entry.id);
+  assert.deepEqual(listed('/docs/Apple/'), ['kit', 'tab']);
+  assert.deepEqual(listed('/docs/App/'), ['notes', 'relocated', 'settings']);
+});
+
 test('archives stays in publication order, keeps the latest 200, and gives each year every article', async () => {
   const articles = [
     page({ id: 'edited-old', source: 'docs/old.md', url: '/docs/old/', title: 'Old', date: '2024-02-01T00:00:00.000Z', lastmod: '2026-12-01T00:00:00.000Z' }),

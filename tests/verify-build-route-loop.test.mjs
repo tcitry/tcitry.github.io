@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { hasAuthoredHtml } from '../src/components/book/helpers.ts';
+import { docsSectionRoot } from '../src/lib/docs-navigation.mjs';
 
 const source = readFileSync(new URL('../scripts/verify-build.mjs', import.meta.url), 'utf8');
 const loopStart = source.indexOf('for (const route of routes)');
@@ -12,6 +13,7 @@ const injected = [
   'readFile', 'htmlPath', 'checkPage', 'assertDocsSidebarScope', 'sidebarLinkKeys',
   'scopeDocsNavigation', 'docsNavigation', 'assert', 'hasAuthoredHtml', 'assertComments',
   'assertMdxPage', 'descendants', 'parse', 'attributes', 'textContent', 'normalizeText',
+  'docsSectionRoot',
 ];
 
 function createRun(htmlFor) {
@@ -36,6 +38,7 @@ function createRun(htmlFor) {
     attributes() { throw new Error('attributes should not run in this dry run'); },
     textContent() { throw new Error('textContent should not run in this dry run'); },
     normalizeText() { throw new Error('normalizeText should not run in this dry run'); },
+    docsSectionRoot,
   };
   const run = new AsyncFunction('routes', 'pages', 'content', 'environment', 'counts', ...injected, `'use strict';\n${loopSource}`);
   return async (routes, pageList, environment = 'preview') => {
@@ -73,6 +76,13 @@ const routeFor = (page, overrides = {}) => ({
   ...overrides,
 });
 
+test('verify-build rejects generated docs indexes and synthetic nested folders', () => {
+  assert.match(source, /Docs folder without authored prose must not render a generated index/);
+  assert.match(source, /must not become an overview page/);
+  assert.doesNotMatch(source, /Docs folder needs an overview route/);
+  assert.doesNotMatch(source, /Empty docs folder must list its children/);
+});
+
 test('the route loop initializes page before the docs folder check', () => {
   assert.ok(loopSource.startsWith('for (const route of routes)'), 'the dry run must execute the route loop');
   assert.equal(loopSource.includes('for (const page of content.pages)'), false);
@@ -81,25 +91,28 @@ test('the route loop initializes page before the docs folder check', () => {
   assert.ok(declaration > 0 && use > declaration, 'page must be declared before the docs folder check');
 });
 
-test('an empty docs folder with children requires the folder index and does not hit a temporal dead zone', async () => {
+test('an empty docs folder must not render a generated index and does not hit a temporal dead zone', async () => {
   const page = section();
   const pages = [page, child()];
-  const run = createRun(() => '<article></article>');
-  await assert.rejects(run([routeFor(page)], pages), (error) => {
+  const run = createRun(() => '<article><h1>AI</h1></article>');
+  const counts = await run([routeFor(page)], pages);
+  assert.equal(counts.blogMdx, 0);
+  const generated = '<nav data-docs-folder-index><a href="/docs/AI/guide/">Guide</a></nav>';
+  const rejectGenerated = createRun(() => generated);
+  await assert.rejects(rejectGenerated([routeFor(page)], pages), (error) => {
     assert.equal(error.name, 'AssertionError');
-    assert.match(error.message, /Empty docs folder must list its children: \/docs\/AI\//);
+    assert.match(error.message, /Docs folder without authored prose must not render a generated index: \/docs\/AI\//);
     return true;
   });
   await assert.rejects(
-    run([routeFor(section({ html: '<p> &nbsp; </p>' }))], [section({ html: '<p> &nbsp; </p>' }), child()]),
-    /Empty docs folder must list its children: \/docs\/AI\//,
+    rejectGenerated([routeFor(section({ html: '<p> &nbsp; </p>' }))], [section({ html: '<p> &nbsp; </p>' }), child()]),
+    /Docs folder without authored prose must not render a generated index: \/docs\/AI\//,
   );
 });
 
-test('the route loop accepts an empty docs folder once its child index is rendered', async () => {
+test('the route loop accepts an empty docs folder without a generated child index', async () => {
   const page = section();
-  const rendered = '<nav data-docs-folder-index><a href="/docs/AI/guide/">Guide</a></nav>';
-  const run = createRun(() => rendered);
+  const run = createRun(() => '<article><h1>AI</h1></article>');
   const byUrl = await run([routeFor(page)], [page, child()]);
   const byId = await run([routeFor(page)], [page, child({ parent: page.id })]);
   const bySource = await run([routeFor(page)], [page, child({ parent: page.source })]);
@@ -132,6 +145,11 @@ test('a route with no content page, or a page without html, does not throw befor
     paginated([{ id: 'year', url: '/archives/2024/', kind: 'page', type: 'archives-year' }], []),
     /Listing pagination must not render: \/archives\/2024\//,
   );
+  const year = { id: 'year', url: '/archives/2024/', kind: 'page', type: 'archives-year' };
+  const capped = createRun(() => '<p data-archive-limit-note>仅展示最新 200 篇</p>');
+  await assert.rejects(capped([year], []), /Year archive must list every article without the index cap note: \/archives\/2024\//);
+  const retired = createRun(() => '<a href="/archives/2024/">查看 2024 年全部 →</a>');
+  await assert.rejects(retired([year], []), /Year archive must not use the retired year-all footer: \/archives\/2024\//);
 });
 
 test('metadata feature markers are read from the initialized page', async () => {

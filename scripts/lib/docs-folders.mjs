@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isPathWithin } from '../../src/lib/docs-navigation.mjs';
 
 const SECTION_INDEX = /(?:^|\/)_index\.mdx?$/i;
 
@@ -30,40 +31,9 @@ export function adoptDocsFolderParents(pages) {
     const parent = sections.get(directory);
     if (!parent || parent === page) continue;
     const current = String(page.parent || '');
-    const ancestor = current === '/' || current === '/docs/' || parent.url.startsWith(current.endsWith('/') ? current : `${current}/`);
+    // `/docs/App` must not count as an ancestor of `/docs/Apple/...`.
+    const ancestor = current === '/' || isPathWithin(parent.url, current);
     if (!current || ancestor) page.parent = parent.url;
   }
   return pages;
-}
-
-/** Every directory that contains a public docs source, including the docs root. */
-export function docsDirectories(sources) {
-  const directories = new Set();
-  for (const source of sources) {
-    const normalized = String(source).replaceAll('\\', '/');
-    if (!normalized.startsWith('docs/')) continue;
-    const parts = normalized.split('/');
-    for (let index = 1; index < parts.length; index += 1) directories.add(parts.slice(0, index).join('/'));
-  }
-  return [...directories].sort();
-}
-
-/** Directories that already publish an `_index` page. */
-export function explicitSectionDirectories(sources) {
-  const directories = new Set();
-  for (const source of sources) {
-    const normalized = String(source).replaceAll('\\', '/');
-    if (!SECTION_INDEX.test(normalized)) continue;
-    directories.add(normalized.replace(SECTION_INDEX, '') || '.');
-  }
-  return directories;
-}
-
-/**
- * Public docs folders with no `_index` file. Hidden, draft, and denied paths
- * never appear here because callers pass the public source list only.
- */
-export function missingDocsSectionDirectories(sources) {
-  const explicit = explicitSectionDirectories(sources);
-  return docsDirectories(sources).filter((directory) => !explicit.has(directory));
 }
