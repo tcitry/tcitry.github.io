@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { assertBuiltReaderConfig } from './reader-build.mjs';
 import { previewBuildOutput } from './build-site.mjs';
 import { publicURL } from '../src/lib/public-url.mjs';
+import { includeInSitemap } from '../src/lib/seo-indexing.mjs';
 import { generateRouteRedirects } from './route-redirects.mjs';
 import { routeBaseline, routeLifecycle } from './route-lifecycle.mjs';
 import { canonicalizeOutputLinks, publicHtmlRoutes } from './canonical-links.mjs';
@@ -49,7 +50,7 @@ for (const route of routes.filter(route => ['section', 'term', 'taxonomy'].inclu
 }
 const publicRoutes = await publicHtmlRoutes(output);
 const routeByURL = new Map(routes.map(route => [absolute(route.url), route]));
-const sitemap = publicRoutes.filter(route => route.url !== '/email/unsubscribe/').map(route => {
+const sitemap = publicRoutes.filter(route => includeInSitemap(route.url, { tags: content.tags })).map(route => {
   const url = absolute(route.url);
   const page = pageById.get(routeByURL.get(url)?.id);
   return `<url><loc>${escape(url)}</loc>${validDate(page?.lastmod) ? `<lastmod>${new Date(page.lastmod).toISOString()}</lastmod>` : ''}</url>`;

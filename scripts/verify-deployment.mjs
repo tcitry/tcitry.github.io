@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { assetPathname, publicURL, siteOrigin } from '../src/lib/public-url.mjs';
+import { headerRobotsValue, indexingConflict, indexingDirectives, renderAssetHeaders, robotsContent } from '../src/lib/seo-indexing.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 export const canonicalOrigin = siteOrigin;
@@ -104,21 +105,68 @@ export function assertNotFound(response, route) {
   assert.match(response.body, /页面未找到/, `Custom 404 missing: ${route}`);
 }
 
-export function assertHtmlIndexing(html, environment, label) {
+function sameDirectives(actual, expected) {
+  const left = indexingDirectives(actual).sort();
+  const right = indexingDirectives(expected).sort();
+  return left.length === right.length && left.every((token, index) => token === right[index]);
+}
+
+function indexingContextRobots(environment, label, context = {}) {
+  return robotsContent({
+    environment,
+    notFound: context.notFound,
+    pageType: context.pageType,
+    url: context.url ?? label,
+    tags: context.tags,
+    pageCount: context.pageCount,
+  });
+}
+
+export function expectedHeaderRobots(environment, label, context = {}) {
+  const text = renderAssetHeaders({ production: environment === 'production', tags: context.tags ?? [] });
+  return headerRobotsValue(text, context.url ?? label);
+}
+
+export function assertHtmlIndexing(html, environment, label, context) {
   assert.ok(modes.includes(environment), `Unknown verification environment: ${environment}`);
   const robots = [...html.matchAll(/<meta\b[^>]*>/gi)].map(([tag]) => attributes(tag)).filter(tag => /^(robots|googlebot|bingbot)$/i.test(tag.name || ''));
-  if (environment === 'production') {
-    for (const tag of robots) assert.ok(!directives(tag.content).some(value => ['noindex', 'none'].includes(value)), `Production HTML blocks indexing: ${label}`);
+  if (environment !== 'production') assert.ok(!/googletagmanager\.com\/gtag\/js|pagead2\.googlesyndication\.com\/pagead\/js/.test(html), `Preview analytics/ads enabled: ${label}`);
+  if (!context) {
+    if (environment === 'production') {
+      for (const tag of robots) assert.ok(!directives(tag.content).some(value => ['noindex', 'none'].includes(value)), `Production HTML blocks indexing: ${label}`);
+    } else {
+      assert.ok(robots.some(tag => tag.name.toLowerCase() === 'robots' && ['noindex', 'nofollow'].every(value => directives(tag.content).includes(value))), `Preview HTML permits indexing: ${label}`);
+    }
+    return;
+  }
+  const expected = indexingContextRobots(environment, label, context);
+  if (expected) {
+    assert.ok(robots.some(tag => tag.name.toLowerCase() === 'robots' && sameDirectives(tag.content, expected)), `HTML robots must be "${expected}": ${label}`);
   } else {
-    assert.ok(robots.some(tag => tag.name.toLowerCase() === 'robots' && ['noindex', 'nofollow'].every(value => directives(tag.content).includes(value))), `Preview HTML permits indexing: ${label}`);
-    assert.ok(!/googletagmanager\.com\/gtag\/js|pagead2\.googlesyndication\.com\/pagead\/js/.test(html), `Preview analytics/ads enabled: ${label}`);
+    assert.ok(!robots.some(tag => indexingDirectives(tag.content).some(value => value === 'noindex' || value === 'none')), `Production HTML blocks indexing: ${label}`);
+  }
+  for (const tag of robots) {
+    const conflict = indexingConflict(expected || '', tag.content);
+    assert.equal(conflict, null, `${conflict}: ${label}`);
   }
 }
 
-export function assertHeaderIndexing(value, environment, label) {
-  const values = directives(value);
-  if (environment === 'production') assert.ok(!values.some(value => ['noindex', 'none'].includes(value)), `Production header blocks indexing: ${label}`);
-  else assert.ok(['noindex', 'nofollow'].every(value => values.includes(value)), `Preview X-Robots-Tag missing: ${label}`);
+export function assertHeaderIndexing(value, environment, label, context) {
+  if (!context) {
+    const values = directives(value);
+    if (environment === 'production') assert.ok(!values.some(item => ['noindex', 'none'].includes(item)), `Production header blocks indexing: ${label}`);
+    else assert.ok(['noindex', 'nofollow'].every(item => values.includes(item)), `Preview X-Robots-Tag missing: ${label}`);
+    return;
+  }
+  const expected = expectedHeaderRobots(environment, label, context);
+  assert.ok(sameDirectives(value, expected), `X-Robots-Tag for ${label} must be "${expected || '(absent)'}" in ${environment}`);
+  const conflict = indexingConflict(indexingContextRobots(environment, label, context) || '', value || '');
+  assert.equal(conflict, null, `${conflict}: ${label}`);
+}
+
+export function assertPageIndexing(html, headerValue, environment, label, context) {
+  assertHtmlIndexing(html, environment, label, context);
+  assertHeaderIndexing(headerValue, environment, label, context);
 }
 
 export function assertRobotsPolicy(text, environment) {
@@ -341,6 +389,7 @@ async function main() {
     readFile(path.join(root, 'dist/route-retirements.json'), 'utf8').then(JSON.parse),
   ]);
   const routeMap = new Map(routes.map(route => [route.url, route]));
+  const indexingContext = url => ({ url, pageType: routeMap.get(url)?.type, tags: content.tags });
   const selected = new Set(['/', '/archives/', '/posts/', '/weekly/', '/timeline/', '/portfolio/', '/links/', '/tags/', '/categories/', '/about/', '/docs/', '/labs/', '/labs/agent-replay/', '/demos/2026/rounded-timeline/']);
   const expectedRecent = JSON.parse(await readFile(path.join(root, 'dist/search/recent.json'), 'utf8'));
   assertRecentUpdates(expectedRecent, routes);
@@ -413,8 +462,8 @@ async function main() {
       assert.match(response.headers.get('content-type') || '', /text\/html/i, `HTML content type: ${route}`);
       return response;
     });
-    assertCanonical(response.body, route); assertHtmlIndexing(response.body, environment, route);
-    if (!localPreview) assertHeaderIndexing(response.headers.get('x-robots-tag'), environment, route);
+    assertCanonical(response.body, route); assertHtmlIndexing(response.body, environment, route, indexingContext(route));
+    if (!localPreview) assertHeaderIndexing(response.headers.get('x-robots-tag'), environment, route, indexingContext(route));
     const record = routeMap.get(route);
     assertComments(response.body, record?.kind === 'page' && ['docs', 'posts', 'about', 'weekly', 'links'].includes(record.type), route);
     const page = content.pages.find(page => page.id === record?.id);
@@ -463,7 +512,7 @@ async function main() {
     assert.ok(response.headers.get('location'), `Redirect Location missing: ${from}`);
     assert.equal(new URL(response.headers.get('location'), origin).href, new URL(assetPathname(to), origin).href, `Redirect target: ${from}`);
     const destination = await request(assetPathname(to)); assert.equal(destination.status, 200, `Redirect destination missing: ${to}`);
-    assertCanonical(destination.body, to); assertHtmlIndexing(destination.body, environment, to); assertHeaderIndexing(destination.headers.get('x-robots-tag'), environment, to);
+    assertCanonical(destination.body, to); assertHtmlIndexing(destination.body, environment, to, indexingContext(to)); assertHeaderIndexing(destination.headers.get('x-robots-tag'), environment, to, indexingContext(to));
   }, 'Legacy and Worker redirects');
   if (!localPreview) {
     await batches(Object.entries(retirements), async ([from, status]) => {
