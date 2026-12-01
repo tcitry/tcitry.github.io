@@ -99,7 +99,11 @@ export function buildViews(): PageView[] {
   }
   for (const taxonomy of ['tags', 'categories'] as const) {
     const sourceIndex = content.pages.find(page => page.url === `/${taxonomy}/`);
-    push({ page: createPage({ ...sourceIndex, id: taxonomy, url: `/${taxonomy}/`, title: taxonomy === 'tags' ? 'Tags' : 'Categories', kind: 'taxonomy', section: taxonomy, type: taxonomy }), entries: [] });
+    push({ page: createPage({
+      ...sourceIndex, id: taxonomy, url: `/${taxonomy}/`, title: taxonomy === 'tags' ? 'Tags' : 'Categories',
+      kind: 'taxonomy', section: taxonomy, type: taxonomy,
+      toc: taxonomy === 'categories' ? false : sourceIndex?.toc ?? true,
+    }), entries: [] });
     for (const term of content[taxonomy]) {
       const ids = new Set(term.pageIds);
       const entries = content.pages.filter(page => ids.has(page.id)).sort(byDate);
