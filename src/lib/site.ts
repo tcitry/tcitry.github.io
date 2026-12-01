@@ -1,6 +1,6 @@
 import generated from '../../.generated/content.json';
 import { ARCHIVE_PAGE_SIZE, archiveYears } from './archive-listing';
-import { buildDocsNavigation, byDate, byMenu, compareLegacyTitles } from './docs-navigation.mjs';
+import { buildDocsNavigation, byDate, byMenu, compareLegacyTitles, scopeDocsNavigation } from './docs-navigation.mjs';
 import type { ContentPage, PageView, SiteContent, TaxonomyTerm } from './types';
 export { compareLegacyTitles, byDate };
 
@@ -18,6 +18,9 @@ export function createPage(overrides: Partial<ContentPage> = {}): ContentPage {
 const dateValue = (value: string) => Date.parse(value) || 0;
 export const regularPages = content.pages.filter(p => p.kind === 'page');
 export const navigation = buildDocsNavigation(content.pages);
+export function docsTreeForPage(page: Pick<ContentPage, 'id' | 'url' | 'kind'>) {
+  return scopeDocsNavigation(navigation, page);
+}
 
 const archiveTypes = new Set(['docs', 'posts', 'weekly']);
 const datedArchivePages = () => regularPages.filter(p => archiveTypes.has(p.type) && p.date);
@@ -46,39 +49,34 @@ export function buildViews(): PageView[] {
   for (const page of content.pages) {
     if (page.kind === 'taxonomy' || page.kind === 'term') continue;
     const entries = entriesFor(page);
-    const pageSize = page.kind === 'home' ? 10 : page.kind === 'section' && page.type === 'weekly' ? 40 : page.url === '/archives/' ? ARCHIVE_PAGE_SIZE : 0;
+    const archiveIndex = page.url === '/archives/';
+    const pageSize = page.kind === 'home' ? 10 : page.kind === 'section' && page.type === 'weekly' ? 40 : 0;
     const total = pageSize ? Math.max(1, Math.ceil(entries.length / pageSize)) : 1;
     const paginationUrls = Array.from({ length: total }, (_, index) => index === 0 ? page.url : `${page.url}page/${index + 1}/`);
-    const paginate = pageSize > 0 && (page.url === '/archives/' ? total > 1 : true);
     for (let index = 0; index < total; index++) {
       push({
         page: index === 0 ? page : { ...page, id: `${page.id}:page:${index + 1}`, url: paginationUrls[index], aliases: [] },
-        entries: pageSize ? entries.slice(index * pageSize, (index + 1) * pageSize) : entries,
-        ...(paginate ? { pagination: { current: index + 1, total, urls: paginationUrls } } : {}),
+        entries: archiveIndex ? entries.slice(0, ARCHIVE_PAGE_SIZE) : pageSize ? entries.slice(index * pageSize, (index + 1) * pageSize) : entries,
+        ...(pageSize > 0 ? { pagination: { current: index + 1, total, urls: paginationUrls } } : {}),
       });
     }
   }
   for (const group of archiveYears(content.pages)) {
-    const total = Math.max(1, Math.ceil(group.pages.length / ARCHIVE_PAGE_SIZE));
-    const urls = Array.from({ length: total }, (_, index) => index === 0 ? `/archives/${group.year}/` : `/archives/${group.year}/page/${index + 1}/`);
-    for (let index = 0; index < total; index++) {
-      push({
-        page: createPage({
-          id: index === 0 ? `@site:archive-year:${group.year}` : `@site:archive-year:${group.year}:page:${index + 1}`,
-          url: urls[index],
-          title: group.year,
-          description: `${group.year} 年发布的文档、文章和周刊。`,
-          kind: 'page',
-          type: 'archives-year',
-          section: 'archives',
-          layout: 'list',
-          toc: true,
-          params: { siteOwned: true },
-        }),
-        entries: group.pages.slice(index * ARCHIVE_PAGE_SIZE, (index + 1) * ARCHIVE_PAGE_SIZE),
-        ...(total > 1 ? { pagination: { current: index + 1, total, urls } } : {}),
-      });
-    }
+    push({
+      page: createPage({
+        id: `@site:archive-year:${group.year}`,
+        url: `/archives/${group.year}/`,
+        title: group.year,
+        description: `${group.year} 年发布的文档、文章和周刊。`,
+        kind: 'page',
+        type: 'archives-year',
+        section: 'archives',
+        layout: 'list',
+        toc: true,
+        params: { siteOwned: true },
+      }),
+      entries: group.pages,
+    });
   }
   for (const taxonomy of ['tags', 'categories'] as const) {
     const sourceIndex = content.pages.find(page => page.url === `/${taxonomy}/`);

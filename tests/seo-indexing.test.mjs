@@ -10,6 +10,7 @@ import {
   headerRobotsValue,
   includeInSitemap,
   indexingConflict,
+  collapsedListingAliases,
   listingRoot,
   pageNumberFromPath,
   pageRobots,
@@ -88,6 +89,16 @@ test('tag hubs need at least 20 pages and the catalog count wins over an explici
   assert.equal(includeInSitemap('/tags/dense/', { tags }), true);
   assert.equal(includeInSitemap('/tags/thin/', { tags }), false);
   assert.equal(includeInSitemap('/tags/missing/'), false);
+});
+
+test('removed archive and year pagination redirects to the single listing page', () => {
+  const canonical = ['/', '/page/2/', '/archives/', '/archives/2026/', '/categories/2026/', '/posts/', '/posts/page/2/', '/weekly/page/2/'];
+  const paths = ['/archives/page/2/', '/archives/2026/page/3/', '/categories/2026/page/2/', '/posts/page/2/', '/weekly/page/2/', '/page/2/', '/archives/1999/page/2/'];
+  assert.deepEqual(collapsedListingAliases(paths, canonical), [
+    ['/archives/page/2/', '/archives/'],
+    ['/archives/2026/page/3/', '/archives/2026/'],
+    ['/categories/2026/page/2/', '/categories/2026/'],
+  ]);
 });
 
 test('sitemap keeps canonical pages and drops thin tags, archives, categories, and later pagination', () => {

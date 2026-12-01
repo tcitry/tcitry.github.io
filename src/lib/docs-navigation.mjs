@@ -42,3 +42,35 @@ export function buildDocsNavigation(pages) {
   sort(result);
   return result;
 }
+
+function cloneNode(node) {
+  return { page: node.page, children: node.children.map(cloneNode) };
+}
+function nodeIncludes(node, id) {
+  return Boolean(id) && (node.page.id === id || node.children.some((child) => nodeIncludes(child, id)));
+}
+
+/** One article at `/posts/<slug>/`. The `/posts/` index and its pagination are listings. */
+export function isPostArticle(page) {
+  if (!page || page.kind !== 'page' || typeof page.url !== 'string') return false;
+  if (!page.url.startsWith('/posts/') || page.url === '/posts/') return false;
+  return !/^\/posts\/page\/\d+\/$/.test(page.url);
+}
+
+/** Any docs URL below the docs root, whether it is a folder or a page. */
+export function isDocsBranchPage(page) {
+  return typeof page?.url === 'string' && page.url.startsWith('/docs/') && page.url !== '/docs/';
+}
+
+/**
+ * Sidebar docs tree for one page. The Docs link itself is added by the layout.
+ * Post articles get no tree. A page under `/docs/<TopSection>/...` gets that
+ * top-level section's entire subtree. Every other page, including `/docs/`,
+ * gets the full tree. A returned branch is a copy of the shared navigation.
+ */
+export function scopeDocsNavigation(nodes, page) {
+  if (!page || isPostArticle(page)) return [];
+  if (!isDocsBranchPage(page)) return nodes.map(cloneNode);
+  const top = nodes.find((node) => nodeIncludes(node, page.id));
+  return top ? [cloneNode(top)] : [];
+}

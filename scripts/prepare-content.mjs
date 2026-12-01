@@ -8,6 +8,7 @@ import { addSitePages } from './site-pages.mjs';
 import { collectSources, publicSources, matchLegacySources, asList, lowerKeys, gitDates, isoDate, resolveLegacyRoute, encodeRoute, routePart } from './legacy-content.mjs';
 import { createLegacyMarkdownRenderer, createReferenceResolver, transformLegacyMarkdown, plainText } from '../src/lib/markdown.mjs';
 import { prepareMdx, syncMdxModules } from './lib/mdx-content.mjs';
+import { adoptDocsFolderParents, missingDocsSectionDirectories } from './lib/docs-folders.mjs';
 
 const siteRoot = fileURLToPath(new URL('../', import.meta.url));
 const blogRoot = path.resolve(process.env.BLOG_DIR || path.join(homedir(), 'Blog'));
@@ -63,6 +64,20 @@ for (const directory of syntheticDirectories) {
   if (old) { page.url = old.url; page.parent = old.parent; }
   pages.push(page);
 }
+// Every public docs folder gets a section page. Authored `_index` files stay as
+// they are; a folder with no index becomes an overview route for its children.
+for (const directory of missingDocsSectionDirectories(records.map((record) => record.source))) {
+  const expectedURL = encodeRoute('/' + routePart(directory) + '/');
+  if (pages.some((page) => page.url === expectedURL)) continue;
+  const old = legacy.pages.find((page) => !page.source && page.kind === 'section' && page.url === expectedURL);
+  const record = { source: directory + '/_index.md', data: { title: old?.title || path.posix.basename(directory) }, body: '', mtime: '' };
+  const page = makePage(record);
+  page.id = '@section:' + directory;
+  page.lastmod = '';
+  page.params = { ...page.params, synthetic: true, legacySortTitle: old?.title || record.data.title };
+  if (old) { page.url = old.url; page.parent = old.parent; }
+  pages.push(page);
+}
 if (!pages.some((page) => page.kind === 'home')) pages.push(makePage({ source: '_index.md', data: { title: "LYon's Blog" }, body: '', mtime: '' }));
 const referencePages = [...pages];
 // Match Hugo when an explicit branch section shadows an article at the same URL.
@@ -89,6 +104,7 @@ for (const page of pages) {
     page.parent = pages.find((candidate) => candidate.source === parentSource || candidate.source === parentSource + 'x' || candidate.id === '@section:' + sourceDirectory)?.url || '/';
   }
 }
+adoptDocsFolderParents(pages);
 // Undated Hugo branch sections inherit the newest descendant date. Recompute
 // this from current public sources so newly added articles can reorder parents.
 for (const section of pages.filter((page) => page.kind === 'section').sort((a, b) => b.url.split('/').length - a.url.split('/').length)) {

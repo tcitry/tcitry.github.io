@@ -8,8 +8,8 @@ import docsIcon from '@gravity-ui/icons/svgs/book-open.svg?url';
 import githubIcon from '@gravity-ui/icons/svgs/logo-github.svg?url';
 import type { NavigationItem } from '@tcitry/astro-book/types';
 import type { ContentPage, NavigationNode, TaxonomyTerm } from '../lib/types';
-import { bookTitle, docsRelatedFooter, headTitle, dateText, flattenNavigation, includesPage, isNavigationNode, navigationHref, param, scopeNavigationForPage } from '../components/book/helpers';
-import DocsRelatedNav from '../components/book/DocsRelatedNav.astro';
+import { bookTitle, headTitle, dateText, flattenNavigation, includesPage, isNavigationNode, navigationHref, param } from '../components/book/helpers';
+import { docsTreeForPage } from '../lib/site';
 import '../styles/tailwind.css';
 import '../styles/floating-scrollbars.css';
 import '../styles/reader-annotations.css';
@@ -33,13 +33,13 @@ const robots = robotsOverride ?? pageRobots({ environment: production ? 'product
 const description = page.description || page.summary.slice(0, 180) || "LYon's Blog offers insights on algorithms, coding, technology, and personal reflections. Explore tutorials, resources, and more.";
 const coverImage = page.image.trim() ? new URL(page.image.trim(), siteOrigin).href : undefined;
 const tocHTML = Astro.slots.has('toc') ? await Astro.slots.render('toc') : '';
-// Previous/next follow the full docs order. The sidebar below receives only the active branch.
+// Previous/next follow the full docs order. The sidebar tree is scoped separately.
 const docs = flattenNavigation(navigation);
 const index = docs.findIndex((item) => item.id === page.id);
 const pageLink = (item?: ContentPage) => item ? { title: bookTitle(item), url: item.url } : undefined;
 const previous = index >= 0 ? pageLink(docs[index - 1]) : undefined;
 const next = index >= 0 ? pageLink(docs[index + 1]) : undefined;
-const docsFooter = docsRelatedFooter(navigation, page);
+const docsLink = { id: 'docs', href: '/docs/', label: 'Docs', icon: docsIcon, active: page.url === '/docs/' };
 // Only independent public articles get a Convex discussion, after footer navigation.
 const comments = page.kind === 'page' && ['docs', 'posts', 'about', 'weekly', 'links'].includes(page.type);
 const readerArticle = page.kind === 'page' && ['docs', 'posts', 'weekly', 'links'].includes(page.type) && Boolean(page.html);
@@ -67,7 +67,6 @@ const site = {
   title: "LYon's Blog", home: '/', logo: '/logo.gif', favicon: '/favicon.png', lang: 'zh-CN',
   menu: [
     ...menu.map(([href, label]) => ({ id: href, href, label, active: page.url === href || (href === '/labs/' && page.url.startsWith(href)) })),
-    { id: 'docs', href: '/docs/', label: 'Docs', icon: docsIcon, active: page.url === '/docs/' },
     { id: 'github', href: 'https://github.com/tcitry', label: 'Github', icon: githubIcon, external: true },
     { id: 'rss', href: '/posts/index.xml', label: 'RSS', icon: '/rss.svg', external: true },
   ],
@@ -77,7 +76,7 @@ const site = {
   components={{Search: BlogSearch}}
   code={false}
   page={{ title, url: page.url, headings: page.headings, toc: page.toc, bodyClass: `${blogStyles.site} ${codeStyles.scope} blog-chat-layout book-kind-${page.kind} book-type-${page.type}${page.layout ? ` book-layout-${page.layout}` : ''}` }}
-  navigation={toNavigation(scopeNavigationForPage(navigation, page))} previous={previous} next={next}
+  navigation={[docsLink, ...toNavigation(docsTreeForPage(page))]} previous={previous} next={next}
   seo={{ title, openGraphTitle: pageNumber > 1 ? title : page.title, description, canonical, robots, siteName: site.title, locale: 'zh_CN', type: article ? 'article' : 'website', image: notFound ? undefined : coverImage ?? defaultSocialImage, twitterSite: '@tcitry', feeds: [{ title: site.title, href: '/index.xml' }], structuredData: articleSchema }}
   mermaid={{ errorMessage: '图表未能渲染，已保留 Mermaid 源码。' }}
   labels={{ skipToContent: '跳至正文', navigation: '主导航', openNavigation: '打开导航', closeNavigation: '关闭导航', tableOfContents: '目录', openTableOfContents: '打开目录', expandSection: '展开', previousPage: '上一篇', nextPage: '下一篇', search: '搜索博客', closeSearch: '关闭 Esc' }}>
@@ -93,7 +92,6 @@ const site = {
   </Fragment>
   <slot />
   <Fragment slot="footer">
-    {docsFooter && <DocsRelatedNav footer={docsFooter} />}
     <PageNavigation previous={previous} next={next} previousLabel="上一篇" nextLabel="下一篇" />
   </Fragment>
   <Fragment slot="toc">

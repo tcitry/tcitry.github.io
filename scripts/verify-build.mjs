@@ -5,14 +5,14 @@ import assert from 'node:assert/strict';
 import { parseArgs } from 'node:util';
 import { parse, parseFragment } from 'parse5';
 import { assetPathname, defaultSocialImage, publicURL } from '../src/lib/public-url.mjs';
-import { buildDocsNavigation } from '../src/lib/docs-navigation.mjs';
-import { scopeNavigationForPage, sidebarLinkKeys } from '../src/components/book/helpers.ts';
+import { buildDocsNavigation, scopeDocsNavigation } from '../src/lib/docs-navigation.mjs';
+import { displayDate, hasAuthoredHtml, sidebarLinkKeys } from '../src/components/book/helpers.ts';
 import { assertDocsSidebarScope } from './lib/docs-sidebar.mjs';
 import { generateRouteRedirects } from './route-redirects.mjs';
 import { publishedRouteHistory, routeLifecycle } from './route-lifecycle.mjs';
 import { publicHtmlRoutes } from './canonical-links.mjs';
 import { assertCanonical, assertComments, assertSitemapLocations, canonicalLinks, caseVariantDirectoryConflicts, sitemapLocations, assertPageIndexing, assertRecentUpdates, assertRobotsPolicy, assertXMLSiteURLs, assetReferences, parseRedirects, removedAuthRoutes } from './verify-deployment.mjs';
-import { aggregationRobots, headerRobotsValue, includeInSitemap, pageNumberFromPath, renderAssetHeaders } from '../src/lib/seo-indexing.mjs';
+import { aggregationRobots, collapsedListingAliases, headerRobotsValue, includeInSitemap, pageNumberFromPath, renderAssetHeaders } from '../src/lib/seo-indexing.mjs';
 import { auditContentLinks } from './internal-links.mjs';
 import { mapLimit } from './lib/map-limit.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url)), output = path.join(root, 'dist');
@@ -106,7 +106,14 @@ for (const route of routes) {
   const html = await readFile(htmlPath(route.url), 'utf8');
   checkPage(html, route.url, route);
   // Expected routes may keep a raw `+`; rendered hrefs use the public `%2B` spelling. The assertion normalizes both.
-  assertDocsSidebarScope(html, sidebarLinkKeys(scopeNavigationForPage(docsNavigation, { id: route.id })), route.url);
+  assertDocsSidebarScope(html, sidebarLinkKeys(scopeDocsNavigation(docsNavigation, route)), route.url);
+  if (route.url === '/archives/' || /^\/archives\/\d{4}\/$/.test(route.url) || /^\/categories\/\d{4}\/$/.test(route.url)) {
+    assert.doesNotMatch(html, /\/page\/\d+\//, `Listing pagination must not render: ${route.url}`);
+  }
+  if (page?.section === 'docs' && page.kind === 'section' && !page.hidden && !hasAuthoredHtml(page.html)) {
+    const children = content.pages.filter(child => !child.hidden && child.id !== page.id && (child.parent === page.url || child.parent === page.id || child.parent === page.source));
+    if (children.length) assert.match(html, /data-docs-folder-index/, `Empty docs folder must list its children: ${route.url}`);
+  }
   if (environment === 'production') {
     assert.ok(html.includes('https://www.googletagmanager.com/gtag/js?id=G-Q20952BPE6'), `Production analytics missing: ${route.url}`);
     assert.ok(html.includes('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1305150098246428'), `Production AdSense missing: ${route.url}`);
@@ -127,6 +134,16 @@ for (const route of routes) {
     if (page?.html.includes(pattern)) { assert.ok(html.includes(pattern), `${feature} lost in ${route.url}`); counts[feature]++; }
   }
 }
+for (const page of content.pages) {
+  if (page.section !== 'docs' || !String(page.source || '').startsWith('docs/')) continue;
+  const parts = page.source.split('/');
+  for (let index = 2; index < parts.length; index++) {
+    const directory = parts.slice(0, index).join('/');
+    const section = content.pages.find(item => item.kind === 'section' && (item.source === `${directory}/_index.md` || item.source === `${directory}/_index.mdx` || item.id === `@section:${directory}`));
+    assert.ok(section, `Docs folder needs an overview route: ${directory}`);
+    if (!section.hidden) assert.ok(urls.has(section.url), `Docs folder overview is not routed: ${section.url}`);
+  }
+}
 assert.equal(counts.blogMdx, content.pages.filter(page => page.mdx).length, 'Every public Blog MDX page must have a verified final route');
 assert.ok(counts.code > 0, 'Article code blocks must retain static source for the blog Pro renderer');
 assert.ok(counts.math > 0 && counts.mermaid > 0, 'Math and Mermaid must survive the build');
@@ -144,7 +161,8 @@ assert.match(archives, /<span class="text-\[darkgrey\]" aria-current="page">All<
 assert.doesNotMatch(archives, /href="\/archives\/recent\/"/, 'Archives must not link to a separate recent page');
 const archivePosts = descendants(parse(archives)).find(node => attributes(node).class?.split(/\s+/).includes('posts'));
 const archiveRows = (archivePosts?.childNodes || []).filter(node => attributes(node).class?.split(/\s+/).includes('post'));
-assert.ok(archiveRows.length > 0 && archiveRows.length <= 200, 'Archive index shows at most 200 articles');
+assert.ok(archiveRows.length > 0 && archiveRows.length <= 200, 'Archive index shows at most the latest 200 articles');
+assert.doesNotMatch(archives, /href="\/archives\/page\//, 'Archive index must not paginate');
 const archiveDates = archiveRows.map(row => Date.parse(attributes(descendants(row).find(node => node.tagName === 'time')).datetime));
 assert.equal(new Set(archiveRows.map(row => attributes(descendants(row).find(node => node.tagName === 'a')).href)).size, archiveRows.length, 'Archive index must not repeat articles');
 assert.ok(archiveDates.every((value, index) => Number.isFinite(value) && (!index || value <= archiveDates[index - 1])), 'Archive index is newest publication first');
@@ -159,8 +177,26 @@ for (const [, navigation] of archiveTOCs) {
   assert.ok(!links.some(href => /^#\d{4}$/.test(href)), 'Archive year navigation must not keep hash anchors');
   assert.ok(navigation.includes(`，跨 <a href="/categories/" aria-label="按年份浏览">${yearLinks.length}</a> 年</p>`), 'Archive statistics count the linked years');
 }
-for (const route of routes.filter(route => route.url === '/archives/' || /^\/archives\/(?:\d{4}\/)?page\/\d+\/$/.test(route.url) || route.type === 'archives-year')) {
-  assert.ok(route.entryIds.length <= 200, `Archive page exceeds 200 articles: ${route.url}`);
+assert.equal(routes.some(route => /^\/archives\/page\/\d+\/$/.test(route.url) || /^\/archives\/\d{4}\/page\/\d+\/$/.test(route.url) || /^\/categories\/\d{4}\/page\/\d+\/$/.test(route.url)), false, 'Archive and year listings must not generate pagination URLs');
+const archiveIndex = routes.find(route => route.url === '/archives/');
+assert.ok(archiveIndex && archiveIndex.entryIds.length > 0 && archiveIndex.entryIds.length <= 200, 'Archive index keeps the latest 200 articles on one page');
+const yearCounts = new Map();
+for (const page of content.pages) {
+  if (page.kind !== 'page' || !['docs', 'posts', 'weekly'].includes(page.type)) continue;
+  const year = displayDate(page).slice(0, 4);
+  if (!/^\d{4}$/.test(year)) continue;
+  yearCounts.set(year, (yearCounts.get(year) || 0) + 1);
+}
+for (const [year, count] of yearCounts) {
+  const route = routes.find(item => item.url === `/archives/${year}/`);
+  assert.ok(route, `Year archive missing: ${year}`);
+  assert.equal(route.entryIds.length, count, `Year archive must list every article: ${year}`);
+}
+for (const term of content.categories) {
+  if (!/^\/categories\/\d{4}\/$/.test(term.url)) continue;
+  const route = routes.find(item => item.url === term.url);
+  assert.ok(route, `Year category missing: ${term.url}`);
+  assert.equal(route.entryIds.length, term.pageIds.length, `Year category must list every article: ${term.url}`);
 }
 assert.ok(yearPageRoutes.length > 0, 'Each publication year needs an archive page');
 const sampleYear = yearPageRoutes[0];
@@ -209,8 +245,8 @@ const baseline = JSON.parse(await readFile(path.join(root, '.generated/route-his
 if (environment === 'production') assert.equal(baseline.source, 'published', 'Production must compare against published route history');
 const policy = JSON.parse(await readFile(path.join(root, 'scripts/route-migrations.json'), 'utf8'));
 const allPublicRoutes = await publicHtmlRoutes(output);
-const lifecycle = routeLifecycle(allPublicRoutes, [...content.pages.flatMap(page => page.aliases.map(alias => [alias, page.url])), ['/page/1/', '/']], policy,
-  environment === 'production' ? await publishedRouteHistory() : baseline.history);
+const history = environment === 'production' ? await publishedRouteHistory() : baseline.history;
+const lifecycle = routeLifecycle(allPublicRoutes, [...content.pages.flatMap(page => page.aliases.map(alias => [alias, page.url])), ['/page/1/', '/'], ...collapsedListingAliases(history.paths, allPublicRoutes.map(route => route.url))], policy, history);
 assert.deepEqual(JSON.parse(await readFile(path.join(output, 'route-history.json'), 'utf8')), lifecycle.history, 'Route history must retain every previously published URL');
 assert.deepEqual(JSON.parse(await readFile(path.join(output, 'route-retirements.json'), 'utf8')), lifecycle.retired, 'Retired HTTP statuses must match the reviewed policy');
 const expectedRedirects = generateRouteRedirects(allPublicRoutes, lifecycle.aliases, lifecycle.migrations, lifecycle.retired);

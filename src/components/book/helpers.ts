@@ -105,45 +105,16 @@ export function includesPage(node: NavigationNode, id: string): boolean {
 export function isNavigationNode(node: NavigationNode): boolean {
   return !node.page.hidden && (node.page.kind !== 'page' || Boolean(node.page.html));
 }
-/** Section pages without HTML stay expandable labels; every other item links to its URL. */
+/** Folder titles link to their overview. Collapsible sections keep that link and the theme's chevron. */
 export function navigationHref(page: ContentPage): string | undefined {
-  if (page.collapse && !page.html) return undefined;
-  return String(param(page, 'bookHref') || page.url);
+  const href = param(page, 'bookHref') || page.url;
+  return href ? String(href) : undefined;
 }
-function branchWithoutChildren(node: NavigationNode): NavigationNode {
-  return { page: node.page, children: [] };
+/** Rendered markdown that contains visible text. Empty markup still counts as an unauthored folder. */
+export function hasAuthoredHtml(html: string): boolean {
+  return String(html || '').replace(/<[^>]*>/g, ' ').replace(/&(?:nbsp|#160);/gi, ' ').trim().length > 0;
 }
-function pruneActiveBranch(node: NavigationNode, pageId: string): NavigationNode {
-  if (node.page.id === pageId) {
-    const leaves = node.children.filter((child) => child.children.length === 0);
-    const kept = leaves.length > 0 ? leaves : node.children;
-    return { page: node.page, children: kept.map(branchWithoutChildren) };
-  }
-  const activeSection = node.children.find((child) => child.children.length > 0 && includesPage(child, pageId));
-  if (activeSection) {
-    return {
-      page: node.page,
-      children: node.children.flatMap((child) => {
-        if (child.children.length === 0) return [branchWithoutChildren(child)];
-        if (child === activeSection) return [pruneActiveBranch(child, pageId)];
-        return [];
-      }),
-    };
-  }
-  return {
-    page: node.page,
-    children: node.children.filter((child) => child.children.length === 0).map(branchWithoutChildren),
-  };
-}
-/**
- * Sidebar docs tree for one page. Pages outside the tree get no docs links.
- * Ancestors keep their own leaf pages (Overview / 文档导航) and the single child section that contains the page.
- */
-export function scopeNavigationForPage(nodes: NavigationNode[], page: Pick<ContentPage, 'id'>): NavigationNode[] {
-  if (!page?.id) return [];
-  return nodes.filter((node) => includesPage(node, page.id)).map((node) => pruneActiveBranch(node, page.id));
-}
-/** Labels and hrefs the theme actually emits, in walk order. Empty href is a section button. */
+/** Labels and hrefs the theme actually emits, in walk order. */
 export function sidebarLinkKeys(nodes: NavigationNode[]): string[] {
   const keys: string[] = [];
   const visit = (items: NavigationNode[]) => {
@@ -157,110 +128,6 @@ export function sidebarLinkKeys(nodes: NavigationNode[]): string[] {
   return keys;
 }
 
-export interface DocsRelatedLink {
-  href: string;
-  label: string;
-}
-export interface DocsRelatedFooter {
-  hubs: DocsRelatedLink[];
-  related: DocsRelatedLink[];
-}
-const RELATED_MIN = 3;
-const RELATED_MAX = 5;
-const DOCS_HUB: DocsRelatedLink = { href: '/docs/', label: '文档' };
-function docsLinkLabel(page: ContentPage): string {
-  return bookTitle(page).replace(/\s+/g, ' ').trim();
-}
-function isDocsOverviewPage(page: Pick<ContentPage, 'title' | 'url' | 'source'>): boolean {
-  if (isGenericDocsTitle(page.title || '')) return true;
-  return /(?:^|\/)00-overview\/?$/i.test(page.url || '') || /(?:^|\/)00-overview\.(?:md|mdx)$/i.test(page.source || '');
-}
-function isDocsArticle(node: NavigationNode): boolean {
-  return node.page.type === 'docs' && node.page.kind === 'page' && isNavigationNode(node) && Boolean(navigationHref(node.page));
-}
-function findDocsPath(nodes: NavigationNode[], pageId: string): NavigationNode[] | undefined {
-  for (const node of nodes) {
-    if (node.page.id === pageId) return [node];
-    const nested = findDocsPath(node.children, pageId);
-    if (nested) return [node, ...nested];
-  }
-  return undefined;
-}
-function childArticles(node: NavigationNode): ContentPage[] {
-  return node.children.filter(isDocsArticle).map((child) => child.page);
-}
-function descendantArticles(node: NavigationNode): ContentPage[] {
-  const pages: ContentPage[] = [];
-  const visit = (items: NavigationNode[]) => {
-    for (const child of items) {
-      if (isDocsArticle(child)) pages.push(child.page);
-      visit(child.children);
-    }
-  };
-  visit(node.children);
-  return pages;
-}
-/** Closest pages in tree order, then restored to that order for display. */
-function nearbyDocs(pages: ContentPage[], currentId: string, limit: number): ContentPage[] {
-  const origin = Math.max(pages.findIndex((item) => item.id === currentId), 0);
-  const ranked = pages
-    .map((item, position) => ({ item, position }))
-    .filter(({ item }) => item.id !== currentId && !isDocsOverviewPage(item))
-    .sort((a, b) => Math.abs(a.position - origin) - Math.abs(b.position - origin)
-      || Number(a.position < origin) - Number(b.position < origin)
-      || a.position - b.position);
-  return ranked.slice(0, limit).sort((a, b) => a.position - b.position).map(({ item }) => item);
-}
-function toDocsLink(page: ContentPage): DocsRelatedLink | undefined {
-  const href = navigationHref(page);
-  const label = docsLinkLabel(page);
-  if (!href || !href.startsWith('/') || !label) return undefined;
-  return { href, label };
-}
-function overviewHub(path: NavigationNode[], pageId: string): DocsRelatedLink | undefined {
-  const ancestors = path.slice(0, -1);
-  for (let index = ancestors.length - 1; index >= 0; index -= 1) {
-    const section = ancestors[index];
-    const overview = section.children.find((child) => isDocsArticle(child) && isDocsOverviewPage(child.page) && child.page.id !== pageId);
-    if (!overview) continue;
-    const href = navigationHref(overview.page);
-    const label = docsLinkLabel(overview.page);
-    if (!href || !href.startsWith('/') || !label || href === DOCS_HUB.href) continue;
-    const sectionLabel = docsLinkLabel(section.page);
-    const hubLabel = sectionLabel && !includesDirectoryLabel(label, sectionLabel) ? `${sectionLabel} ${label}` : label;
-    return { href, label: hubLabel };
-  }
-  return undefined;
-}
-/**
- * Bottom links for one docs article: `/docs/` plus the nearest section overview,
- * then 3–5 nearby sibling articles. A short chapter borrows from the top-level section.
- */
-export function docsRelatedFooter(nodes: NavigationNode[], page: Pick<ContentPage, 'id' | 'type' | 'kind' | 'url'>): DocsRelatedFooter | undefined {
-  if (page.type !== 'docs' || page.kind !== 'page' || !page.id) return undefined;
-  const path = findDocsPath(nodes, page.id);
-  const hubs = [DOCS_HUB];
-  if (!path) return { hubs, related: [] };
-  const overview = overviewHub(path, page.id);
-  if (overview && overview.href !== page.url) hubs.push(overview);
-  const parent = path[path.length - 2];
-  const top = path[0];
-  const group = parent ? nearbyDocs(childArticles(parent), page.id, RELATED_MAX) : [];
-  const picked = group.length >= RELATED_MIN || !top
-    ? group
-    : nearbyDocs(descendantArticles(top), page.id, RELATED_MAX);
-  const seen = new Set<string>([page.id]);
-  const related: DocsRelatedLink[] = [];
-  for (const item of picked) {
-    if (related.length >= RELATED_MAX || seen.has(item.id) || seen.has(item.url)) continue;
-    const link = toDocsLink(item);
-    if (!link || link.href === page.url || link.href === DOCS_HUB.href) continue;
-    seen.add(item.id);
-    seen.add(item.url);
-    related.push(link);
-  }
-  return { hubs, related };
-}
 export function breadcrumb(page: ContentPage): string {
   if (page.type !== 'docs') return '';
   const parts = page.source.replaceAll('\\', '/').split('/').slice(0, -1);

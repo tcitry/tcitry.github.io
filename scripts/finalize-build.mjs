@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { assertBuiltReaderConfig } from './reader-build.mjs';
 import { previewBuildOutput } from './build-site.mjs';
 import { publicURL } from '../src/lib/public-url.mjs';
-import { includeInSitemap } from '../src/lib/seo-indexing.mjs';
+import { collapsedListingAliases, includeInSitemap } from '../src/lib/seo-indexing.mjs';
 import { generateRouteRedirects } from './route-redirects.mjs';
 import { routeBaseline, routeLifecycle } from './route-lifecycle.mjs';
 import { canonicalizeOutputLinks, publicHtmlRoutes } from './canonical-links.mjs';
@@ -64,6 +64,7 @@ const aliasEntries = content.pages.flatMap(page => page.aliases.map(alias => [al
 aliasEntries.push(['/page/1/', '/']);
 const baseline = await routeBaseline(root, process.env.PUBLIC_SITE_ENV);
 const policy = JSON.parse(await readFile(path.join(root, 'scripts/route-migrations.json'), 'utf8'));
+aliasEntries.push(...collapsedListingAliases(baseline.history.paths, publicRoutes.map(route => route.url)));
 const lifecycle = routeLifecycle(publicRoutes, aliasEntries, policy, baseline.history);
 const { staticRules, workerRules, preservedAliases, skippedCanonical } = generateRouteRedirects(publicRoutes, lifecycle.aliases, lifecycle.migrations, lifecycle.retired);
 await writeFile(path.join(root, '.generated/route-history-baseline.json'), JSON.stringify(baseline) + '\n');

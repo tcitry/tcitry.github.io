@@ -16,7 +16,7 @@ import { articleItem } from './presentation';
 import PostMeta from './PostMeta.astro';
 import PostRow from './PostRow.astro';
 import RelatedPosts from './RelatedPosts.astro';
-import { bookTitle, byDate, dateText, displayDate, groups, param, timelineBlocks } from './helpers';
+import { bookTitle, byDate, dateText, displayDate, groups, hasAuthoredHtml, param, timelineBlocks } from './helpers';
 interface Props { view: PageView; allPages: ContentPage[]; tags: TaxonomyTerm[]; categories: TaxonomyTerm[]; portfolio: any[]; related: ContentPage[]; relatedAnchor: string }
 const { view, allPages, tags, categories, portfolio, related, relatedAnchor } = Astro.props;
 const { page, entries, pagination } = view;
@@ -110,7 +110,7 @@ const cloudSize = (count: number) => {
     {page.type === 'weekly' && page.description && <blockquote class="text-[dimgray] [font-size:small]">{page.description}</blockquote>}
     {page.type === 'links' && page.link && <div class="links-source"><Notice variant="info"><p>此内容为转载文章，原文链接：<a href={page.link} target="_blank" rel="noopener">{page.link}</a></p></Notice></div>}
     <slot><Fragment set:html={page.html} /></slot>
-    {!page.html && page.kind === 'section' && <ul>{entries.map((item) => <li><a href={item.url}>{bookTitle(item)}</a></li>)}</ul>}
+    {page.kind === 'section' && entries.length > 0 && (page.section === 'docs' ? !hasAuthoredHtml(page.html) : !page.html) && <nav aria-label={page.section === 'docs' ? '本目录' : undefined} data-docs-folder-index={page.section === 'docs' ? '' : undefined}><ul>{entries.map((item) => <li><a href={item.url}>{bookTitle(item)}</a></li>)}</ul></nav>}
   </article>
   {page.type === 'links' && page.redirect && page.link && <span hidden data-external-redirect={page.link} />}
 </>}

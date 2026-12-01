@@ -32,14 +32,26 @@ function walkLinks(node, keys) {
   for (const child of node.childNodes || []) walkLinks(child, keys);
 }
 
-/** Anchors in the docs tree that follows the site-menu divider. Site menu and footer links are excluded. */
-export function docsSidebarLinkKeys(html, url = '') {
+export const DOCS_SIDEBAR_LINK = '/docs/\nDocs';
+
+function navElements(html, url) {
   const nav = descendants(parse(html)).find(node => node.tagName === 'nav' && attributes(node)['aria-label'] === '主导航');
   if (!nav) throw new Error(`Docs sidebar nav missing: ${url}`);
   const elements = (nav.childNodes || []).filter(node => node.tagName);
   const divider = elements.findIndex(node => node.tagName === 'hr');
   if (divider < 0) throw new Error(`Docs sidebar divider missing: ${url}`);
-  const tree = elements.slice(divider + 1).find(node => node.tagName === 'ul');
+  return { before: elements.slice(0, divider), after: elements.slice(divider + 1) };
+}
+function listKeys(elements) {
+  const keys = [];
+  for (const node of elements) if (node.tagName === 'ul') walkLinks(node, keys);
+  return keys;
+}
+
+/** Anchors below the site-menu divider, including the Docs link that heads that region. */
+export function docsSidebarLinkKeys(html, url = '') {
+  const { after } = navElements(html, url);
+  const tree = after.find(node => node.tagName === 'ul');
   if (!tree) throw new Error(`Docs sidebar tree missing: ${url}`);
   const keys = [];
   walkLinks(tree, keys);
@@ -47,13 +59,17 @@ export function docsSidebarLinkKeys(html, url = '') {
 }
 
 export function assertDocsSidebarScope(html, expectedKeys, url) {
-  const actual = docsSidebarLinkKeys(html, url).sort();
-  const want = expectedKeys.map(normalizeSidebarKey).sort();
+  const { before } = navElements(html, url);
+  const docsKey = normalizeSidebarKey(DOCS_SIDEBAR_LINK);
+  const menuKeys = listKeys(before).map(normalizeSidebarKey);
+  if (menuKeys.includes(docsKey)) assert.fail(`Docs link must be below the divider: ${url}`);
+  const actual = docsSidebarLinkKeys(html, url).map(normalizeSidebarKey).sort();
+  const want = [docsKey, ...expectedKeys.map(normalizeSidebarKey)].sort();
   if (actual.length === want.length && actual.every((key, index) => key === want[index])) return;
   const actualSet = new Set(actual);
   const wantSet = new Set(want);
   const show = key => key.replace('\n', ' ');
   const missing = want.filter(key => !actualSet.has(key)).slice(0, 3).map(show);
   const extra = actual.filter(key => !wantSet.has(key)).slice(0, 3).map(show);
-  assert.fail(`Docs sidebar must contain only the active branch: ${url} (expected ${want.length}, rendered ${actual.length}; missing ${missing.join(' | ') || 'none'}; extra ${extra.join(' | ') || 'none'})`);
+  assert.fail(`Docs sidebar scope mismatch: ${url} (expected ${want.length}, rendered ${actual.length}; missing ${missing.join(' | ') || 'none'}; extra ${extra.join(' | ') || 'none'})`);
 }
