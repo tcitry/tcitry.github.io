@@ -137,7 +137,9 @@ assert.ok(!urls.has('/modified/'), 'LastModified must not remain a canonical rou
   assert.match(home, /href="\/apple-touch-icon.png"/, 'iOS requests /apple-touch-icon.png; the page must name that file');
 }
 const archives = await readFile(htmlPath('/archives/'), 'utf8');
-assert.match(archives, /<a href="\/archives\/">All<\/a>/, 'Archives keeps the All tab');
+// Tabs renders the current item as a span. On /archives/ that item is All,
+// so an anchor with href="/archives/" is not in this page.
+assert.match(archives, /<span class="text-\[darkgrey\]" aria-current="page">All<\/span>/, 'Archives keeps the All tab');
 assert.doesNotMatch(archives, /href="\/archives\/recent\/"/, 'Archives must not link to a separate recent page');
 const archivePosts = descendants(parse(archives)).find(node => attributes(node).class?.split(/\s+/).includes('posts'));
 const archiveRows = (archivePosts?.childNodes || []).filter(node => attributes(node).class?.split(/\s+/).includes('post'));
