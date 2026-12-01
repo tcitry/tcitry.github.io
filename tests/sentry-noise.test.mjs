@@ -140,6 +140,194 @@ test('a hashed chunk corrupted at its first bytes is dropped', () => {
   assert.equal(isThirdPartyNoise(corrupted(`${site}/_astro/a.js`, {mechanism: {type: 'generic', handled: true}})), false);
 });
 
+test('gtag and Google Analytics collect failures are dropped', () => {
+  const page = `${site}/_astro/page.BFbsQMUk.js`;
+  const gtag = 'https://www.googletagmanager.com/gtag/js?id=G-TEST';
+  const extension = 'chrome-extension://hoklmmgfnpapgjgcpechhaamimifchmp/frame_ant/frame_ant.js';
+  const fetchWrap = {
+    ...frame(page, 4, 900),
+    context_line: 'Yt(`fetch`,function(){return t.apply(s,arguments)})',
+  };
+  const collected = (value, frames = [
+    {...frame(page, 2, 10), function: 'r'},
+    frame(gtag, 180, 40),
+    {...frame(gtag, 420, 12), function: 'fetch'},
+    {...frame(extension, 30, 8), function: 'window.fetch'},
+    {...frame(extension, 12, 4), function: 'o'},
+    fetchWrap,
+  ]) => event({
+    type: 'TypeError', value,
+    mechanism: {type: 'auto.browser.global_handlers.onunhandledrejection', handled: false},
+    stacktrace: {frames},
+  });
+
+  assert.equal(isThirdPartyNoise(collected('Failed to fetch (www.google-analytics.com)')), true,
+    'TCITRY-BLOG-10: gtag collect, Similarweb fetch wrap, and the page-chunk fetch wrapper');
+  assert.equal(isThirdPartyNoise(collected('Failed to fetch')), true,
+    'the same stack without a host still lands on gtag once the wrappers peel off');
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Failed to fetch (www.google-analytics.com)',
+    stacktrace: {frames: [{...frame(page), function: 'loadComments'}]},
+  })), true, 'the request host is analytics even when the caller is site code');
+  assert.equal(isThirdPartyNoise(event({type: 'TypeError', value: 'Failed to fetch (www.google-analytics.com)'})), true);
+
+  for (const value of [
+    'Failed to fetch (google-analytics.com)',
+    'Failed to fetch (region1.google-analytics.com)',
+    'Failed to fetch (WWW.GOOGLE-ANALYTICS.COM)',
+    'Failed to fetch (analytics.google.com)',
+    'Load failed (www.googletagmanager.com)',
+    'NetworkError when attempting to fetch resource. (pagead2.googlesyndication.com)',
+    'Failed to fetch (stats.g.doubleclick.net)',
+    'Failed to fetch (googleadservices.com)',
+    'Failed to fetch (adtrafficquality.google)',
+    'Failed to fetch (https://www.google-analytics.com/g/collect)',
+  ]) assert.equal(isThirdPartyNoise(event({type: 'TypeError', value})), true, value);
+
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Failed to fetch',
+    stacktrace: {frames: [
+      {...frame(page), function: 'r'},
+      {...frame(gtag), function: 'fetch'},
+    ]},
+  })), true, 'gtag is the throw site when nothing else wraps fetch');
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Load failed',
+    stacktrace: {frames: [
+      frame('/gtag/js', 50, 10),
+      {...frame('moz-extension://uuid/wrap.js'), function: 'window.fetch'},
+      fetchWrap,
+    ]},
+  })), true, 'a path-only /gtag/js frame is the GTM script');
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'NetworkError when attempting to fetch resource.',
+    stacktrace: {frames: [
+      frame('https://www.google-analytics.com/analytics.js'),
+      {...frame('safari-web-extension://uuid/inject.js'), function: 'o'},
+      fetchWrap,
+    ]},
+  })), true);
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Failed to fetch',
+    stacktrace: {frames: [
+      frame('//www.googletagmanager.com/gtag/js?id=G-TEST'),
+      {...frame(extension), function: 'o'},
+      {...frame(extension), function: 'window.fetch'},
+      fetchWrap,
+    ]},
+  })), true, 'extension frames outside the page-chunk wrapper still peel');
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Failed to fetch',
+    stacktrace: {frames: [
+      {...frame('/gtag/js'), abs_path: 'https://www.googletagmanager.com/gtag/js?id=G-TEST'},
+      {...frame(page), pre_context: ['Yt(`fetch`,function(){'], context_line: 'return t.apply(s,arguments)})'},
+    ]},
+  })), true, 'abs_path identifies gtag and the fetch wrapper may be split across context lines');
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Failed to fetch',
+    stacktrace: {frames: [frame('/gtag/js')]},
+  })), true);
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Failed to fetch',
+    stacktrace: {frames: [{...frame(page), function: '?', context_line: 'fill(window,"fetch",function(){return t.apply(s,arguments)})'}]},
+  })), false, 'the wrapper alone is not a gtag throw site');
+});
+
+test('site and first-party fetch failures stay visible beside gtag and extensions', () => {
+  const page = `${site}/_astro/page.BFbsQMUk.js`;
+  const gtag = 'https://www.googletagmanager.com/gtag/js?id=G-TEST';
+  const extension = 'chrome-extension://hoklmmgfnpapgjgcpechhaamimifchmp/frame_ant/frame_ant.js';
+  const fetchWrap = {
+    ...frame(page, 4, 900),
+    context_line: 'Yt(`fetch`,function(){return t.apply(s,arguments)})',
+  };
+
+  assert.equal(isThirdPartyNoise(event({type: 'TypeError', value: 'Failed to fetch (yindongliang.com)'})), false);
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Failed to fetch',
+    stacktrace: {frames: [
+      {...frame(page), function: 'loadComments'},
+      {...frame(extension), function: 'window.fetch'},
+      {...frame(extension), function: 'o'},
+      fetchWrap,
+    ]},
+  })), false, 'an extension wrapping fetch does not hide a site throw site');
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Failed to fetch (yindongliang.com)',
+    stacktrace: {frames: [
+      {...frame(gtag), function: 'fetch'},
+      {...frame(page), function: 'loadComments'},
+      {...frame(extension), function: 'window.fetch'},
+      fetchWrap,
+    ]},
+  })), false, 'a first-party host stays visible when gtag is only the caller');
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Failed to fetch',
+    stacktrace: {frames: [
+      frame(gtag),
+      {...frame(page), function: 'onAnalyticsReady'},
+      {...frame(extension), function: 'window.fetch'},
+      fetchWrap,
+    ]},
+  })), false, 'a named site function under the wrappers is the throw site');
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Failed to fetch',
+    stacktrace: {frames: [
+      frame(gtag),
+      {...frame(page), context_line: 'async function load(){await fetch(url)}'},
+      {...frame(extension), function: 'window.fetch'},
+      fetchWrap,
+    ]},
+  })), false, 'page-chunk context that is not the fetch wrapper stays visible');
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Failed to fetch',
+    stacktrace: {frames: [frame('/gtag/js'), frame(page)]},
+  })), false, 'an unnamed page frame without fetch-wrapper context is not peeled onto gtag');
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Failed to fetch',
+    stacktrace: {frames: [{...frame(page), function: 'r'}]},
+  })), false, 'Sentry wrap in the page chunk is not itself a gtag failure');
+
+  for (const value of [
+    'Failed to fetch (google-analytics.com.evil.example)',
+    'Failed to fetch (notgoogle-analytics.com)',
+    'Failed to fetch (analytics.google.com.evil.example)',
+    'Failed to fetch (www.google.com)',
+    'Load failed (cdn.example)',
+    'Failed to fetch (timeout)',
+  ]) assert.equal(isThirdPartyNoise(event({type: 'TypeError', value})), false, value);
+
+  assert.equal(isThirdPartyNoise(event({type: 'Error', value: 'Failed to fetch (www.google-analytics.com)'})), false,
+    'only a TypeError network failure uses the analytics host');
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'x is undefined',
+    stacktrace: {frames: [frame(gtag)]},
+  })), false, 'a gtag script error that is not a network failure stays visible');
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Failed to fetch',
+    stacktrace: {frames: [frame('https://www.google-analytics.com/g/collect')]},
+  })), false, 'the collect endpoint is not the gtag script');
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Failed to fetch',
+    stacktrace: {frames: [frame(`${site}/gtag/js`), fetchWrap]},
+  })), false, 'an absolute site URL is not the GTM script');
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Failed to fetch',
+    stacktrace: {frames: [
+      {...frame('/gtag/js'), abs_path: `${site}/gtag/js`},
+      fetchWrap,
+    ]},
+  })), false, 'abs_path on this site takes precedence over a path-only gtag filename');
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Failed to fetch',
+    stacktrace: {frames: [frame('https://www.googletagmanager.com.evil.example/gtag/js'), fetchWrap]},
+  })), false);
+  assert.equal(isThirdPartyNoise(event({
+    type: 'TypeError', value: 'Failed to fetch',
+    stacktrace: {frames: [frame('https://vendor.example/gtag/js')]},
+  })), false);
+});
+
 test('ordinary site errors are kept', () => {
   assert.equal(isThirdPartyNoise({}), false);
   assert.equal(isThirdPartyNoise(event({type: 'TypeError', value: 'e.at is not a function', stacktrace: {frames: [

@@ -2,15 +2,21 @@
 
 const SITE_HOST = 'yindongliang.com';
 const AD_HOST = /(?:^|\.)(?:googlesyndication\.com|doubleclick\.net|googleadservices\.com|googletagservices\.com|adtrafficquality\.google)$/i;
+const ANALYTICS_HOST = /(?:^|\.)(?:google-analytics\.com|googletagmanager\.com|analytics\.google\.com)$/i;
 const GSI_HOST = /(?:^|\.)accounts\.google\.com$/i;
 const NETWORK_FAILURE = /^(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?)(?: \(.+\))?$/;
+const NETWORK_FAILURE_TARGET = /^(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?) \((.+)\)$/;
+// Path-only frames. An absolute URL on this site is not Google's script.
+const GA_SCRIPT_PATH = /^\/(?:gtag\/js|gtm\.js|analytics\.js)$/;
+const EXTENSION_PROTOCOL = /^(?:chrome-extension|moz-extension|safari-web-extension):/i;
 // Sentry's minified `wrap` listener. A readable site handler such as `onreadystatechange` stays put.
 const SENTRY_XHR_LISTENER = /^XMLHttpRequest\.[A-Za-z_$][A-Za-z0-9_$]{0,2}$/;
 
 /**
  * @param {{
  *   exception?: {values?: Array<{type?: string, value?: string, mechanism?: {type?: string, handled?: boolean},
- *     stacktrace?: {frames?: Array<{filename?: string, abs_path?: string, function?: string, lineno?: number, colno?: number}>}}>},
+ *     stacktrace?: {frames?: Array<{filename?: string, abs_path?: string, function?: string, lineno?: number, colno?: number,
+ *       context_line?: string, pre_context?: string[], post_context?: string[]}>}}>},
  *   tags?: Record<string, unknown>,
  * }} event
  */
@@ -32,6 +38,11 @@ export function isThirdPartyNoise(event) {
   // The search panel already shows a retry when its recent-updates request drops.
   if (event.tags?.feature === 'search' && event.tags?.operation === 'recent_load'
     && exception.type === 'TypeError' && NETWORK_FAILURE.test(exception.value ?? '')) return true;
+
+  // gtag/GA collect fails when a browser or extension blocks analytics. The parenthetical
+  // host is the request target. A bare failure is dropped only after Sentry's page-chunk
+  // fetch wrapper and extension fetch wrappers peel back to the gtag script itself.
+  if (isAnalyticsCollectNoise(exception, frames)) return true;
 
   // A valid hashed chunk that fails at its first bytes was altered in transit
   // (proxy, extension, broken cache). A real build error fails on every client.
@@ -110,4 +121,96 @@ function isSiteChunk(filename) {
 function isSitePageChunk(filename) {
   const url = scriptURL(filename);
   return Boolean(url && url.hostname === SITE_HOST && /^\/_astro\/page(?:\.[A-Za-z0-9_-]+)?\.js$/.test(url.pathname));
+}
+
+/**
+ * @param {{type?: string, value?: string}} exception
+ * @param {Array<{filename?: string, abs_path?: string, function?: string, context_line?: string, pre_context?: string[], post_context?: string[]}>} frames
+ */
+function isAnalyticsCollectNoise(exception, frames) {
+  if (exception.type !== 'TypeError' || !NETWORK_FAILURE.test(exception.value ?? '')) return false;
+  const host = networkFailureHost(exception.value ?? '');
+  // A named target that is not analytics or ads stays, including this site.
+  if (host !== undefined) return isAnalyticsOrAdHost(host);
+  return isGtagOrGaScript(sourceUnderFetchWrappers(frames));
+}
+
+/** @param {string} message @returns {string | undefined} hostname, '' when the parenthetical is not a host, undefined when absent */
+function networkFailureHost(message) {
+  const match = NETWORK_FAILURE_TARGET.exec(message);
+  if (!match) return undefined;
+  return hostnameFromFailureTarget(match[1]) ?? '';
+}
+
+/** @param {string} target */
+function hostnameFromFailureTarget(target) {
+  const trimmed = target.trim();
+  if (!trimmed) return undefined;
+  const candidate = trimmed.includes('://') || trimmed.startsWith('//') ? trimmed : `https://${trimmed}`;
+  try {
+    const url = new URL(candidate);
+    const bareHost = !trimmed.includes('://') && !trimmed.startsWith('//');
+    if (bareHost && (url.username || url.password || url.search || url.hash || (url.pathname !== '/' && url.pathname !== ''))) {
+      return undefined;
+    }
+    return url.hostname || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** @param {string} hostname */
+function isAnalyticsOrAdHost(hostname) {
+  return Boolean(hostname) && (AD_HOST.test(hostname) || ANALYTICS_HOST.test(hostname));
+}
+
+/**
+ * Trailing unnamed page-chunk frames are Sentry's fetch `fill` only when their source
+ * context shows it (`Yt(\`fetch\`` … `t.apply`). Extension protocols outside that wrapper
+ * are the browser's fetch hook. A named site function is left in place.
+ * @param {Array<{filename?: string, abs_path?: string, function?: string, context_line?: string, pre_context?: string[], post_context?: string[]}>} frames
+ */
+function sourceUnderFetchWrappers(frames) {
+  let index = frames.length - 1;
+  while (index >= 0 && (isExtensionFetchWrapper(frames[index]) || isSentryFetchInstrumentation(frames[index]))) {
+    index -= 1;
+  }
+  return frameSource(frames[index]);
+}
+
+/** @param {{filename?: string, abs_path?: string, function?: string, context_line?: string, pre_context?: string[], post_context?: string[]} | undefined} frame */
+function isSentryFetchInstrumentation(frame) {
+  if (!isSitePageChunk(frameSource(frame))) return false;
+  const name = frame?.function;
+  if (typeof name === 'string' && name !== '' && name !== '?' && name !== '<anonymous>') return false;
+  const context = frameContextText(frame);
+  // No source context: an unnamed page frame may be site code. Report it.
+  if (!context) return false;
+  return /['"`]fetch['"`]/.test(context) && /\.apply\s*\(/.test(context);
+}
+
+/** @param {{context_line?: string, pre_context?: string[], post_context?: string[]} | undefined} frame */
+function frameContextText(frame) {
+  const lines = [];
+  if (Array.isArray(frame?.pre_context)) lines.push(...frame.pre_context);
+  if (typeof frame?.context_line === 'string') lines.push(frame.context_line);
+  if (Array.isArray(frame?.post_context)) lines.push(...frame.post_context);
+  const text = lines.filter(line => typeof line === 'string').join('\n');
+  return text || undefined;
+}
+
+/** @param {{filename?: string, abs_path?: string} | undefined} frame */
+function isExtensionFetchWrapper(frame) {
+  const source = frameSource(frame);
+  return typeof source === 'string' && EXTENSION_PROTOCOL.test(source);
+}
+
+/** @param {string | undefined} filename */
+function isGtagOrGaScript(filename) {
+  if (!filename) return false;
+  const path = filename.split(/[?#]/, 1)[0];
+  if (!filename.includes('://') && !filename.startsWith('//') && GA_SCRIPT_PATH.test(path)) return true;
+  const url = scriptURL(filename);
+  // `/gtag/js` is a path segment, not a `*.js` filename.
+  return Boolean(url && ANALYTICS_HOST.test(url.hostname) && (url.pathname.endsWith('.js') || url.pathname === '/gtag/js'));
 }
