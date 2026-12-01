@@ -111,8 +111,9 @@ test('generated content preserves every exported public legacy route and unique 
     assert.equal(page.params.siteOwned, true);
   }
   const archives = content.pages.find((page) => page.url === '/archives/');
-  assert.deepEqual(archives.aliases, ['/modified/']);
+  assert.deepEqual(archives.aliases, ['/modified/', '/archives/recent/']);
   assert.equal(content.pages.some((page) => page.url === '/modified/'), false);
+  assert.equal(content.pages.some((page) => page.url === '/archives/recent/'), false);
 });
 
 test('legacy math delimiters render without treating emphasis-separated currency or URLs as formulas', async () => {
