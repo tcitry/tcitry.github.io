@@ -13,9 +13,11 @@ import WeeklyPagination from './WeeklyPagination';
 import Notice from '@tcitry/astro-book/components/Notice';
 import { archiveIndexLimitNote, archiveYearFromPath, archiveYearPath, archiveYears, isArchiveIndexPath } from '../../lib/archive-listing';
 import { articleItem } from './presentation';
+import DocsIndex from './DocsIndex.astro';
 import PostMeta from './PostMeta.astro';
 import PostRow from './PostRow.astro';
 import RelatedPosts from './RelatedPosts.astro';
+import { isDocsIndexPage } from '../../lib/docs-index.mjs';
 import { bookTitle, byDate, dateText, displayDate, groups, param, timelineBlocks } from './helpers';
 interface Props { view: PageView; allPages: ContentPage[]; tags: TaxonomyTerm[]; categories: TaxonomyTerm[]; portfolio: any[]; related: ContentPage[]; relatedAnchor: string }
 const { view, allPages, tags, categories, portfolio, related, relatedAnchor } = Astro.props;
@@ -97,7 +99,7 @@ const cloudSize = (count: number) => {
       {group.pages.map((item) => <ArchivePostRow item={articleItem(item, tags, { showSummary: isLinksList, showBreadcrumb: false })} />)}
     </div>
   </section>)}
-</> : <>
+</> : isDocsIndexPage(page) ? <DocsIndex pages={allPages} /> : <>
   <article class:list={{ markdown: true, 'book-post': ['posts', 'links'].includes(page.type), 'mb-16': ['posts', 'links'].includes(page.type), 'book-article': !['posts', 'links'].includes(page.type) }} data-pagefind-body data-blog-mdx={page.mdx ? '' : undefined}>
     {page.kind === 'page' && ['posts', 'weekly', 'links', 'docs'].includes(page.type) && (
       <>
