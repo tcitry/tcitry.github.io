@@ -66,6 +66,7 @@ function TimelineAgendaCalendar({events, focus}: {events: TimelineAgendaEvent[];
         <h2 className={agenda.slots.heading()} data-slot="agenda-heading">{agenda.heading}</h2>
         <Agenda.Navigation>
           <Agenda.NavButton slot="previous" />
+          <Agenda.TodayButton>今天</Agenda.TodayButton>
           <Agenda.NavButton slot="next" />
         </Agenda.Navigation>
       </Agenda.Header>

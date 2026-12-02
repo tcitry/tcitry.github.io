@@ -46,6 +46,7 @@ test('timeline agenda uses the latest dated entry and stays read-only data', () 
   assert.match(source, /isReadOnly: true/);
   assert.match(source, /view: 'month'/);
   assert.doesNotMatch(source, /ViewSelector|TimeGrid|WeekHeader|onEventMove|onEventResize|onEventCreate/);
+  assert.match(source, /<Agenda\.NavButton slot="previous" \/>\s*<Agenda\.TodayButton>今天<\/Agenda\.TodayButton>\s*<Agenda\.NavButton slot="next" \/>/);
   assert.match(source, /scrollIntoView/);
   assert.match(source, /data-book-island/);
 });
@@ -108,4 +109,14 @@ test('timeline page keeps the page title as its only h1', async () => {
   assert.equal(textContent(month).replace(/\s+/g, ' ').trim(), '2026年9月');
   assert.ok((month.attrs || []).some((attr) => attr.name === 'class' && attr.value.split(/\s+/).includes('agenda__heading')));
   assert.match(html, /data-timeline-agenda/);
+  assert.match(html, /data-view="month"/);
+  const navigation = nodes.find((node) => (node.attrs || []).some((attr) => attr.name === 'data-slot' && attr.value === 'agenda-navigation'));
+  const controls = descendants(navigation).filter((node) => node.tagName === 'button');
+  assert.deepEqual(controls.map((node) => textContent(node).replace(/\s+/g, ' ').trim()), ['', '今天', '']);
+  const today = controls[1];
+  const todayClass = (today.attrs || []).find((attr) => attr.name === 'class')?.value.split(/\s+/) ?? [];
+  assert.ok(todayClass.includes('agenda__today-button'));
+  assert.ok(todayClass.includes('button--outline'));
+  assert.ok(todayClass.includes('button--sm'));
+  assert.equal(nodes.filter((node) => node.tagName === 'button' && textContent(node).includes('Today')).length, 0);
 });
