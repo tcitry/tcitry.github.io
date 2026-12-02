@@ -198,10 +198,10 @@ test('build scripts share the indexing helper', async () => {
     readFile(new URL('../src/layouts/BookLayout.astro', import.meta.url), 'utf8'),
     readFile(new URL('../src/pages/[...path].astro', import.meta.url), 'utf8'),
   ]);
-  assert.match(finalize, /includeInSitemap\(route\.url, \{ tags: content\.tags \}\)/);
+  assert.match(finalize, /includeInSitemap\(route\.url, \{ tags: content\.tags, omit: emptyDocsSectionShells \}\)/);
   assert.doesNotMatch(finalize, /route\.url !== '\/email\/unsubscribe\/'/);
   assert.match(verifyBuild, /renderAssetHeaders\(/);
-  assert.match(verifyBuild, /includeInSitemap\(route\.url, \{ tags: content\.tags \}\)/);
+  assert.match(verifyBuild, /includeInSitemap\(route\.url, \{ tags: content\.tags, omit: emptyDocsSectionShells \}\)/);
   assert.match(verifyDeployment, /assertPageIndexing/);
   assert.match(layout, /pageRobots\(/);
   assert.match(route, /pageRobots\(/);

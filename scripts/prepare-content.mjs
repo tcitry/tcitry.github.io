@@ -9,6 +9,7 @@ import { collectSources, publicSources, matchLegacySources, asList, lowerKeys, g
 import { createLegacyMarkdownRenderer, createReferenceResolver, transformLegacyMarkdown, plainText } from '../src/lib/markdown.mjs';
 import { prepareMdx, syncMdxModules } from './lib/mdx-content.mjs';
 import { adoptDocsFolderParents } from './lib/docs-folders.mjs';
+import { annotateDocsSectionOverviews } from '../src/lib/docs-section-shells.mjs';
 import { relocateLeadingDisclaimers } from '../src/lib/editorial-disclaimer.mjs';
 
 const siteRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -142,6 +143,7 @@ for (const page of pages) {
   page.summary = page.description || (renderBody.includes('<!--more-->') ? plainText((await render(transformLegacyMarkdown(beforeSummary, page.source, resolve), pathToFileURL(path.join(blogRoot, page.source || '_index.md')))).html) : Array.from(plain).slice(0, 220).join(''));
   page.wordCount = (plain.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{N}_]+/gu) || []).length;
 }
+annotateDocsSectionOverviews(pages);
 await syncMdxModules(path.join(generated, 'mdx'), mdxModules);
 function taxonomy(key) {
   const terms = new Map();

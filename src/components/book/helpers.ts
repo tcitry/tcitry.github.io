@@ -114,7 +114,10 @@ export function hasAuthoredHtml(html: string): boolean {
 export function navigationHref(page: ContentPage): string | undefined {
   const prose = page.section === 'docs' && page.kind === 'section' ? hasAuthoredHtml(page.html) : Boolean(page.html);
   if (page.collapse && !prose) return undefined;
-  const href = param(page, 'bookHref') || page.url;
+  // Empty shells that 301 to a sibling overview should not keep a sidebar href
+  // on the retired URL. `prepare-content` records that target as sectionOverview.
+  const overview = !prose && page.section === 'docs' && page.kind === 'section' ? param(page, 'sectionOverview') : undefined;
+  const href = param(page, 'bookHref') || (typeof overview === 'string' && overview.startsWith('/') ? overview : '') || page.url;
   return href ? String(href) : undefined;
 }
 /** Labels and hrefs the theme actually emits, in walk order. */

@@ -21,7 +21,7 @@ async function fixture(t) {
     await mkdir(path.isAbsolute(subdirectory) ? subdirectory : path.join(directory, subdirectory), { recursive: true });
   }
   await symlink(path.resolve(path.dirname(fileURLToPath(import.meta.resolve('parse5'))), '..'), path.join(site, 'node_modules/parse5'), 'dir');
-  for (const file of ['release-manifest.mjs', 'verify-release.mjs', 'deploy-verified.mjs', 'theme-package.mjs', 'reader-config.mjs', 'reader-build.mjs', 'finalize-build.mjs', 'route-redirects.mjs', 'route-lifecycle.mjs', 'canonical-links.mjs', 'build-site.mjs', 'verify-convex-target.mjs', 'ci-branch.mjs', 'production-release-guard.mjs']) {
+  for (const file of ['release-manifest.mjs', 'verify-release.mjs', 'deploy-verified.mjs', 'theme-package.mjs', 'reader-config.mjs', 'reader-build.mjs', 'finalize-build.mjs', 'route-redirects.mjs', 'route-lifecycle.mjs', 'canonical-links.mjs', 'build-site.mjs', 'verify-convex-target.mjs', 'ci-branch.mjs', 'production-release-guard.mjs', 'docs-section-redirects.mjs']) {
     await copyFile(new URL(`../scripts/${file}`, import.meta.url), path.join(site, 'scripts', file));
   }
   await mkdir(path.join(site, 'src/lib'), {recursive: true});
@@ -29,6 +29,7 @@ async function fixture(t) {
   await copyFile(new URL('../src/lib/public-url.mjs', import.meta.url), path.join(site, 'src/lib/public-url.mjs'));
   await copyFile(new URL('../src/lib/context7-ask.mjs', import.meta.url), path.join(site, 'src/lib/context7-ask.mjs'));
   await copyFile(new URL('../src/lib/markdown-routes.mjs', import.meta.url), path.join(site, 'src/lib/markdown-routes.mjs'));
+  await copyFile(new URL('../src/lib/docs-section-shells.mjs', import.meta.url), path.join(site, 'src/lib/docs-section-shells.mjs'));
   await copyFile(new URL('../scripts/lib/agent-markdown.mjs', import.meta.url), path.join(site, 'scripts/lib/agent-markdown.mjs'));
   await copyFile(new URL('../scripts/lib/ai-search-corpus.mjs', import.meta.url), path.join(site, 'scripts/lib/ai-search-corpus.mjs'));
   await copyFile(new URL('../src/lib/seo-indexing.mjs', import.meta.url), path.join(site, 'src/lib/seo-indexing.mjs'));
