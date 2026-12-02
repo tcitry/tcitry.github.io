@@ -49,7 +49,8 @@ function TimelineAgendaCalendar({events, focus}: {events: TimelineAgendaEvent[];
   return <div className="timeline-agenda" data-timeline-agenda data-agenda-focus={`${focus.year}-${String(focus.month).padStart(2, '0')}`}>
     <Agenda {...agenda}>
       <Agenda.Header>
-        <Agenda.Heading />
+        {/* Month label stays an h2. TimelineView owns the only page h1. */}
+        <h2 className={agenda.slots.heading()} data-slot="agenda-heading">{agenda.heading}</h2>
         <Agenda.ViewSelector>
           <Segment.Item id="month">月</Segment.Item>
           <Segment.Item id="week">周</Segment.Item>
