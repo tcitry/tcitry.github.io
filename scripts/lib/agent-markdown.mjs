@@ -1,6 +1,7 @@
 import { articleMarkdown } from './ai-search-corpus.mjs';
 import { context7AskSearchSection } from '../../src/lib/context7-ask.mjs';
 import { markdownNotFoundDocument, markdownPathnames } from '../../src/lib/markdown-routes.mjs';
+import { isEmptyDocsSectionShell } from '../../src/lib/docs-section-shells.mjs';
 import { publicURL } from '../../src/lib/public-url.mjs';
 
 const SITE_TITLE = "LYon's Blog";
@@ -35,6 +36,8 @@ export function isAgentPublicPage(page) {
   if (enabled(parameter(page, 'draft')) || enabled(parameter(page, 'bookHidden'))) return false;
   if (segments(page.url).some((part) => DENIED_SEGMENT.test(part))) return false;
   if (segments(page.source).some((part) => DENIED_SEGMENT.test(part))) return false;
+  // Empty docs `_index` shells are thin H1 pages. Keep them out of llms.txt and `.md`.
+  if (isEmptyDocsSectionShell(page)) return false;
   return true;
 }
 

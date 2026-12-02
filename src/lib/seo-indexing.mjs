@@ -129,7 +129,10 @@ export function pageRobots(options = {}) {
   });
 }
 
-/** Sitemap eligibility is structural: the same URLs are omitted in preview and production. */
+/**
+ * Sitemap eligibility is structural: the same URLs are omitted in preview and production.
+ * `options.omit` is a set of canonical paths, used for empty docs section shells.
+ */
 export function includeInSitemap(url, options = {}) {
   const raw = typeof url === 'string' ? url.split(/[?#]/)[0] : '';
   // Agent indexes and Markdown mirrors stay fetchable and out of the HTML sitemap.
@@ -138,6 +141,7 @@ export function includeInSitemap(url, options = {}) {
   if (path === '/email/unsubscribe/') return false;
   if (pageNumberFromPath(path) > 1) return false;
   if (aggregationRobots(path, options)) return false;
+  if (options.omit?.has?.(path)) return false;
   return true;
 }
 

@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { assertBuiltReaderConfig } from './reader-build.mjs';
 import { previewBuildOutput } from './build-site.mjs';
 import { publicURL } from '../src/lib/public-url.mjs';
+import { emptyDocsSectionShellPaths } from '../src/lib/docs-section-shells.mjs';
 import { collapsedListingAliases, includeInSitemap } from '../src/lib/seo-indexing.mjs';
+import { docsSectionRedirectPlan } from './docs-section-redirects.mjs';
 import { generateRouteRedirects } from './route-redirects.mjs';
 import { routeBaseline, routeLifecycle } from './route-lifecycle.mjs';
 import { canonicalizeOutputLinks, publicHtmlRoutes } from './canonical-links.mjs';
@@ -52,7 +54,8 @@ for (const route of routes.filter(route => ['section', 'term', 'taxonomy'].inclu
 }
 const publicRoutes = await publicHtmlRoutes(output);
 const routeByURL = new Map(routes.map(route => [absolute(route.url), route]));
-const sitemap = publicRoutes.filter(route => includeInSitemap(route.url, { tags: content.tags })).map(route => {
+const emptyDocsSectionShells = emptyDocsSectionShellPaths(content.pages);
+const sitemap = publicRoutes.filter(route => includeInSitemap(route.url, { tags: content.tags, omit: emptyDocsSectionShells })).map(route => {
   const url = absolute(route.url);
   const page = pageById.get(routeByURL.get(url)?.id);
   return `<url><loc>${escape(url)}</loc>${validDate(page?.lastmod) ? `<lastmod>${new Date(page.lastmod).toISOString()}</lastmod>` : ''}</url>`;
@@ -69,8 +72,10 @@ aliasEntries.push(['/page/1/', '/']);
 const baseline = await routeBaseline(root, process.env.PUBLIC_SITE_ENV);
 const policy = JSON.parse(await readFile(path.join(root, 'scripts/route-migrations.json'), 'utf8'));
 aliasEntries.push(...collapsedListingAliases(baseline.history.paths, publicRoutes.map(route => route.url)));
+const shellRedirects = docsSectionRedirectPlan(content.pages);
+aliasEntries.push(...shellRedirects.aliases);
 const lifecycle = routeLifecycle(publicRoutes, aliasEntries, policy, baseline.history);
-const { staticRules, workerRules, preservedAliases, skippedCanonical } = generateRouteRedirects(publicRoutes, lifecycle.aliases, lifecycle.migrations, lifecycle.retired);
+const { staticRules, workerRules, preservedAliases, skippedCanonical } = generateRouteRedirects(publicRoutes, lifecycle.aliases, [...lifecycle.migrations, ...shellRedirects.workerExtras], lifecycle.retired);
 await writeFile(path.join(root, '.generated/route-history-baseline.json'), JSON.stringify(baseline) + '\n');
 await put('/route-history.json', JSON.stringify(lifecycle.history, null, 2) + '\n');
 await put('/route-retirements.json', JSON.stringify(lifecycle.retired, null, 2) + '\n');

@@ -12,7 +12,9 @@ import { generateRouteRedirects } from './route-redirects.mjs';
 import { publishedRouteHistory, routeLifecycle } from './route-lifecycle.mjs';
 import { publicHtmlRoutes } from './canonical-links.mjs';
 import { assertCanonical, assertComments, assertSitemapLocations, canonicalLinks, caseVariantDirectoryConflicts, sitemapLocations, assertPageIndexing, assertRecentUpdates, assertRobotsPolicy, assertXMLSiteURLs, assetReferences, parseRedirects, removedAuthRoutes } from './verify-deployment.mjs';
+import { docsSectionOverviewRedirects, emptyDocsSectionShellPaths, resolveDocsSectionRedirect } from '../src/lib/docs-section-shells.mjs';
 import { aggregationRobots, collapsedListingAliases, headerRobotsValue, includeInSitemap, pageNumberFromPath, renderAssetHeaders } from '../src/lib/seo-indexing.mjs';
+import { docsSectionRedirectPlan } from './docs-section-redirects.mjs';
 import { context7AskPageIndexSentence, context7AskSearchParagraph } from '../src/lib/context7-ask.mjs';
 import { isAgentPublicPage } from './lib/agent-markdown.mjs';
 import { auditContentLinks } from './internal-links.mjs';
@@ -288,10 +290,11 @@ if (environment === 'production') assert.equal(baseline.source, 'published', 'Pr
 const policy = JSON.parse(await readFile(path.join(root, 'scripts/route-migrations.json'), 'utf8'));
 const allPublicRoutes = await publicHtmlRoutes(output);
 const history = environment === 'production' ? await publishedRouteHistory() : baseline.history;
-const lifecycle = routeLifecycle(allPublicRoutes, [...content.pages.flatMap(page => page.aliases.map(alias => [alias, page.url])), ['/page/1/', '/'], ...collapsedListingAliases(history.paths, allPublicRoutes.map(route => route.url))], policy, history);
+const shellRedirects = docsSectionRedirectPlan(content.pages);
+const lifecycle = routeLifecycle(allPublicRoutes, [...content.pages.flatMap(page => page.aliases.map(alias => [alias, page.url])), ['/page/1/', '/'], ...collapsedListingAliases(history.paths, allPublicRoutes.map(route => route.url)), ...shellRedirects.aliases], policy, history);
 assert.deepEqual(JSON.parse(await readFile(path.join(output, 'route-history.json'), 'utf8')), lifecycle.history, 'Route history must retain every previously published URL');
 assert.deepEqual(JSON.parse(await readFile(path.join(output, 'route-retirements.json'), 'utf8')), lifecycle.retired, 'Retired HTTP statuses must match the reviewed policy');
-const expectedRedirects = generateRouteRedirects(allPublicRoutes, lifecycle.aliases, lifecycle.migrations, lifecycle.retired);
+const expectedRedirects = generateRouteRedirects(allPublicRoutes, lifecycle.aliases, [...lifecycle.migrations, ...shellRedirects.workerExtras], lifecycle.retired);
 assert.deepEqual(redirects, expectedRedirects.staticRules, 'Static aliases must match the current route table');
 assert.deepEqual(workerRules, expectedRedirects.workerRules, 'Worker redirects must match the current route table');
 const workerRedirects = Object.entries(workerRules).map(([from, to]) => ({ from, to, status: 301 }));
@@ -307,13 +310,14 @@ const buildSummary = JSON.parse(await readFile(path.join(root, '.generated/build
 assert.equal(buildSummary.redirects, workerRedirects.length, 'Build summary must count all Worker sources');
 assert.equal(buildSummary.staticRedirects, redirects.length, 'Build summary must count static aliases separately');
 const locations = sitemapLocations(sitemap);
+const emptyDocsSectionShells = emptyDocsSectionShellPaths(content.pages);
 const expectedSitemap = allPublicRoutes
-  .filter(route => includeInSitemap(route.url, { tags: content.tags }))
+  .filter(route => includeInSitemap(route.url, { tags: content.tags, omit: emptyDocsSectionShells }))
   .map(route => publicURL(route.url));
-assert.deepEqual(new Set(locations), new Set(expectedSitemap), 'Sitemap must list indexable canonical URLs and omit thin tags, archives, categories, later pagination pages, and the email settings page');
+assert.deepEqual(new Set(locations), new Set(expectedSitemap), 'Sitemap must list indexable canonical URLs and omit thin tags, archives, categories, later pagination pages, empty docs section shells, and the email settings page');
 for (const loc of locations) {
   const url = new URL(loc).pathname;
-  assert.equal(includeInSitemap(url, { tags: content.tags }), true, `Sitemap includes a URL outside the indexing policy: ${url}`);
+  assert.equal(includeInSitemap(url, { tags: content.tags, omit: emptyDocsSectionShells }), true, `Sitemap includes a URL outside the indexing policy: ${url}`);
   assert.equal(pageNumberFromPath(url), 1, `Sitemap includes a paginated URL: ${url}`);
   assert.equal(aggregationRobots(url, { tags: content.tags }), null, `Sitemap includes an aggregation URL: ${url}`);
 }
@@ -355,8 +359,12 @@ assert.ok(!urls.has('/archives/recent/'), 'Recent archive must not remain a cano
 assert.ok(redirects.some(rule => rule.from === '/archives/recent/' && rule.to === '/archives/' && rule.status === 301), 'Retired recent archive URL must redirect to archives');
 assert.ok(!sitemap.includes(`<loc>${publicURL('/modified/')}</loc>`), 'Retired LastModified URL must stay out of the sitemap');
 for (const rule of redirects) { assert.ok(!urls.has(rule.from), `Redirect shadows a canonical route: ${rule.from}`); assert.ok(urls.has(rule.to), `Redirect has no destination: ${rule.from}`); }
+const shellAliasTargets = docsSectionOverviewRedirects(content.pages);
 for (const page of content.pages) for (const alias of page.aliases) {
-  if (!urls.has(alias)) assert.ok(redirects.some(rule => rule.from === alias && rule.to === page.url), `Legacy alias redirect missing: ${alias}`);
+  if (!urls.has(alias)) {
+    const to = resolveDocsSectionRedirect(page.url, shellAliasTargets);
+    assert.ok(redirects.some(rule => rule.from === alias && rule.to === to), `Legacy alias redirect missing: ${alias}`);
+  }
 }
 const searchEntry = JSON.parse(await readFile(path.join(output, 'pagefind/pagefind-entry.json'), 'utf8'));
 assert.ok(Object.keys(searchEntry.languages || {}).length > 0, 'Search index must contain a language');

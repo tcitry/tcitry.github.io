@@ -1,6 +1,7 @@
 import generated from '../../.generated/content.json';
 import { ARCHIVE_PAGE_SIZE, archiveYears, datedArchivePages } from './archive-listing';
 import { buildDocsNavigation, byDate, byMenu, compareLegacyTitles, docsSectionRoot, scopeDocsNavigation } from './docs-navigation.mjs';
+import { docsSectionOverviewTarget } from './docs-section-shells.mjs';
 import { postYearHeadings } from './post-listing';
 import type { ContentPage, PageView, SiteContent, TaxonomyTerm } from './types';
 export { compareLegacyTitles, byDate };
@@ -55,6 +56,8 @@ export function buildViews(): PageView[] {
   };
   for (const page of content.pages) {
     if (page.kind === 'taxonomy' || page.kind === 'term') continue;
+    // An empty docs `_index` with a sibling overview 301s there and is not a page.
+    if (docsSectionOverviewTarget(page, content.pages)) continue;
     const entries = entriesFor(page);
     const archiveIndex = page.url === '/archives/';
     // `/posts/` stays one page. Its years are in-page headings, not extra routes.
