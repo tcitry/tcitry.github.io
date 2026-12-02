@@ -10,7 +10,6 @@ import {
   isDocsIndexPage,
   renderDocsActivityTable,
   renderDocsIntro,
-  renderDocsTopics,
   sectionPillLabel,
 } from '../src/lib/docs-index.mjs';
 
@@ -49,14 +48,11 @@ const section = (id, title, url, overrides = {}) => page({
   id, title, url, kind: 'section', html: '', source: `docs/${title}/_index.md`, collapse: true, ...overrides,
 });
 
-const attributes = (node) => Object.fromEntries((node.attrs || []).map(({ name, value }) => [name, value]));
 const text = (node) => (node.childNodes || []).map((child) => child.nodeName === '#text' ? child.value : text(child)).join('').replace(/\s+/g, ' ').trim();
 function* walk(node) {
   yield node;
   for (const child of node.childNodes || []) yield* walk(child);
 }
-const elements = (html, tag) => [...walk(parse(html))].filter((node) => node.tagName === tag);
-const links = (html) => elements(html, 'a').map((node) => ({ href: attributes(node).href, text: text(node), attrs: attributes(node) }));
 
 function fixture() {
   const cloudflare = section('cloudflare', 'Cloudflare', '/docs/Cloudflare/', { date: '2026-03-01T00:00:00.000Z' });
@@ -220,61 +216,22 @@ test('equal update times keep ASCII titles ahead of Han titles', () => {
   assert.deepEqual(index.recent.map((item) => item.title), ['BFS 和 DFS', '分治策略']);
 });
 
-test('a topic links to its handwritten overview and lists the latest articles underneath', () => {
-  const index = buildDocsIndex(fixture());
-  const cloudflare = index.topics.find((topic) => topic.title === 'Cloudflare');
-  assert.equal(cloudflare.count, 5);
-  assert.equal(cloudflare.href, '/docs/Cloudflare/00-overview/');
-  assert.equal(cloudflare.overview.href, '/docs/Cloudflare/00-overview/');
-  assert.deepEqual(cloudflare.picks.map((item) => item.title), ['Rate Limiting API', 'Workers 运行时', 'Durable Objects 指南']);
-  const ai = index.topics.find((topic) => topic.title === 'AI');
-  assert.equal(ai.overview, null);
-  assert.equal(ai.href, '/docs/AI/agents/');
-  assert.equal(ai.picks.some((item) => item.href === '/docs/AI/Skills/00-overview/'), true);
-  assert.equal(ai.href.includes('/docs/AI/Skills/00-overview/'), false);
-});
-
-test('an authored section index is the overview, and a collapse-only folder is not a link', () => {
+test('an authored section index stays linked in the sidebar, and a collapse-only folder does not', () => {
   const written = section('convex', 'Convex', '/docs/Convex/', { html: '<p>这一节介绍 Convex。</p>' });
   const folder = section('bare', 'Bare', '/docs/Bare/');
-  const index = buildDocsIndex([
-    page({ id: 'root', source: 'docs/_index.md', url: '/docs/', kind: 'section', html: '', parent: '/' }),
-    written,
-    folder,
-    page({ id: 'convex-doc', source: 'docs/Convex/schema.md', url: '/docs/Convex/schema/', title: 'Schema', parent: '/docs/Convex/', lastmod: '2026-06-01T00:00:00.000Z' }),
-    page({ id: 'bare-doc', source: 'docs/Bare/install.md', url: '/docs/Bare/install/', title: 'Install', parent: '/docs/Bare/', lastmod: '2026-07-01T00:00:00.000Z' }),
-  ]);
-  const convex = index.topics.find((topic) => topic.title === 'Convex');
-  assert.equal(convex.href, '/docs/Convex/');
-  assert.equal(convex.overview.href, '/docs/Convex/');
-  assert.equal(convex.count, 1);
-  assert.deepEqual(convex.picks.map((item) => item.href), ['/docs/Convex/schema/']);
-  const bare = index.topics.find((topic) => topic.title === 'Bare');
-  assert.equal(bare.href, '/docs/Bare/install/');
-  assert.equal(bare.overview, null);
   assert.equal(navigationHref(folder), undefined);
   assert.equal(navigationHref(written), '/docs/Convex/');
-  const both = buildDocsIndex([
-    page({ id: 'root', source: 'docs/_index.md', url: '/docs/', kind: 'section', html: '', parent: '/' }),
-    section('both', 'Both', '/docs/Both/', { html: '<p>目录导读</p>' }),
-    page({ id: 'both-overview', source: 'docs/Both/00-overview.md', url: '/docs/Both/00-overview/', title: 'Overview', parent: '/docs/Both/', lastmod: '2026-01-01T00:00:00.000Z' }),
-    page({ id: 'both-doc', source: 'docs/Both/guide.md', url: '/docs/Both/guide/', title: 'Guide', parent: '/docs/Both/', lastmod: '2026-08-01T00:00:00.000Z' }),
-  ]);
-  const topic = both.topics.find((item) => item.title === 'Both');
-  assert.equal(topic.href, '/docs/Both/00-overview/');
-  assert.equal(topic.overview.href, '/docs/Both/00-overview/');
-  assert.deepEqual(topic.picks.map((item) => item.href), ['/docs/Both/guide/']);
-  assert.equal(topic.count, 2);
 });
 
 test('App and Apple stay on the public URL boundary', () => {
   const index = buildDocsIndex(fixture());
-  const app = index.topics.find((topic) => topic.title === 'App');
-  const apple = index.topics.find((topic) => topic.title === 'Apple');
-  assert.deepEqual(app.picks.map((item) => item.title).sort(), ['Notes', 'OnceOne']);
-  assert.deepEqual(apple.picks.map((item) => item.title), ['TabView']);
+  const titlesIn = (name) => index.entries.filter((entry) => entry.section === name).map((entry) => entry.title).sort();
+  assert.deepEqual(titlesIn('App'), ['Notes', 'OnceOne']);
+  assert.deepEqual(titlesIn('Apple'), ['TabView']);
+  assert.equal(index.topics.find((topic) => topic.title === 'App').count, 2);
+  assert.equal(index.topics.find((topic) => topic.title === 'Apple').count, 1);
   assert.equal(index.recent.find((item) => item.title === 'OnceOne').section, 'App');
-  assert.equal(index.topics.find((topic) => topic.picks.some((item) => item.title === 'TabView')).title, 'Apple');
+  assert.equal(index.entries.find((item) => item.title === 'TabView').section, 'Apple');
 });
 
 test('an update date wins over the original publication date', () => {
@@ -290,20 +247,11 @@ test('an update date wins over the original publication date', () => {
   ]);
 });
 
-test('rendered topics keep overview links and a hidden activity table lists both series', () => {
+test('a hidden activity table lists publish and update counts', () => {
   const index = buildDocsIndex(fixture(), december);
-  const html = `<div class="docs-index__topics" data-docs-topics>${renderDocsTopics(index.topics)}</div>${renderDocsActivityTable(index.activity)}`;
-  assert.doesNotMatch(html, /data-docs-folder-index/);
+  const html = renderDocsActivityTable(index.activity);
+  assert.doesNotMatch(html, /data-docs-topics|data-docs-overview|专题导览/);
   const tree = [...walk(parse(html))];
-  const cloudflare = tree.find((node) => node.tagName === 'section' && attributes(node)['data-docs-topic'] === 'cloudflare');
-  const count = [...walk(cloudflare)].find((node) => node.tagName === 'p' && attributes(node)['data-docs-count'] !== undefined);
-  assert.equal(text(count), '5 篇');
-  const overview = links(html).filter((link) => link.attrs['data-docs-overview'] !== undefined);
-  assert.equal(overview.length, 1);
-  assert.equal(overview[0].href, '/docs/Cloudflare/00-overview/');
-  assert.equal(overview[0].text, '概览');
-  const folderLinks = links(html).filter((link) => link.href === '/docs/Empty/' || link.href === '/docs/AI/' || link.href === '/docs/App/');
-  assert.deepEqual(folderLinks, []);
   const table = tree.find((node) => node.tagName === 'table');
   const row = [...walk(table)].find((node) => node.tagName === 'tr' && text(node).includes('2026年12月'));
   const cells = (row.childNodes || []).filter((node) => node.tagName === 'th' || node.tagName === 'td').map(text);
@@ -312,16 +260,16 @@ test('rendered topics keep overview links and a hidden activity table lists both
   assert.deepEqual(headers.slice(0, 3), ['月份', '发表', '更新']);
 });
 
-test('article titles are escaped and a handwritten root intro is kept', () => {
+test('a handwritten root intro is kept', () => {
   const index = buildDocsIndex([
     page({ id: 'root', source: 'docs/_index.md', url: '/docs/', kind: 'section', title: 'docs', html: '<p>欢迎来到文档。</p>', parent: '/' }),
     section('ai', 'AI', '/docs/AI/'),
     page({ id: 'unsafe', source: 'docs/AI/unsafe.md', url: '/docs/AI/unsafe/', title: '<img alt="x">', parent: '/docs/AI/' }),
   ]);
-  const html = `${renderDocsIntro(index.introHtml)}${renderDocsTopics(index.topics)}`;
+  const html = renderDocsIntro(index.introHtml);
   assert.match(html, /<p>欢迎来到文档。<\/p>/);
-  assert.match(html, /&lt;img alt=&quot;x&quot;&gt;/);
-  assert.doesNotMatch(html, /<img alt="x">/);
+  assert.doesNotMatch(html, /专题导览|docs-index__topics/);
+  assert.equal(index.topics.some((topic) => topic.href || topic.overview || topic.picks), false);
 });
 
 test('the root page is the only docs index and collapse-only folders stay unlinkable', () => {
@@ -330,15 +278,20 @@ test('the root page is the only docs index and collapse-only folders stay unlink
   const layout = readFileSync(new URL('../src/layouts/BookLayout.astro', import.meta.url), 'utf8');
   const prepare = readFileSync(new URL('../scripts/prepare-content.mjs', import.meta.url), 'utf8');
   const landing = readFileSync(new URL('../src/components/book/DocsIndex.astro', import.meta.url), 'utf8');
+  const explorer = readFileSync(new URL('../src/components/book/DocsExplorer.tsx', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('../src/components/book/docs-index.css', import.meta.url), 'utf8');
   const insights = readFileSync(new URL('../src/components/book/docs-insights.css', import.meta.url), 'utf8');
   assert.match(content, /isDocsIndexPage\(page\) \? <DocsIndex pages=\{allPages\} \/>/);
   assert.match(landing, /<DocsKpis/);
   assert.match(landing, /<DocsExplorer client:load/);
-  assert.match(landing, /id=\{topicsHeading.slug\}/);
+  assert.match(explorer, /<h2 id="recent">最近更新<\/h2>/);
+  assert.doesNotMatch(explorer, /专题导览/);
   const timeline = readFileSync(new URL('../src/components/book/Timeline.astro', import.meta.url), 'utf8');
   assert.match(timeline, /<TimelineAgenda client:load/);
   assert.match(timeline, /buildTimelineAgenda/);
-  assert.match(landing, /renderDocsTopics\(index\.topics\)/);
+  assert.doesNotMatch(landing, /专题导览|renderDocsTopics|docs-index__topics/);
+  assert.doesNotMatch(styles, /docs-index__topics|docs-index__topic\b|docs-index__overview|docs-index__picks/);
+  assert.match(styles, /\.docs-index__empty/);
   assert.doesNotMatch(landing, /file-tree|kanban/);
   assert.match(insights, /@heroui-pro\/react\/css\/components\/kpi\.css/);
   assert.match(insights, /@heroui-pro\/react\/css\/components\/area-chart\.css/);
@@ -353,7 +306,7 @@ test('the root page is the only docs index and collapse-only folders stay unlink
   assert.match(layout, /navigation=\{\[docsLink, \.\.\.toNavigation\(docsTreeForPage\(page\)\)\]\}/);
   assert.doesNotMatch(prepare, /missingDocsSectionDirectories/);
   assert.match(prepare, /no synthetic overview route/);
-  assert.deepEqual(DOCS_INDEX_HEADINGS.map((heading) => heading.slug), ['recent', 'topics']);
+  assert.deepEqual(DOCS_INDEX_HEADINGS.map((heading) => heading.slug), ['recent']);
   const empty = section('folder', 'Folder', '/docs/folder/');
   assert.equal(navigationHref(empty), undefined);
   assert.equal(isDocsIndexPage(empty), false);
