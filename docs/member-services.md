@@ -4,7 +4,7 @@
 
 ## 架构
 
-- Clerk：登录、账户资料和 Billing UI。保留 Google OAuth、Google One Tap 及原有邮箱、密码、用户名登录配置，停用 GitHub 认证。普通登录先打开官方 Clerk modal；必要的后续流程使用 Clerk 实例默认的 Account Portal，本站不再维护 `/sso-callback/` 页面。窗口通信、账号注册、会话激活及回跳由 Clerk 管理。
+- Clerk：登录、账户资料和 Billing UI。保留 Google OAuth、Google One Tap 及原有邮箱、密码、用户名登录配置，停用 GitHub 认证。普通登录先打开官方 Clerk modal；必要的后续流程使用 Clerk 实例默认的 Account Portal，本站不再维护 `/sso-callback/` 页面。OAuth redirect、账号注册、会话激活及回跳由 Clerk 管理。
 - Convex：认证与授权、评论、喜欢、收藏、阅读标记、划词笔记、通知、咨询、附件、AI 会话和流式状态。
 - `@convex-dev/agent`：AI thread、message 和 stream delta 持久化。
 - Cloudflare AI Search：公开文章检索与回答生成；不保存私人账户数据。
@@ -13,15 +13,17 @@
 
 ## 原生登录与后续流程
 
-2026-09-16 范围修正：仅停用 GitHub 登录与注册，保留 Google、Google One Tap，以及此前的邮箱、密码和用户名登录配置。普通入口仍在原页面打开官方 Clerk modal；用户选择 Google 后启动原生 OAuth popup，邮箱等方式使用官方表单。One Tap 直接挂载官方组件，不再覆盖认证或 callback 方法，也不手写新用户创建或 transfer。
+2026-09-16 范围修正：仅停用 GitHub 登录与注册，保留 Google、Google One Tap，以及此前的邮箱、密码和用户名登录配置。普通入口仍在原页面打开官方 Clerk modal；邮箱等方式使用官方表单。One Tap 直接挂载官方组件，不再覆盖认证或 callback 方法，也不手写新用户创建或 transfer。
+
+2026-12-02：Google OAuth 从 popup 改为当前标签页 redirect。Safari 的 ITP 在 Google 跳转后经常清空 popup 的 `window.opener`，Comet 会拦截第三方脚本，popup 停在 Account Portal 的 `popup-callback` 并出现客户端异常；Chrome 仍能走完 popup。初始入口继续是本页官方 modal，不用托管页替换。选择 Google 后，当前标签页前往 Google，完成后回到当前页。
 
 **配置状态（2026-09-16）**：production 与 development 均已恢复调整前的完整邮箱、用户名、密码属性，并通过 Frontend API 读回确认与调整前一致；production 的身份方式、认证因子和密码配置也已比对通过。Google 保持启用，GitHub connection 的 `enabled`、`authenticatable` 继续为 `false`。此次未删除账号、撤销会话或清理历史密码数据，Billing 配置保持不变，历史 GitHub Discussions 也不受影响。
 
 - `ClerkProvider` 不再设置 `signInUrl` 或 `signUpUrl`，使用 Clerk 实例的默认 Account Portal 地址。生产默认地址已通过 Frontend API 配置读回核验。本站删除 `/sso-callback/` 的 Astro 页面、组件和布局；`/auth-test/`、独立 `/sign-in/` 与 `/sign-up/` 也不提供入口。
-- 普通入口使用官方 `SignInButton mode="modal"` 或 `openSignIn()`，保留 `oauthFlow: 'popup'`、`withSignUp: true`。Account Portal 只承接 Clerk 需要继续完成的注册、验证、资料补全或 Session Tasks，不替代初始 modal 入口。
+- 普通入口使用官方 `SignInButton mode="modal"` 或 `openSignIn()`，`oauthFlow: 'redirect'`、`withSignUp: true`。选择 Google 后，当前标签页前往 Google，完成后回到 `forceRedirectUrl`（当前完整 URL，含 query 与 hash）。Account Portal 只承接 Clerk 需要继续完成的注册、验证、资料补全或 Session Tasks，不替代初始 modal 入口。
 - 入口的 `forceRedirectUrl` 和 `signUpForceRedirectUrl`、Provider 的登录注册 fallback 均使用当前完整 URL，保留 query 与评论 hash。没有本站 callback 页或额外返回路径存储。
 - Google One Tap 仅在 production 配置使用 `pk_live_` 且用户未登录时展示，登录与注册成功目标同样为当前完整 URL。本站不改写 `authenticateWithGoogleOneTap` 或 `handleGoogleOneTapCallback`，不调用 `signUp.create()` 补做首次注册。
-- popup 的窗口通信、登录转注册及会话激活由 Clerk 处理；本站不覆盖 `authenticateWithPopup` / `authenticateWithRedirect`，不维护窗口消息、关闭重试或手写 `handleRedirectCallback`。官方续流程可能发生页面导航，不能保证所有注册、验证步骤全程留在 popup。
+- redirect 的登录转注册、会话激活和最终回跳由 Clerk 处理；本站不覆盖 `authenticateWithPopup` / `authenticateWithRedirect`，不维护窗口消息、关闭重试或手写 callback。官方续流程可能离开当前页，注册和验证步骤仍可能进入 Account Portal。
 - Provider 的公开 `routerPush` / `routerReplace` 适配继续保留：目标与当前 URL 完全相同时直接返回，同文档不同锚点使用浏览器原生导航，跨文档交回 `metadata.windowNavigate`。这是针对此前 Clerk JS 6.31.0 同页锚点导航产生卸载信号的修复，不手工派发 `clerk:beforeunload` 或调用内部会话恢复方法。
 
 验证边界：单元测试覆盖 modal 入口、One Tap 配置门槛、完整返回 URL、Provider 多 island 复用，以及认证和 callback 方法未被修改。构建验证要求旧认证页面不生成，部署验证要求 `/sso-callback/` 及无尾斜线路径返回真实 404。既有浏览器检查入口保留，本轮不代用户运行浏览器或真实账号测试。平台配置读回、代码生产发布及真实 OAuth 验收分别记录；配置读回不代表 Account Portal 页面 HTTP 验收或真实登录通过。

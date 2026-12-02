@@ -10,7 +10,7 @@ const expectedRedirect = {
   forceRedirectUrl: currentPage,
   signUpForceRedirectUrl: currentPage,
   withSignUp: true,
-  oauthFlow: 'popup',
+  oauthFlow: 'redirect',
 };
 
 async function importBundle(entryUrl, plugins = [], define = {}) {
@@ -143,7 +143,7 @@ test('SignInPanel modal entry spreads the shared sign-in-or-up options', async (
     const props = globalThis.__clerkSignInFixture.buttons[0];
     assert.equal(props.mode, 'modal');
     assert.equal(props.withSignUp, true);
-    assert.equal(props.oauthFlow, 'popup');
+    assert.equal(props.oauthFlow, 'redirect');
     assert.equal(props.forceRedirectUrl, currentPage);
     assert.equal(props.signUpForceRedirectUrl, currentPage);
   });
