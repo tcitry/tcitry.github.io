@@ -90,20 +90,34 @@ test('hero agenda controls opt out of the book button baseline and keep a framed
 });
 
 test('timeline page keeps the page title as its only h1', async () => {
-  const [{default: TimelineAgenda}, {default: TimelineView}] = await Promise.all([
+  const [{default: TimelineAgenda}, timelineViewModule] = await Promise.all([
     loadComponent('../src/components/book/TimelineAgenda.tsx'),
     loadComponent('../src/components/book/TimelineView.tsx'),
   ]);
+  const {TimelineHeader, default: TimelineView} = timelineViewModule;
   const items = [
     {id: 'day', label: '2026-09-08', html: '<p>📝 Published on site</p><p><a href="https://yindongliang.com/docs/agents/testing/">Agent 测试</a></p>'},
   ];
+  const years = [
+    {value: '/timeline/2026/', label: '2026'},
+    {value: '/timeline/2025/', label: '2025'},
+  ];
   const agenda = buildTimelineAgenda(items);
-  // Timeline.astro renders the agenda above TimelineView. verify:release counts every h1 in that HTML.
-  const html = `${renderToStaticMarkup(createElement(TimelineAgenda, {events: agenda.events, focus: agenda.focus}))}${renderToStaticMarkup(createElement(TimelineView, {items}))}`;
+  const html = `${renderToStaticMarkup(createElement(TimelineHeader, {years, selected: years[0].value}))}${renderToStaticMarkup(createElement(TimelineAgenda, {events: agenda.events, focus: agenda.focus}))}${renderToStaticMarkup(createElement(TimelineView, {items, year: '2026'}))}`;
   const nodes = descendants(parseFragment(html));
   const headings = nodes.filter((node) => node.tagName === 'h1');
   assert.equal(headings.length, 1, 'Expected a single H1: /timeline/');
   assert.equal(textContent(headings[0]).replace(/\s+/g, ' ').trim(), 'Timeline');
+  const pageSource = readFileSync(new URL('../src/components/book/Timeline.astro', import.meta.url), 'utf8');
+  assert.match(pageSource, /<TimelineHeader\b[\s\S]*?\{agenda\.focus && <TimelineAgenda[\s\S]*?<TimelineView items=/);
+  const yearSelector = nodes.find((node) => (node.attrs || []).some((attr) => attr.name === 'data-timeline-year-select'));
+  assert.equal(yearSelector?.tagName, 'select');
+  assert.deepEqual(descendants(yearSelector).filter((node) => node.tagName === 'option').map((node) => (node.attrs || []).find((attr) => attr.name === 'value')?.value), years.map((item) => item.value));
+  const agendaRoot = nodes.find((node) => (node.attrs || []).some((attr) => attr.name === 'data-timeline-agenda'));
+  const collection = nodes.find((node) => (node.attrs || []).some((attr) => attr.name === 'data-content-collection' && attr.value === 'timeline'));
+  assert.ok(nodes.indexOf(headings[0]) < nodes.indexOf(agendaRoot), 'The Timeline title precedes Agenda');
+  assert.ok(nodes.indexOf(yearSelector) < nodes.indexOf(agendaRoot), 'The year selector precedes Agenda');
+  assert.ok(nodes.indexOf(agendaRoot) < nodes.indexOf(collection), 'The records follow Agenda');
   const month = nodes.find((node) => (node.attrs || []).some((attr) => attr.name === 'data-slot' && attr.value === 'agenda-heading'));
   assert.equal(month?.tagName, 'h2');
   assert.equal(textContent(month).replace(/\s+/g, ' ').trim(), '2026年9月');
