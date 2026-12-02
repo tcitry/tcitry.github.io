@@ -1,3 +1,4 @@
+import { docsSectionRoot } from './docs-navigation.mjs';
 import type { ContentPage } from './types';
 
 // These tags describe how an article is published, rather than its subject.
@@ -6,7 +7,8 @@ const normalizeTopic = (tag: string) => tag.normalize('NFKC').trim().toLowerCase
 const topics = (page: ContentPage) => new Set(page.tags
   .map(normalizeTopic)
   .filter((tag) => tag && !editorialTags.has(tag)));
-const eligible = (page: ContentPage) => page.kind === 'page' && page.type === 'posts'
+const articleTypes = new Set(['posts', 'docs']);
+const eligible = (page: ContentPage) => page.kind === 'page' && articleTypes.has(page.type)
   && !page.hidden && !page.redirect && page.params.draft !== true && page.params.draft !== 'true';
 const timestamp = (page: ContentPage) => Date.parse(page.date) || 0;
 
@@ -18,11 +20,23 @@ export function getSharedTopics(page: ContentPage, item: ContentPage): string[] 
   return [...subject].filter((tag) => other.has(tag)).map((tag) => labels.get(tag)!);
 }
 
+const byRecent = (a: ContentPage, b: ContentPage) => timestamp(b) - timestamp(a)
+  || a.title.localeCompare(b.title, 'zh-CN') || a.url.localeCompare(b.url);
+
+/** The article footer links to a real section feed, not a tag page. */
+export function relatedFeedHref(page: ContentPage): string {
+  if (page.type === 'docs') return '/docs/index.xml';
+  if (page.type === 'weekly') return '/weekly/index.xml';
+  if (page.type === 'posts') return '/posts/index.xml';
+  return '/index.xml';
+}
+
 /** Build-time recommendations from the already filtered public content set. */
 export function getRelatedPosts(page: ContentPage, allPages: ContentPage[]): ContentPage[] {
   if (!eligible(page)) return [];
   const subject = topics(page);
-  if (!subject.size) return [];
+  const section = page.type === 'docs' ? docsSectionRoot(page.url) : '';
+  if (!subject.size && !section) return [];
 
   // The blog's categories are publication years, so they are not topic matches.
   const candidates = allPages
@@ -35,26 +49,36 @@ export function getRelatedPosts(page: ContentPage, allPages: ContentPage[]): Con
       topicPages.get(tag)!.add(candidate.item.url);
     }
   }
-  const ranked = candidates
-    .map(({ item, topics }) => {
-      const shared = [...topics].filter((tag) => subject.has(tag));
+  const ranked = subject.size ? candidates
+    .map(({ item, topics: itemTopics }) => {
+      const shared = [...itemTopics].filter((tag) => subject.has(tag));
       // Prefer a specific shared subject over a broad tag such as Life.
       const specificity = shared.reduce((sum, tag) => sum + 1 / topicPages.get(tag)!.size, 0);
       return { item, score: shared.length, specificity };
     })
     .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score || b.specificity - a.specificity || timestamp(b.item) - timestamp(a.item)
-      || a.item.title.localeCompare(b.item.title, 'zh-CN') || a.item.url.localeCompare(b.item.url));
+    .sort((a, b) => b.score - a.score || b.specificity - a.specificity || byRecent(a.item, b.item)) : [];
 
   const seen = new Set<string>();
   const unique = ranked.filter(({ item }) => {
     if (seen.has(item.url)) return false;
     seen.add(item.url);
     return true;
-  });
-  // Keep the two-column grid balanced when there are enough related articles.
-  const limit = unique.length >= 6 ? 6 : unique.length >= 4 ? 4 : unique.length;
-  return unique.slice(0, limit).map(({ item }) => item);
+  }).map(({ item }) => item);
+  // Same top-level docs section, after topic matches. App and Apple stay apart
+  // because the section root is a path segment, not a string prefix.
+  if (section && unique.length < 8) {
+    const siblings = candidates
+      .map(({ item }) => item)
+      .filter((item) => item.type === 'docs' && docsSectionRoot(item.url) === section && !seen.has(item.url))
+      .sort(byRecent);
+    for (const item of siblings) {
+      if (unique.length >= 8) break;
+      seen.add(item.url);
+      unique.push(item);
+    }
+  }
+  return unique.slice(0, 8);
 }
 
 /** Keep the footer link distinct from any existing Markdown heading. */

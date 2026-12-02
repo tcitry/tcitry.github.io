@@ -1,5 +1,6 @@
 ---
 import type { ContentPage } from '../../lib/types';
+import { relatedFeedHref } from '../../lib/related-posts';
 import { getRelatedPostPreview } from '../../lib/related-post-preview';
 import RelatedPostsCards from './RelatedPostsCards';
 import contentStyles from './ContentSections.module.css';
@@ -14,17 +15,20 @@ interface Props {
 const { items, anchorId, current } = Astro.props;
 const headingId = `${anchorId}-heading`;
 const cards = items.map((item) => getRelatedPostPreview(item, current));
+const feed = relatedFeedHref(current);
+const showFeed = current.type === 'docs' || current.type === 'posts';
 ---
 
-{items.length > 0 && (
+{(items.length > 0 || showFeed) && (
   <section
     id={anchorId}
     class:list={[contentStyles.section, styles.related]}
     data-related-posts
     data-pagefind-ignore
-    aria-labelledby={headingId}
+    aria-labelledby={items.length > 0 ? headingId : undefined}
   >
-    <h2 id={headingId} class={styles.heading}>相关阅读</h2>
-    <RelatedPostsCards cards={cards} anchorId={anchorId} />
+    {items.length > 0 && <h2 id={headingId} class={styles.heading}>相关文档</h2>}
+    {items.length > 0 && <RelatedPostsCards cards={cards} anchorId={anchorId} />}
+    {showFeed && <p class={styles.subscribe}>订阅更新：<a href={feed} data-related-rss>RSS</a></p>}
   </section>
 )}

@@ -8,9 +8,9 @@ import docsIcon from '@gravity-ui/icons/svgs/book-open.svg?url';
 import githubIcon from '@gravity-ui/icons/svgs/logo-github.svg?url';
 import type { NavigationItem } from '@tcitry/astro-book/types';
 import type { ContentPage, NavigationNode, TaxonomyTerm } from '../lib/types';
-import { bookTitle, headTitle, dateText, flattenNavigation, includesPage, isNavigationNode, navigationHref, param } from '../components/book/helpers';
+import { bookTitle, headTitle, flattenNavigation, includesPage, isNavigationNode, navigationHref, param } from '../components/book/helpers';
 import { isDocsIndexPage } from '../lib/docs-index.mjs';
-import { docsTreeForPage } from '../lib/site';
+import { content, docsTreeForPage } from '../lib/site';
 import '../styles/tailwind.css';
 import '../styles/floating-scrollbars.css';
 import '../styles/reader-annotations.css';
@@ -22,17 +22,21 @@ import ReadingProgressIsland from '../components/reader/ReadingProgressIsland';
 import GoogleOneTapPrompt from '../components/auth/GoogleOneTapPrompt';
 import ObsidianNoteButton from '../components/book/ObsidianNoteButton';
 import { defaultSocialImage, publicURL, siteOrigin } from '../lib/public-url.mjs';
+import { metaDescription } from '../lib/meta-description.mjs';
 import { pageRobots } from '../lib/seo-indexing.mjs';
+import { structuredDataFor } from '../lib/structured-data.mjs';
 import Context7Ask from '../components/Context7Ask.astro';
 interface Props { page: ContentPage; navigation: NavigationNode[]; tags: TaxonomyTerm[]; categories: TaxonomyTerm[]; notFound?: boolean; pageNumber?: number; robots?: string }
 const { page, navigation, tags, notFound = false, pageNumber = 1, robots: robotsOverride } = Astro.props;
 const pageTitle = headTitle(page);
 const title = pageNumber > 1 ? `${pageTitle} · 第 ${pageNumber} 页` : pageTitle;
+const docsSection = page.kind === 'section' && page.type === 'docs' && Boolean(page.source);
+const openGraphTitle = pageNumber > 1 || docsSection ? title : page.title;
 // The 404 body is served for every missing URL, so it has no canonical address.
 const canonical = notFound ? undefined : publicURL(page.url);
 const production = import.meta.env.PUBLIC_SITE_ENV === 'production';
 const robots = robotsOverride ?? pageRobots({ environment: production ? 'production' : 'preview', page, tags, notFound });
-const description = page.description || page.summary.slice(0, 180) || "LYon's Blog offers insights on algorithms, coding, technology, and personal reflections. Explore tutorials, resources, and more.";
+const description = metaDescription(page);
 const coverImage = page.image.trim() ? new URL(page.image.trim(), siteOrigin).href : undefined;
 const tocHTML = Astro.slots.has('toc') ? await Astro.slots.render('toc') : '';
 // Previous/next follow the full docs order. The sidebar tree is scoped separately.
@@ -46,14 +50,9 @@ const docsLink = { id: 'docs', href: '/docs/', label: 'Docs', icon: docsIcon, ac
 const comments = page.kind === 'page' && ['docs', 'posts', 'about', 'weekly', 'links'].includes(page.type);
 const readerArticle = page.kind === 'page' && ['docs', 'posts', 'weekly', 'links'].includes(page.type) && Boolean(page.html);
 const article = page.kind === 'page' && ['docs', 'posts', 'weekly', 'links'].includes(page.type) && !notFound;
-const articleSchema = article ? {
-  '@context': 'https://schema.org', '@type': 'BlogPosting', headline: page.title,
-  description, url: canonical, mainEntityOfPage: canonical,
-  author: { '@type': 'Person', name: 'YINDONGLIANG', url: 'https://yindongliang.com/about/' },
-  ...(dateText(page.date) ? { datePublished: page.date } : {}),
-  ...(dateText(page.lastmod) ? { dateModified: page.lastmod } : {}),
-  ...(coverImage ? { image: coverImage } : {}),
-} : undefined;
+const structuredData = structuredDataFor(page, {
+  description, canonical, image: coverImage, notFound, pages: content.pages,
+});
 const menu = [['/archives/', '✔️ Archives'], ['/tags/', '🏷️ Tags'], ['/weekly/', '🔥 Weekly'], ['/timeline/', '⏳ Timeline'], ['/links/', '🔗 Links'], ['/portfolio/', '📱 Portfolio'], ['/about/', '👨‍💻 About'], ['/labs/', '🧪 Labs']];
 const toNavigation = (nodes: NavigationNode[]): NavigationItem[] => nodes
   .filter(isNavigationNode)
@@ -80,7 +79,7 @@ const site = {
   code={false}
   page={{ title, url: page.url, headings: page.headings, toc: isDocsIndexPage(page) || page.toc, bodyClass: `${blogStyles.site} ${codeStyles.scope} blog-chat-layout book-kind-${page.kind} book-type-${page.type}${page.layout ? ` book-layout-${page.layout}` : ''}` }}
   navigation={[docsLink, ...toNavigation(docsTreeForPage(page))]} previous={previous} next={next}
-  seo={{ title, openGraphTitle: pageNumber > 1 ? title : page.title, description, canonical, robots, siteName: site.title, locale: 'zh_CN', type: article ? 'article' : 'website', image: notFound ? undefined : coverImage ?? defaultSocialImage, twitterSite: '@tcitry', feeds: [{ title: site.title, href: '/index.xml' }], structuredData: articleSchema }}
+  seo={{ title, openGraphTitle, description, canonical, robots, siteName: site.title, locale: 'zh_CN', type: article ? 'article' : 'website', image: notFound ? undefined : coverImage ?? defaultSocialImage, twitterSite: '@tcitry', feeds: [{ title: site.title, href: '/index.xml' }], structuredData }}
   mermaid={{ errorMessage: '图表未能渲染，已保留 Mermaid 源码。' }}
   labels={{ skipToContent: '跳至正文', navigation: '主导航', openNavigation: '打开导航', closeNavigation: '关闭导航', tableOfContents: '目录', openTableOfContents: '打开目录', expandSection: '展开', previousPage: '上一篇', nextPage: '下一篇', search: '搜索博客', closeSearch: '关闭 Esc' }}>
   <Fragment slot="head">

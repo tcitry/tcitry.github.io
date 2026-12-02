@@ -1,8 +1,8 @@
 import {flush, getClient, metrics} from '@sentry/astro';
 
 export type AnalyticsEvent = 'project_cta_view' | 'project_click' | 'demo_start'
-  | 'search_open' | 'search_query' | 'search_result_click';
-const events = new Set<AnalyticsEvent>(['project_cta_view', 'project_click', 'demo_start', 'search_open', 'search_query', 'search_result_click']);
+  | 'search_open' | 'search_query' | 'search_result_click' | 'referral_click';
+const events = new Set<AnalyticsEvent>(['project_cta_view', 'project_click', 'demo_start', 'search_open', 'search_query', 'search_result_click', 'referral_click']);
 const labels = new Set(['project_id', 'placement', 'demo_id', 'action', 'source']);
 const startedDemos = new Set<string>();
 
@@ -40,6 +40,19 @@ export function trackEvent(name: AnalyticsEvent, attributes: Record<string, stri
 export function trackDemoStart(demoId: string, action: string): void {
   if (startedDemos.has(demoId)) return;
   if (trackEvent('demo_start', {demo_id: demoId, action})) startedDemos.add(demoId);
+}
+
+type Gtag = (command: 'event', name: string, parameters: Record<string, string>) => void;
+
+/** RSS, HeroUI referral, and the astro-book repository. Uses the existing counter and the GA4 tag already on the page. */
+export function trackReferralClick(source: string, href: string): boolean {
+  const tracked = trackEvent('referral_click', {source, target_path: href});
+  if (!tracked || typeof window === 'undefined') return tracked;
+  const gtag = (window as Window & {gtag?: Gtag}).gtag;
+  if (typeof gtag !== 'function') return tracked;
+  try { gtag('event', 'referral_click', {link_source: source, page_path: pathname(window.location.href)}); }
+  catch { /* A metrics call must not block the click. */ }
+  return tracked;
 }
 
 /** Start sending queued counters before navigation; never delay the navigation. */

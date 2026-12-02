@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { hasAuthoredHtml, headTitle } from '../src/components/book/helpers.ts';
+import { bookTitle, hasAuthoredHtml, headTitle } from '../src/components/book/helpers.ts';
 
 const page = (overrides = {}) => ({
   id: 'page',
@@ -63,13 +63,33 @@ test('a title that already names the directory is not repeated', () => {
   assert.equal(headTitle(page({ title: '明朝的开国皇帝', source: 'docs/历史/明朝/founder.md' })), '明朝的开国皇帝');
 });
 
-test('non-docs pages, weekly pages and docs sections keep their existing titles', () => {
+test('non-docs pages and weekly sections keep their existing titles', () => {
   assert.equal(headTitle(page({ type: 'posts', title: '一篇随笔', source: 'posts/2026/note.md' })), '一篇随笔');
   assert.equal(headTitle(page({ type: 'about', title: 'About', source: 'about/_index.md', params: { linkTitle: '关于' } })), '关于');
   assert.equal(headTitle(page({ type: 'weekly', kind: 'page', title: '本周', source: 'weekly/2026/001.md' })), '001 本周');
   assert.equal(headTitle(page({ type: 'weekly', kind: 'section', title: 'Ignored', source: 'weekly/2026/_index.md' })), '2026');
-  assert.equal(headTitle(page({ kind: 'section', title: 'Ignored', source: 'docs/Cloudflare/_index.md' })), 'Cloudflare');
   assert.equal(headTitle(page({ title: '', source: 'docs/SwiftUI/View/rounded.md' })), 'Rounded');
+});
+
+test('docs section roots use the front matter title and keep the sidebar short name', () => {
+  const hub = page({
+    kind: 'section',
+    title: 'Frontend：浏览器界面、语言与工程实践',
+    source: 'docs/Frontend/_index.md',
+    params: { linkTitle: 'Frontend' },
+  });
+  assert.equal(headTitle(hub), 'Frontend：浏览器界面、语言与工程实践');
+  assert.equal(bookTitle(hub), 'Frontend');
+  const nested = page({
+    kind: 'section',
+    title: 'Agents：工具、权限与工作流',
+    source: 'docs/AI/Agents/_index.md',
+    params: { linkTitle: 'Agents' },
+  });
+  assert.equal(headTitle(nested), 'Agents：工具、权限与工作流');
+  assert.equal(bookTitle(nested), 'Agents');
+  assert.equal(headTitle(page({ kind: 'section', title: '  ', source: 'docs/Cloudflare/_index.md' })), 'Cloudflare');
+  assert.equal(headTitle(page({ kind: 'section', title: '', source: 'docs/AI/_index.md' })), 'AI');
 });
 
 test('empty docs folder markup is not treated as authored overview prose', () => {
@@ -86,6 +106,8 @@ test('docs pages keep the article title order and the previous/next footer witho
   assert.match(layout, /<Fragment slot="footer">/);
   assert.match(layout, /<PageNavigation previous=\{previous\} next=\{next\}/);
   assert.match(layout, /const title = pageNumber > 1 \? `\$\{pageTitle\} · 第 \$\{pageNumber\} 页` : pageTitle;/);
+  assert.match(layout, /const docsSection = page\.kind === 'section' && page\.type === 'docs'/);
+  assert.match(layout, /openGraphTitle,/);
   assert.match(layout, /navigation=\{\[docsLink, \.\.\.toNavigation\(docsTreeForPage\(page\)\)\]\}/);
   assert.doesNotMatch(layout, /DocsRelatedNav|docsRelatedFooter|data-docs-related/);
   const menuAt = layout.indexOf('menu: [');

@@ -1,11 +1,11 @@
 import { parseFragment, type DefaultTreeAdapterMap } from 'parse5';
 import type { ContentPage } from './types';
 import { bookTitle, displayDate } from '../components/book/helpers';
+import { isEditorialDisclosure } from './editorial-disclaimer.mjs';
 import { getSharedTopics } from './related-posts';
 
 type Node = DefaultTreeAdapterMap['node'];
 const excluded = new Set(['pre', 'script', 'style', 'svg', 'math', 'table', 'figure', 'figcaption', 'nav', 'aside', 'button', 'summary', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
-const disclosure = /^(?:AI\s*(?:参与|辅助|生成|使用)说明|AI[- ]assisted (?:editing|content) disclosure|This article is extracted from the chat log with AI|说明[:：]\s*本文由\s*(?:Codex|ChatGPT|AI)\b.*(?:辅助生成|AI\s*生成|整理内容|非作者原创)|\d{4}-\d{2}-\d{2}\s*修订[（(]Agent[:：])/i;
 const clean = (text: string) => text.replace(/\s+/g, ' ').trim();
 const normalized = (text: string) => clean(text).normalize('NFKC').toLowerCase();
 
@@ -32,7 +32,7 @@ function paragraphs(node: Node): string[] {
     const isNote = node.tagName === 'blockquote'
       || node.attrs.some(({ name, value }) => name === 'class' && /(?:^|\s)book-hint(?:\s|$)/.test(value));
     // A disclosure can include follow-up revision paragraphs within the same note.
-    if (isNote && disclosure.test(prose.find(Boolean) || '')) return [];
+    if (isNote && isEditorialDisclosure(prose.find(Boolean) || '')) return [];
   }
   return prose;
 }
@@ -44,7 +44,7 @@ function shorten(text: string): string {
 
 /** Select prose, not the flattened summary that may contain code or diagram text. */
 export function getRelatedPostDescription(page: ContentPage): string {
-  const suitable = (text: string) => text && normalized(text) !== normalized(bookTitle(page)) && !disclosure.test(text);
+  const suitable = (text: string) => text && normalized(text) !== normalized(bookTitle(page)) && !isEditorialDisclosure(text);
   const description = clean(textOf(parseFragment(page.description)));
   if (suitable(description)) return shorten(description);
   const prose = paragraphs(parseFragment(page.html)).find((text) => [...text].length >= 24 && suitable(text));
