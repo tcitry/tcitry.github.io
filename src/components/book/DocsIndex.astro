@@ -1,9 +1,31 @@
 ---
 import type { ContentPage } from '../../lib/types';
-import { buildDocsIndex, renderDocsIndex } from '../../lib/docs-index.mjs';
+import { DOCS_INDEX_HEADINGS, buildDocsIndex, renderDocsActivityTable, renderDocsIntro, renderDocsTopics } from '../../lib/docs-index.mjs';
+import DocsExplorer from './DocsExplorer';
+import DocsKpis from './DocsKpis';
 import './docs-index.css';
+
 interface Props { pages: ContentPage[] }
 const { pages } = Astro.props;
-const html = renderDocsIndex(buildDocsIndex(pages));
+const index = buildDocsIndex(pages);
+const [, topicsHeading] = DOCS_INDEX_HEADINGS;
+const explorer = {
+  series: index.series,
+  topics: index.topics,
+  tags: index.tags,
+  entries: index.entries,
+};
 ---
-<Fragment set:html={html} />
+<article class="markdown book-article docs-index" data-docs-index data-pagefind-body>
+  <h1>Docs</h1>
+  <Fragment set:html={renderDocsIntro(index.introHtml)} />
+  <DocsKpis docCount={index.docCount} wordCount={index.wordCount} sectionCount={index.sectionCount} newThisMonth={index.newThisMonth} previousMonth={index.previousMonth} recent30={index.recent30} previous30={index.previous30} />
+  <div data-pagefind-ignore>
+    <Fragment set:html={renderDocsActivityTable(index.activity)} />
+    <DocsExplorer client:load data={explorer} />
+    <section aria-labelledby={topicsHeading.slug}>
+      <h2 id={topicsHeading.slug}>{topicsHeading.text}</h2>
+      <div class="docs-index__topics" data-docs-topics set:html={renderDocsTopics(index.topics)} />
+    </section>
+  </div>
+</article>

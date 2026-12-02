@@ -1,0 +1,13 @@
+/* Docs landing islands only. Do not import the Pro stylesheet entry; it resets Book type. */
+@reference "../../styles/tailwind.css";
+@import "@heroui/styles/components/card.css" layer(components);
+@import "@heroui/styles/components/chip.css" layer(components);
+@import "@heroui-pro/react/css/components/kpi.css" layer(components);
+@import "@heroui-pro/react/css/components/kpi-group.css" layer(components);
+@import "@heroui-pro/react/css/components/number-value.css" layer(components);
+@import "@heroui-pro/react/css/components/trend-chip.css" layer(components);
+@import "@heroui-pro/react/css/components/segment.css" layer(components);
+@import "@heroui-pro/react/css/components/area-chart.css" layer(components);
+@import "@heroui-pro/react/css/components/bar-chart.css" layer(components);
+@import "@heroui-pro/react/css/components/chart-tooltip.css" layer(components);
+@import "@heroui-pro/react/css/components/timeline.css" layer(components);

@@ -61,7 +61,7 @@ export default defineConfig({
     },
     plugins: [tailwindcss(), blogContentDev()],
     // These renderers are imported on demand, including on pages without React islands.
-    optimizeDeps: { include: ['@heroui-pro/react/code-block', '@heroui-pro/react/command', '@heroui-pro/react/segment', '@heroui-pro/react/empty-state', '@heroui-pro/react/rich-text-editor', '@heroui-pro/react/markdown'] },
+    optimizeDeps: { include: ['@heroui-pro/react/code-block', '@heroui-pro/react/command', '@heroui-pro/react/segment', '@heroui-pro/react/empty-state', '@heroui-pro/react/rich-text-editor', '@heroui-pro/react/markdown', '@heroui-pro/react/kpi', '@heroui-pro/react/kpi-group', '@heroui-pro/react/area-chart', '@heroui-pro/react/bar-chart', '@heroui-pro/react/timeline', '@heroui-pro/react/agenda', '@internationalized/date'] },
     resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   },
 });

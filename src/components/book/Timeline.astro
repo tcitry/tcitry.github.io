@@ -1,7 +1,11 @@
 ---
 import TimelineView, {type TimelineViewProps} from './TimelineView';
+import TimelineAgenda from './TimelineAgenda';
+import { buildTimelineAgenda } from '../../lib/timeline-agenda.mjs';
 interface Props extends TimelineViewProps {}
+const agenda = buildTimelineAgenda(Astro.props.items);
 ---
+{agenda.focus && <TimelineAgenda client:load events={agenda.events} focus={agenda.focus} />}
 <TimelineView {...Astro.props} />
 <script>
   document.querySelectorAll<HTMLSelectElement>('[data-timeline-year-select]').forEach((select) => {
