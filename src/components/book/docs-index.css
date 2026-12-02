@@ -25,8 +25,6 @@
   --docs-updated: var(--accent);
 }
 
-.docs-index__count,
-.docs-index__overview,
 .docs-index__empty,
 .docs-index__chart-caption,
 .docs-index__legend,
@@ -211,23 +209,14 @@
   margin: 0 0 1.75rem;
 }
 
-.markdown.docs-index :is(ol.docs-index__recent, ul.docs-index__picks) {
+.markdown.docs-index ol.docs-index__recent {
   list-style: none;
   margin: 0.35rem 0 0;
   padding: 0;
-}
-
-.markdown.docs-index ol.docs-index__recent {
   --timeline-item-gap: 0.55rem;
   --timeline-marker-size: 0.45rem;
   --timeline-rail-width: 0.85rem;
   --timeline-gap: 0.65rem;
-}
-
-.docs-index__recent-row,
-.docs-index__picks li {
-  margin: 0;
-  padding: 0.28rem 0;
 }
 
 .docs-index__recent-row {
@@ -237,6 +226,7 @@
   column-gap: 0.7rem;
   row-gap: 0.15rem;
   min-width: 0;
+  margin: 0;
   padding: 0;
 }
 
@@ -254,53 +244,9 @@
   line-height: 1.5;
 }
 
-.docs-index__topics {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1.35rem 2.25rem;
-  margin-top: 0.35rem;
-}
-
-.docs-index__topic {
-  min-width: 0;
-  padding-top: 0.8rem;
-  border-top: 1px solid color-mix(in srgb, dimgray 32%, transparent);
-}
-
-.docs-index__topic-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.25rem 0.75rem;
-}
-
-.docs-index__topic h3,
-.docs-index__count,
-.docs-index__overview,
 .docs-index__empty {
   margin: 0;
-}
-
-.markdown.docs-index .docs-index__topic h3 {
-  margin: 0;
-  font-size: 1.125rem;
-  line-height: 1.35;
-}
-
-/* Article h3 markers belong to prose headings, not the topic titles. */
-article.docs-index h3::before {
-  content: none;
-}
-
-.docs-index__count,
-.docs-index__overview,
-.docs-index__empty {
   font-size: small;
-}
-
-.docs-index__overview {
-  margin-top: 0.2rem;
 }
 
 @container (max-width: 52rem) {
@@ -311,14 +257,6 @@ article.docs-index h3::before {
   .docs-index .kpi-group { grid-template-columns: minmax(0, 1fr); }
 }
 
-@container (min-width: 36rem) {
-  .docs-index__topics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-html.dark .docs-index__count,
-html.dark .docs-index__overview,
 html.dark .docs-index__empty,
 html.dark .docs-index__chart-caption,
 html.dark .docs-index__legend,
@@ -328,8 +266,4 @@ html.dark .docs-index__section,
 html.dark .docs-index .kpi__title,
 html.dark .docs-index .kpi__footer {
   color: #a0a0a0;
-}
-
-html.dark .docs-index__topic {
-  border-top-color: color-mix(in srgb, #a0a0a0 35%, transparent);
 }
