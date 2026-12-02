@@ -13,7 +13,7 @@ export interface DocsRecentItem {
 /** Dated article list. Plain links stay in the server HTML. */
 export default function DocsRecent({items, empty = '暂无已发布文档'}: {items: DocsRecentItem[]; empty?: string}) {
   if (items.length === 0) return <p className="docs-index__empty">{empty}</p>;
-  return <Timeline className="docs-index__recent" aria-label="最近更新" data-docs-recent density="compact" itemAlign="center" size="sm">
+  return <Timeline className="docs-index__recent" aria-label="最近更新" data-docs-recent data-book-island density="compact" itemAlign="center" size="sm">
     {items.map((item) => <Timeline.Item key={item.href}>
       <Timeline.Marker />
       <Timeline.Content>

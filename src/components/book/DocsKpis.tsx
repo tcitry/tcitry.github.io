@@ -37,7 +37,7 @@ export default function DocsKpis({docCount, wordCount, sectionCount, newThisMont
   const month = change(newThisMonth, previousMonth);
   const window = change(recent30, previous30);
   const label = `共 ${docCount} 篇文档，${formatWords(wordCount)}，${sectionCount} 个专题，近 30 天 ${recent30} 篇`;
-  return <KPIGroup className="docs-index__kpis" aria-label={label} data-docs-kpis>
+  return <KPIGroup className="docs-index__kpis" aria-label={label} data-docs-kpis data-book-island>
     <Stat name="docs" title="文档" value={docCount} detail={`共 ${docCount} 篇文档`} trend={month.trend} trendText={`${month.text} 较上月`} />
     <Stat name="words" title="字数" value={wordCount} detail={formatReading(wordCount)} />
     <Stat name="topics" title="专题" value={sectionCount} detail={`${sectionCount} 个专题`} />

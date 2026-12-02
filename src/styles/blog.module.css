@@ -16,6 +16,12 @@
     flex-basis: calc(100% - var(--book-menu-width) - var(--book-toc-width));
   }
 
+  /* A wide Agenda or chart must shrink inside the column instead of covering the TOC. */
+  .site:global(.book-type-timeline) > main > :global(.book-page),
+  .site:has(:global(.docs-index)) > main > :global(.book-page) {
+    min-width: 0;
+  }
+
   .site:global(.book-kind-section.book-type-weekly) > main > :global(.book-page) {
     flex-grow: 1;
     flex-basis: calc(100% - var(--book-menu-width));

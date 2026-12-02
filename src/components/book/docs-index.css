@@ -1,6 +1,8 @@
 /* Knowledge-base index. Typography carries the page; borders stay hairline. */
 .docs-index {
   container-type: inline-size;
+  min-width: 0;
+  max-width: 100%;
   --docs-foreground: var(--body-font-color, black);
   --docs-background: var(--body-background, white);
   --radius: 0.5rem;
@@ -16,6 +18,16 @@
   --separator: color-mix(in srgb, dimgray 32%, transparent);
   --border: var(--separator);
   --accent: var(--color-link, #0055bb);
+  --spacing: 0.25rem;
+  --radius: 0.5rem;
+  --radius-2xl: calc(var(--radius) * 2);
+  --radius-3xl: calc(var(--radius) * 3);
+  --default: color-mix(in srgb, var(--docs-foreground) 8%, var(--docs-background));
+  --default-foreground: var(--docs-foreground);
+  --segment: var(--docs-background);
+  --segment-foreground: var(--docs-foreground);
+  --shadow-surface: var(--surface-shadow);
+  --cursor-interactive: pointer;
   --color-muted: var(--muted);
   --color-separator: var(--separator);
   --color-border: var(--border);
@@ -151,8 +163,11 @@
 .docs-index__chart-fallback,
 .docs-index__bars,
 .docs-index__bars-fallback {
+  min-width: 0;
+  max-width: 100%;
   min-height: 220px;
   margin-top: 0.35rem;
+  overflow-x: auto;
 }
 
 .docs-index__filters {
