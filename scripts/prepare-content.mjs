@@ -9,6 +9,7 @@ import { collectSources, publicSources, matchLegacySources, asList, lowerKeys, g
 import { createLegacyMarkdownRenderer, createReferenceResolver, transformLegacyMarkdown, plainText } from '../src/lib/markdown.mjs';
 import { prepareMdx, syncMdxModules } from './lib/mdx-content.mjs';
 import { adoptDocsFolderParents } from './lib/docs-folders.mjs';
+import { relocateLeadingDisclaimers } from '../src/lib/editorial-disclaimer.mjs';
 
 const siteRoot = fileURLToPath(new URL('../', import.meta.url));
 const blogRoot = path.resolve(process.env.BLOG_DIR || path.join(homedir(), 'Blog'));
@@ -116,7 +117,8 @@ let renderedCount = 0;
 const mdxModules = [];
 for (const page of pages) {
   const sourceNames = page.params.compatibilitySources || (page.source ? [page.source] : []);
-  const body = sourceNames.map((source) => sources.get(source)?.body ?? '').filter(Boolean).join('\n\n');
+  const sourceBody = sourceNames.map((source) => sources.get(source)?.body ?? '').filter(Boolean).join('\n\n');
+  const body = relocateLeadingDisclaimers(sourceBody);
   const pageWarnings = [];
   let mdx;
   try { if (/\.mdx$/i.test(page.source)) mdx = prepareMdx(body, page.source, resolve, pageWarnings); }

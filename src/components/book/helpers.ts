@@ -49,13 +49,14 @@ export function includesDirectoryLabel(title: string, label: string): boolean {
  * `<title>` and the mobile header. SEO.astro renders this string as-is and does not append the site name,
  * so callers must not add another " — LYon's Blog" suffix.
  * Docs articles lead with the article title. Generic index titles keep the directory first.
+ * A docs section root uses its front matter title. The sidebar keeps `linkTitle` via `bookTitle`.
  */
 export function headTitle(page: ContentPage): string {
   const parts = page.source.replaceAll('\\', '/').split('/');
   const filename = (parts.pop() || '').replace(/\.(?:md|mdx)$/i, '');
   const directoryLabel = titleCase(parts[parts.length - 1] || '');
   if (page.type === 'docs' && page.source) {
-    if (page.kind === 'section') return directoryLabel;
+    if (page.kind === 'section') return page.title.trim() || directoryLabel;
     const articleTitle = page.title.trim();
     if (!articleTitle) return titleCase(filename);
     if (!directoryLabel || includesDirectoryLabel(articleTitle, directoryLabel)) return articleTitle;

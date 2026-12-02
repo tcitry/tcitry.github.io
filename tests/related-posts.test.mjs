@@ -6,7 +6,7 @@ const result = await build({
   entryPoints: [new URL('../src/lib/related-posts.ts', import.meta.url).pathname],
   bundle: true, platform: 'node', format: 'esm', write: false,
 });
-const { getRelatedPosts, getRelatedPostsAnchor } = await import(
+const { getRelatedPosts, getRelatedPostsAnchor, relatedFeedHref } = await import(
   'data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64')
 );
 const post = (id, overrides = {}) => ({
@@ -41,7 +41,7 @@ test('specific shared subjects rank above a common tag when overlap counts tie',
   const life = Array.from({ length: 7 }, (_, i) => post(`life-${i}`, { tags: ['Life'], date: '2026-01-01' }));
   const related = getRelatedPosts(current, [...life, blog]);
   assert.equal(related[0].id, 'blog', 'A recent general-interest article must not displace the specific shared topic');
-  assert.equal(related.length, 6);
+  assert.equal(related.length, 8);
 });
 
 test('topic spelling is normalized and repeated tags do not inflate relevance', () => {
@@ -51,30 +51,49 @@ test('topic spelling is normalized and repeated tags do not inflate relevance', 
   assert.deepEqual(getRelatedPosts(current, [repeated, both]).map((p) => p.id), ['both', 'repeated']);
 });
 
-test('only public posts are eligible, including posts stored inside docs', () => {
+test('public posts and docs are eligible, including posts stored inside docs', () => {
   const current = post('current');
+  const docs = post('docs', { type: 'docs', url: '/docs/Git/hooks/' });
   const excluded = [
-    current, post('same-url', { url: current.url }), post('docs', { type: 'docs' }),
+    current, post('same-url', { url: current.url }),
     post('section', { kind: 'section' }), post('hidden', { hidden: true }),
     post('draft', { params: { draft: true } }), post('string-draft', { params: { draft: 'true' } }),
     post('redirect', { redirect: true }),
   ];
   const visible = post('nested', { section: 'docs' });
-  assert.deepEqual(getRelatedPosts(current, [...excluded, visible]), [visible]);
-  for (const page of excluded.filter((p) => p !== current && p.url !== current.url)) {
+  assert.deepEqual(getRelatedPosts(current, [...excluded, visible, docs]).map((item) => item.id), ['docs', 'nested']);
+  for (const page of excluded.filter((item) => item !== current && item.url !== current.url)) {
     assert.deepEqual(getRelatedPosts(page, [visible]), [], `No related section for ${page.id}`);
   }
 });
 
-test('recommendations use six or four distinct articles, retaining smaller relevant sets', () => {
+test('docs pages recommend shared topics first, then the same top-level section', () => {
+  const current = post('rate', { type: 'docs', url: '/docs/Cloudflare/rate/', tags: ['Workers'], date: '2024-01-01' });
+  const topic = post('workers-post', { url: '/posts/workers/', tags: ['Workers'], date: '2020-01-01' });
+  const sibling = post('durable', { type: 'docs', url: '/docs/Cloudflare/durable/', tags: ['Durable'], date: '2026-01-01' });
+  const apple = post('swift', { type: 'docs', url: '/docs/Apple/SwiftUI/view/', tags: ['SwiftUI'] });
+  const app = post('privacy', { type: 'docs', url: '/docs/App/privacy/', tags: ['Privacy'] });
+  assert.deepEqual(getRelatedPosts(current, [apple, app, sibling, topic]).map((item) => item.id), ['workers-post', 'durable']);
+  const untagged = post('overview', { type: 'docs', url: '/docs/Cloudflare/overview/', tags: [] });
+  assert.deepEqual(getRelatedPosts(untagged, [sibling, apple, app]).map((item) => item.id), ['durable']);
+  assert.deepEqual(getRelatedPosts(apple, [app, sibling]).map((item) => item.id), []);
+});
+
+test('recommendations keep up to eight distinct documents', () => {
   const current = post('current');
-  for (const [available, expected] of [[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 4], [6, 6], [7, 6], [8, 6]]) {
+  for (const [available, expected] of [[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7], [8, 8], [9, 8]]) {
     const candidates = Array.from({ length: available }, (_, i) => post(`post-${i}`));
     const duplicates = candidates.map((item, i) => post(`duplicate-${i}`, { url: item.url }));
     const related = getRelatedPosts(current, [...candidates, ...duplicates]);
     assert.equal(related.length, expected, `${available} unique candidates`);
     assert.equal(new Set(related.map((p) => p.url)).size, expected, 'Count unique URLs before choosing the grid size');
   }
+});
+
+test('article footers link to the section feed', () => {
+  assert.equal(relatedFeedHref(post('note')), '/posts/index.xml');
+  assert.equal(relatedFeedHref(post('doc', { type: 'docs' })), '/docs/index.xml');
+  assert.equal(relatedFeedHref(post('week', { type: 'weekly' })), '/weekly/index.xml');
 });
 
 test('the related section anchor does not shadow an existing article heading', () => {

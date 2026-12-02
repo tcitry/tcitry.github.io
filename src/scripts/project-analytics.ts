@@ -1,5 +1,5 @@
-import {analyticsEnabled, flushAnalytics, trackEvent} from '../lib/analytics';
-import {recognizedProject} from '../lib/project-analytics';
+import {analyticsEnabled, flushAnalytics, trackEvent, trackReferralClick} from '../lib/analytics';
+import {recognizedProject, referralClickSource} from '../lib/project-analytics';
 
 /** Called after Sentry initialization; all selectors describe public project links. */
 export function setupProjectAnalytics(): void {
@@ -48,6 +48,17 @@ export function setupProjectAnalytics(): void {
     };
     document.addEventListener('click', clicked);
     document.addEventListener('auxclick', clicked);
+    const referral = (event: MouseEvent) => {
+      if (!event.isTrusted || event.defaultPrevented || (event.type === 'click' ? event.button !== 0 : event.button !== 1)) return;
+      const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
+      if (!link) return;
+      const source = referralClickSource(link.href);
+      if (!source) return;
+      trackReferralClick(source, link.href);
+      flushAnalytics();
+    };
+    document.addEventListener('click', referral);
+    document.addEventListener('auxclick', referral);
     document.addEventListener('visibilitychange', () => {
       for (const link of timers.keys()) cancel(link);
       if (document.visibilityState === 'hidden') flushAnalytics();

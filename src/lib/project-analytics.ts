@@ -18,6 +18,19 @@ export function projectIdFromHref(href: string): string | undefined {
   }
 }
 
+/** RSS feeds, the HeroUI referral link, and the astro-book repository. */
+export function referralClickSource(href: string, base = 'https://yindongliang.com'): 'rss' | 'heroui' | 'github' | undefined {
+  try {
+    const url = new URL(href, base);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return;
+    const path = url.pathname.replace(/\/+$/, '') || '/';
+    if (url.hostname === 'link.heroui.com' && path === '/2bA2quF') return 'heroui';
+    if (url.hostname === 'github.com' && path === '/tcitry/astro-book') return 'github';
+    const local = url.hostname === new URL(base).hostname || siteHosts.has(url.hostname);
+    if (local && (path === '/index.xml' || path.endsWith('/index.xml'))) return 'rss';
+  } catch { return; }
+}
+
 /** Only recognize owned/contributed projects, never arbitrary outbound references. */
 export function recognizedProject(href: string): string | undefined {
   const id = projectIdFromHref(href);

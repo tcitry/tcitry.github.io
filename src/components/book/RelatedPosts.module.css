@@ -9,6 +9,13 @@
   margin: 0 0 1rem;
 }
 
+.subscribe {
+  margin: 1rem 0 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
 .related .cards {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

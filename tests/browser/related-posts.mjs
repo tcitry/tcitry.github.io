@@ -29,7 +29,7 @@ try {
         const related = page.locator('section[data-related-posts]');
         assert.equal(await related.count(), 1, `${label}: one related section`);
         assert.equal(await related.isVisible(), true, `${label}: related content is server rendered`);
-        assert.equal(await related.getByRole('heading', { level: 2, name: '相关阅读', exact: true }).count(), 1);
+        assert.equal(await related.getByRole('heading', { level: 2, name: '相关文档', exact: true }).count(), 1);
         const anchor = await related.getAttribute('id');
         assert.ok(anchor, `${label}: section has a native anchor`);
         assert.equal(await page.locator('[id]').evaluateAll((elements, id) => elements.filter((element) => element.id === id).length, anchor), 1,
@@ -37,7 +37,10 @@ try {
 
         const links = related.locator('a[data-related-post-link]');
         const count = await links.count();
-        assert.ok(count >= 1 && count <= 6 && count !== 5, `${label}: displays six or four recommendations, or a smaller relevant set`);
+        assert.ok(count >= 1 && count <= 8, `${label}: displays up to eight document recommendations`);
+        const feed = related.locator('a[data-related-rss]');
+        assert.equal(await feed.count(), 1, `${label}: one RSS link`);
+        assert.equal(await feed.getAttribute('href'), '/posts/index.xml');
         const destinations = [];
         for (const link of await links.all()) {
           assert.equal(await link.isVisible(), true, `${label}: recommendation link is visible`);
