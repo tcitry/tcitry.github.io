@@ -23,7 +23,7 @@ const [{default: DocsKpis}, {default: DocsRecent}] = await Promise.all([
 
 const kpis = renderToStaticMarkup(createElement(DocsKpis, {docCount: 13, wordCount: 24000, sectionCount: 7, newThisMonth: 2, previousMonth: 1, recent30: 3, previous30: 1}));
 const recent = renderToStaticMarkup(createElement(DocsRecent, {items: [
-  {href: '/docs/AI/agents/', title: 'Agent 运行时', date: '2026-12-01', section: 'AI'},
+  {href: '/docs/AI/agents/', title: 'Agent 运行时', date: '2026-12-01', section: 'AI', words: 495, minutes: 2},
   {href: '/docs/%22Linux%22/shell/', title: '<img alt="x">', date: '2026-10-15', section: 'Linux'},
 ]}));
 const empty = renderToStaticMarkup(createElement(DocsRecent, {items: []}));
@@ -54,7 +54,16 @@ test('recent docs render as a timeline of working links', () => {
   assert.match(recent, /href="\/docs\/AI\/agents\/"/);
   assert.match(recent, />Agent 运行时</);
   assert.match(recent, /dateTime="2026-12-01"/);
+  assert.match(recent, /timeline--sm/);
+  assert.match(recent, /timeline--compact/);
+  assert.match(recent, /timeline__item--align-center/);
+  assert.match(recent, /data-book-island/);
+  assert.match(recent, /chip--sm/);
+  assert.match(recent, /chip--soft/);
   assert.match(recent, /data-docs-pill/);
+  assert.match(recent, /data-docs-words/);
+  assert.match(recent, /495 字 · 2 分钟/);
+  assert.doesNotMatch(recent, /docs-index__recent/);
   assert.match(recent, />Linux</);
   assert.match(recent, /&lt;img alt=&quot;x&quot;&gt;/);
   assert.doesNotMatch(recent, /<img alt="x">/);

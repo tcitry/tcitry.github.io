@@ -24,6 +24,12 @@
   --radius-3xl: calc(var(--radius) * 3);
   --default: color-mix(in srgb, var(--docs-foreground) 8%, var(--docs-background));
   --default-foreground: var(--docs-foreground);
+  /* Chip soft reads these. The official theme defines them; this page only overrides --default. */
+  --default-soft: color-mix(in oklab, var(--default) 50%, transparent);
+  --default-soft-foreground: var(--default-foreground);
+  --default-soft-hover: color-mix(in oklab, var(--default) 60%, transparent);
+  --color-default-soft: var(--default-soft);
+  --color-default-soft-foreground: var(--default-soft-foreground);
   --segment: var(--docs-background);
   --segment-foreground: var(--docs-foreground);
   --shadow-surface: var(--surface-shadow);
@@ -40,9 +46,6 @@
 .docs-index__empty,
 .docs-index__chart-caption,
 .docs-index__legend,
-.docs-index__recent time,
-.docs-index__meta,
-.docs-index__section,
 .docs-index .kpi__title,
 .docs-index .kpi__footer {
   color: dimgray;
@@ -224,41 +227,6 @@
   margin: 0 0 1.75rem;
 }
 
-.markdown.docs-index ol.docs-index__recent {
-  list-style: none;
-  margin: 0.35rem 0 0;
-  padding: 0;
-  --timeline-item-gap: 0.55rem;
-  --timeline-marker-size: 0.45rem;
-  --timeline-rail-width: 0.85rem;
-  --timeline-gap: 0.65rem;
-}
-
-.docs-index__recent-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 0.7rem;
-  row-gap: 0.15rem;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-}
-
-.docs-index__recent time {
-  font-size: small;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.docs-index__section {
-  border: 1px solid color-mix(in srgb, currentColor 42%, transparent);
-  border-radius: 999px;
-  padding: 0 0.45rem;
-  font-size: 0.75rem;
-  line-height: 1.5;
-}
-
 .docs-index__empty {
   margin: 0;
   font-size: small;
@@ -275,9 +243,6 @@
 html.dark .docs-index__empty,
 html.dark .docs-index__chart-caption,
 html.dark .docs-index__legend,
-html.dark .docs-index__recent time,
-html.dark .docs-index__meta,
-html.dark .docs-index__section,
 html.dark .docs-index .kpi__title,
 html.dark .docs-index .kpi__footer {
   color: #a0a0a0;

@@ -2,6 +2,7 @@
 @reference "../../styles/tailwind.css";
 @import "@heroui/styles/components/card.css" layer(components);
 @import "@heroui/styles/components/chip.css" layer(components);
+@import "@heroui/styles/components/link.css" layer(components);
 @import "@heroui-pro/react/css/components/kpi.css" layer(components);
 @import "@heroui-pro/react/css/components/kpi-group.css" layer(components);
 @import "@heroui-pro/react/css/components/number-value.css" layer(components);
