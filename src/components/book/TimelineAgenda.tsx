@@ -62,7 +62,7 @@ function TimelineAgendaCalendar({events, focus}: {events: TimelineAgendaEvent[];
   return <div ref={setPortal} className="timeline-agenda" data-timeline-agenda data-book-island data-agenda-focus={`${focus.year}-${String(focus.month).padStart(2, '0')}`}>
     <Agenda {...agenda}>
       <Agenda.Header>
-        {/* Month label stays an h2. TimelineView owns the only page h1. */}
+        {/* Month label stays an h2. TimelineHeader owns the only page h1. */}
         <h2 className={agenda.slots.heading()} data-slot="agenda-heading">{agenda.heading}</h2>
         <Agenda.Navigation>
           <Agenda.NavButton slot="previous" />

@@ -18,10 +18,14 @@ import {getTimelinePresentation, hubLinkLabel, markHubRelatedCaption, markTimeli
 import './ContentSections.css';
 import styles from './ContentSections.module.css';
 
-export interface TimelineViewProps {
-  items: TimelineItem[];
+export interface TimelineHeaderProps {
   years?: {label: string; value: string}[];
   selected?: string;
+}
+
+export interface TimelineViewProps {
+  items: TimelineItem[];
+  year?: string;
 }
 
 const eventIcons: Record<TimelineKind, typeof Pin> = {
@@ -29,11 +33,8 @@ const eventIcons: Record<TimelineKind, typeof Pin> = {
   repository: CodePullRequest, media: Play, image: Picture, code: Code, link: Link, note: FileText,
 };
 
-/** Render only on the server: authored HTML remains owned by Book's enhancements. */
-export default function TimelineView({items, years = [], selected}: TimelineViewProps) {
-  const year = years.find((item) => item.value === selected)?.label;
-
-  return <section className={styles.section} data-content-collection="timeline" aria-label="时间线">
+export function TimelineHeader({years = [], selected}: TimelineHeaderProps) {
+  return <div className={styles.section}>
     <header className={styles.header} data-book-island>
       <div>
         <h1 className={styles.title}>Timeline</h1>
@@ -46,6 +47,12 @@ export default function TimelineView({items, years = [], selected}: TimelineView
         </NativeSelect.Trigger>
       </NativeSelect>}
     </header>
+  </div>;
+}
+
+/** Render only on the server: authored HTML remains owned by Book's enhancements. */
+export default function TimelineView({items, year}: TimelineViewProps) {
+  return <section className={styles.section} data-content-collection="timeline" aria-label="时间线">
     <p className={styles.count} data-book-island>{items.length} 组记录</p>
     <Timeline className={styles.timeline} axis="center" placement="end" size="sm" aria-label={year ? `${year} 年记录` : '日期记录'}>
       {items.map((item, index) => {
