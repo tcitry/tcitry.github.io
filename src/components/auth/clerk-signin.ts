@@ -16,8 +16,11 @@ export function panelClerkRedirect() {
     forceRedirectUrl: currentPage,
     signUpForceRedirectUrl: currentPage,
     withSignUp: true,
-    // Clerk owns the popup, callback messages, session activation and navigation.
-    oauthFlow: 'popup' as const,
+    // Full-page OAuth. A popup finishes on the Account Portal callback and
+    // postMessages the opener; Safari ITP often nulls window.opener after the
+    // Google hop, and Comet blocks that third-party script. Redirect keeps the
+    // modal as the entry and returns this tab to forceRedirectUrl.
+    oauthFlow: 'redirect' as const,
   };
 }
 
