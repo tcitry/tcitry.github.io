@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
+import Cloud from '@gravity-ui/icons/Cloud';
+import Code from '@gravity-ui/icons/Code';
+import CodePullRequest from '@gravity-ui/icons/CodePullRequest';
+import Cpu from '@gravity-ui/icons/Cpu';
+import FileText from '@gravity-ui/icons/FileText';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 
@@ -25,6 +30,15 @@ const kpis = renderToStaticMarkup(createElement(DocsKpis, {docCount: 13, wordCou
 const recent = renderToStaticMarkup(createElement(DocsRecent, {items: [
   {href: '/docs/AI/agents/', title: 'Agent 运行时', date: '2026-12-01', section: 'AI', words: 495, minutes: 2},
   {href: '/docs/%22Linux%22/shell/', title: '<img alt="x">', date: '2026-10-15', section: 'Linux'},
+]}));
+const iconMapping = renderToStaticMarkup(createElement(DocsRecent, {items: [
+  {href: '/docs/AI/', title: 'AI', date: '', section: 'AI'},
+  {href: '/docs/Frontend/', title: 'Frontend', date: '', section: 'Frontend'},
+  {href: '/docs/Git/', title: 'Git', date: '', section: 'Git'},
+  {href: '/docs/Cloudflare/', title: 'Cloudflare', date: '', section: 'Cloudflare'},
+  {href: '/docs/Unknown/', title: 'Unknown', date: '', section: 'Unknown'},
+  {href: '/docs/constructor/', title: 'constructor', date: '', section: 'constructor'},
+  {href: '/docs/toString/', title: 'toString', date: '', section: 'toString'},
 ]}));
 const empty = renderToStaticMarkup(createElement(DocsRecent, {items: []}));
 
@@ -59,6 +73,7 @@ test('recent docs render as a timeline of working links', () => {
   assert.match(recent, /timeline__item--align-center/);
   assert.match(recent, /timeline__content flex flex-row flex-wrap items-center gap-1/);
   assert.match(recent, /max-w-full text-xs leading-tight whitespace-normal/);
+  assert.match(recent, /no-underline hover:underline decoration-muted\/50 decoration-1 underline-offset-4/);
   assert.match(recent, /leading-tight/);
   assert.match(recent, /leading-snug/);
   assert.doesNotMatch(recent, /mt-1|leading-5/);
@@ -74,4 +89,11 @@ test('recent docs render as a timeline of working links', () => {
   assert.doesNotMatch(recent, /<img alt="x">/);
   assert.match(empty, /暂无已发布文档/);
   assert.doesNotMatch(empty, /data-docs-recent/);
+});
+
+test('recent docs use section icons with a generic fallback', () => {
+  const icons = Array.from(iconMapping.matchAll(/<svg\b[^>]*>[\s\S]*?<\/svg>/g), ([svg]) => svg);
+  const expected = [Cpu, Code, CodePullRequest, Cloud, FileText, FileText, FileText].map((Icon) => renderToStaticMarkup(createElement(Icon)));
+  assert.equal(new Set(icons.slice(0, 4)).size, 4);
+  assert.deepEqual(icons, expected);
 });
