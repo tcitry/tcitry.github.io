@@ -20,6 +20,23 @@ export function validateHistory(history) {
   return history;
 }
 
+// Only feeds named in the reviewed migration policy extend the HTML route
+// inventory. Verify exact published RSS files instead of redirecting to HTML.
+export async function migrationRoutes(htmlRoutes, policy, output) {
+  const feeds = new Set();
+  for (const [from, { to }] of Object.entries(policy.redirects)) {
+    if (!from.endsWith('/index.xml') && !to.endsWith('/index.xml')) continue;
+    publicPath(from); publicPath(to);
+    assert.ok(from.endsWith('/index.xml') && to.endsWith('/index.xml'), `Feed migrations must preserve RSS: ${from}`);
+    assert.ok(!/%2f|%5c/i.test(to), `Invalid encoded feed path separator: ${to}`);
+    const file = path.join(output, decodeURIComponent(to));
+    const xml = await readFile(file, 'utf8');
+    assert.match(xml, /<rss\b/, `Migration destination must be an RSS feed: ${to}`);
+    feeds.add(to);
+  }
+  return [...htmlRoutes, ...[...feeds].map(url => ({ url }))];
+}
+
 // No private source names, titles or content revisions enter this public artifact.
 export function routeLifecycle(routes, aliases, policy, baseline) {
   validateHistory(baseline);

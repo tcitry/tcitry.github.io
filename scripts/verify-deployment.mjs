@@ -538,6 +538,8 @@ async function main() {
   const automatic = Object.entries(workerRules).filter(([from]) => !staticSources.has(from))
     .map(([from, to]) => ({ from, to, status: 301 }));
   const acceptanceSources = new Set(['/docs/apple/swiftui/method/allowshittesting', '/docs/Xcode/SwiftUI/View/Grid/', '/docs/Xcode/SwiftUI/View/Grid']);
+  const migrationPolicy = JSON.parse(await readFile(path.join(root, 'scripts/route-migrations.json'), 'utf8'));
+  for (const from of Object.keys(migrationPolicy.redirects)) acceptanceSources.add(from);
   const workerSample = values['all-routes'] ? automatic : automatic.filter(({ from }, i) => acceptanceSources.has(from) || i % Math.ceil(automatic.length / 12) === 0);
   const checkedRedirects = localPreview ? [] : [...redirects, ...workerSample];
   await batches(checkedRedirects, async ({ from, to, status }) => {
@@ -545,7 +547,12 @@ async function main() {
     assert.ok(response.headers.get('location'), `Redirect Location missing: ${from}`);
     assert.equal(new URL(response.headers.get('location'), origin).href, new URL(assetPathname(to), origin).href, `Redirect target: ${from}`);
     const destination = await request(assetPathname(to)); assert.equal(destination.status, 200, `Redirect destination missing: ${to}`);
-    assertCanonical(destination.body, to); assertHtmlIndexing(destination.body, environment, to, indexingContext(to)); assertHeaderIndexing(destination.headers.get('x-robots-tag'), environment, to, indexingContext(to));
+    if (to.endsWith('/index.xml')) {
+      assert.match(destination.body, /<rss\b/, `Redirect destination must be an RSS feed: ${to}`);
+      assertXMLSiteURLs(destination.body, to);
+    } else {
+      assertCanonical(destination.body, to); assertHtmlIndexing(destination.body, environment, to, indexingContext(to)); assertHeaderIndexing(destination.headers.get('x-robots-tag'), environment, to, indexingContext(to));
+    }
   }, 'Legacy and Worker redirects');
   if (!localPreview) {
     await batches(Object.entries(retirements), async ([from, status]) => {

@@ -74,6 +74,20 @@ test('Worker returns one 301 with canonical escaping and preserves queries for G
   assert.equal(routeRedirectResponse(new Request('https://example.com/docs/c-c%2b%2b/系统/'), workerRules).status, 301);
 });
 
+test('explicit file migrations preserve the pathname and query', () => {
+  const feed = '/docs/Apple/SwiftUI/Data/index.xml';
+  const oldFeed = '/docs/Apple/SwiftUI/Modal-Data/index.xml';
+  const oldMarkdown = '/docs/Old%20URL.md';
+  const { workerRules } = generateRouteRedirects([{ url: feed }, { url: hit }], [], [
+    [oldFeed, feed], [oldMarkdown, hit],
+  ]);
+  assert.deepEqual(Object.entries(workerRules).filter(([from]) => from.endsWith('.xml') || from.includes('.md')), [
+    [oldFeed, feed], [oldMarkdown, hit],
+  ]);
+  assert.equal(routeRedirectResponse(new Request(`https://example.com${oldFeed}?reader=1`), workerRules).headers.get('location'), `${feed}?reader=1`);
+  assert.equal(routeRedirectResponse(new Request(`https://example.com${oldFeed}/`), workerRules), null);
+});
+
 test('Worker leaves canonical, missing, malformed, inherited and non-read requests to assets', () => {
   const { workerRules } = generate([hit]);
   for (const url of [hit, '/docs/apple/missing/', '/docs/%invalid/', '/constructor', '/__proto__']) {
