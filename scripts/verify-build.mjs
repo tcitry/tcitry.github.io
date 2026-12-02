@@ -9,7 +9,7 @@ import { buildDocsNavigation, scopeDocsNavigation } from '../src/lib/docs-naviga
 import { displayDate, hasAuthoredHtml, sidebarLinkKeys } from '../src/components/book/helpers.ts';
 import { assertDocsSidebarScope } from './lib/docs-sidebar.mjs';
 import { generateRouteRedirects } from './route-redirects.mjs';
-import { publishedRouteHistory, routeLifecycle } from './route-lifecycle.mjs';
+import { publishedRouteHistory, routeLifecycle, migrationRoutes } from './route-lifecycle.mjs';
 import { publicHtmlRoutes } from './canonical-links.mjs';
 import { assertCanonical, assertComments, assertSitemapLocations, canonicalLinks, caseVariantDirectoryConflicts, sitemapLocations, assertPageIndexing, assertRecentUpdates, assertRobotsPolicy, assertXMLSiteURLs, assetReferences, parseRedirects, removedAuthRoutes } from './verify-deployment.mjs';
 import { docsSectionOverviewRedirects, emptyDocsSectionShellPaths, resolveDocsSectionRedirect } from '../src/lib/docs-section-shells.mjs';
@@ -291,14 +291,15 @@ const policy = JSON.parse(await readFile(path.join(root, 'scripts/route-migratio
 const allPublicRoutes = await publicHtmlRoutes(output);
 const history = environment === 'production' ? await publishedRouteHistory() : baseline.history;
 const shellRedirects = docsSectionRedirectPlan(content.pages);
-const lifecycle = routeLifecycle(allPublicRoutes, [...content.pages.flatMap(page => page.aliases.map(alias => [alias, page.url])), ['/page/1/', '/'], ...collapsedListingAliases(history.paths, allPublicRoutes.map(route => route.url)), ...shellRedirects.aliases], policy, history);
+const lifecycleRoutes = await migrationRoutes(allPublicRoutes, policy, output);
+const lifecycle = routeLifecycle(lifecycleRoutes, [...content.pages.flatMap(page => page.aliases.map(alias => [alias, page.url])), ['/page/1/', '/'], ...collapsedListingAliases(history.paths, allPublicRoutes.map(route => route.url)), ...shellRedirects.aliases], policy, history);
 assert.deepEqual(JSON.parse(await readFile(path.join(output, 'route-history.json'), 'utf8')), lifecycle.history, 'Route history must retain every previously published URL');
 assert.deepEqual(JSON.parse(await readFile(path.join(output, 'route-retirements.json'), 'utf8')), lifecycle.retired, 'Retired HTTP statuses must match the reviewed policy');
-const expectedRedirects = generateRouteRedirects(allPublicRoutes, lifecycle.aliases, [...lifecycle.migrations, ...shellRedirects.workerExtras], lifecycle.retired);
+const expectedRedirects = generateRouteRedirects(lifecycleRoutes, lifecycle.aliases, [...lifecycle.migrations, ...shellRedirects.workerExtras], lifecycle.retired);
 assert.deepEqual(redirects, expectedRedirects.staticRules, 'Static aliases must match the current route table');
 assert.deepEqual(workerRules, expectedRedirects.workerRules, 'Worker redirects must match the current route table');
 const workerRedirects = Object.entries(workerRules).map(([from, to]) => ({ from, to, status: 301 }));
-const publicRoutes = new Set(allPublicRoutes.map(route => assetPathname(route.url)));
+const publicRoutes = new Set(lifecycleRoutes.map(route => assetPathname(route.url)));
 const missing = [...legacyURLs].filter(url => !publicRoutes.has(assetPathname(url)) && !Object.hasOwn(workerRules, assetPathname(url)) && !Object.hasOwn(lifecycle.retired, assetPathname(url)));
 assert.deepEqual(missing, [], 'Every original public route must remain available or explicitly retired');
 for (const { from, to } of workerRedirects) {

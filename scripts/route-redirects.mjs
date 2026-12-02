@@ -52,11 +52,12 @@ export function generateRouteRedirects(routes, aliases, migrations = [], retirem
 
   for (const [from, to] of migrations) {
     assert.ok(canonical.has(to), `Migration has no canonical destination: ${from}`);
-    const source = from === '/' ? from : from.replace(/\/$/, '') + '/';
+    const source = /\.[^/]+$/.test(from) ? from : from.replace(/\/$/, '') + '/';
     add(source, to);
     for (const variant of variants(source)) aliasSources.add(variant);
   }
   for (const url of canonical) {
+    if (!url.endsWith('/')) continue;
     const from = lowercaseRoute(url);
     if (from !== url) add(from, url);
     if (url.startsWith('/docs/Apple/')) add(url.replace('/docs/Apple/', '/docs/Xcode/'), url);
