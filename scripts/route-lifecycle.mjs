@@ -42,7 +42,9 @@ export function routeLifecycle(routes, aliases, policy, baseline) {
   }
   function resolve(from) {
     const seen = new Set();
-    let to = from;
+    // Callers may still pass a legacy spelling. Canonical routes and edges are
+    // stored with assetPathname, including `+`, `:`, `@` and spaces.
+    let to = assetPathname(from);
     while (!canonical.has(to)) {
       assert.ok(!seen.has(key(to)), `URL migration cycle: ${from}`);
       seen.add(key(to));

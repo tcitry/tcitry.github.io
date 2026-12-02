@@ -1,4 +1,5 @@
 import { canonicalPath } from './seo-indexing.mjs';
+import { assetPathname } from './public-url.mjs';
 
 /** Same visible-text check as `hasAuthoredHtml` in the sidebar helper. */
 function hasVisibleHtml(html) {
@@ -64,27 +65,33 @@ export function docsSectionOverviewTarget(page, pages) {
   return overviewCandidates(page, pages)[0]?.url || '';
 }
 
-/** `[sectionUrl, overviewUrl]` for empty shells that have a sibling overview page. */
+/** `[sectionUrl, overviewUrl]` in `assetPathname` form for empty shells that have a sibling overview page. */
 export function docsSectionOverviewRedirects(pages) {
   const pairs = [];
   for (const page of pages) {
     const target = docsSectionOverviewTarget(page, pages);
-    if (target) pairs.push([page.url, target]);
+    if (target) pairs.push([assetPathname(page.url), assetPathname(target)]);
   }
   return pairs;
 }
 
-/** Follow section-shell redirects to the overview URL. Other URLs pass through. */
+/**
+ * Follow section-shell redirects to the overview URL. Lookup accepts either the
+ * legacy spelling or the encoded public pathname. Other URLs pass through unchanged.
+ */
 export function resolveDocsSectionRedirect(url, pairs) {
-  const targets = pairs instanceof Map ? pairs : new Map(pairs);
+  const list = pairs instanceof Map ? [...pairs] : pairs;
+  const targets = new Map(list.map(([from, to]) => [assetPathname(from), assetPathname(to)]));
   const seen = new Set();
-  let current = url;
+  let current = assetPathname(url);
+  let redirected = false;
   while (targets.has(current)) {
     if (seen.has(current)) return current;
     seen.add(current);
+    redirected = true;
     current = targets.get(current);
   }
-  return current;
+  return redirected ? current : url;
 }
 
 /** Canonical paths of every empty docs section shell, with or without an overview sibling. */
@@ -92,7 +99,7 @@ export function emptyDocsSectionShellPaths(pages) {
   const paths = new Set();
   for (const page of pages) {
     if (!isEmptyDocsSectionShell(page)) continue;
-    paths.add(canonicalPath(page.url));
+    paths.add(assetPathname(canonicalPath(page.url)));
   }
   return paths;
 }
