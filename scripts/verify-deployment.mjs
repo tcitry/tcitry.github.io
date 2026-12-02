@@ -349,6 +349,19 @@ export async function waitForPublishedRelease({ origin, expected, fetchImpl = fe
   }, { attempts, delayMs, sleep: wait, onRetry });
 }
 
+/**
+ * A 200 HTML response is not proof the new upload is being served. After
+ * `/blog-release.json` switches, another colo can still return the previous
+ * document for a second or two, and `?verify=` does not miss that cache.
+ * Call this from the page retry so a stale docs sidebar is fetched again.
+ */
+export function assertPublishedHtmlPage(response, route, sidebar) {
+  assert.equal(response.status, 200, `Page status: ${route}`);
+  assert.match(response.headers.get('content-type') || '', /text\/html/i, `HTML content type: ${route}`);
+  if (sidebar) assertDocsSidebarScope(response.body, sidebar.expectedKeys, route);
+  return response;
+}
+
 export function assertComments(html, expected, route) {
   assert.ok(!/<script\b[^>]*src=["']https:\/\/giscus\.app\/client\.js/i.test(html), `Giscus must not be loaded: ${route}`);
   const markers = [...html.matchAll(/<section\b[^>]*\bdata-convex-comments(?=[\s=>])[^>]*>/gi)];
@@ -463,21 +476,16 @@ async function main() {
   });
   await batches([...selected], async route => {
     localPages.set(route, await readFile(path.join(dist, decodeURIComponent(route), 'index.html'), 'utf8'));
-    const response = await ready(assetPathname(route), response => {
-      assert.equal(response.status, 200, `Page status: ${route}`);
-      assert.match(response.headers.get('content-type') || '', /text\/html/i, `HTML content type: ${route}`);
-      return response;
-    });
+    const record = routeMap.get(route);
+    const sidebar = record ? { expectedKeys: sidebarLinkKeys(scopeDocsNavigation(docsNavigation, record)) } : undefined;
+    // Sidebar scope shares the status retry. The first 200 can still be the previous HTML.
+    const response = await ready(assetPathname(route), response => assertPublishedHtmlPage(response, route, sidebar));
     assertCanonical(response.body, route); assertHtmlIndexing(response.body, environment, route, indexingContext(route));
     if (!localPreview) assertHeaderIndexing(response.headers.get('x-robots-tag'), environment, route, indexingContext(route));
-    const record = routeMap.get(route);
     assertComments(response.body, record?.kind === 'page' && ['docs', 'posts', 'about', 'weekly', 'links'].includes(record.type), route);
     const page = content.pages.find(page => page.id === record?.id);
     for (const feature of ['data-blog-code-language=', 'class="katex"', 'class="mermaid"']) if (page?.html.includes(feature)) assert.ok(response.body.includes(feature), `Rendered feature missing (${feature}): ${route}`);
-    if (record) {
-      assertDocsSidebarScope(response.body, sidebarLinkKeys(scopeDocsNavigation(docsNavigation, record)), route);
-      assert.doesNotMatch(response.body, /data-docs-related/, `Docs related nav must be gone: ${route}`);
-    }
+    if (record) assert.doesNotMatch(response.body, /data-docs-related/, `Docs related nav must be gone: ${route}`);
   }, 'Pages');
   const lab = results.get('/labs/').body;
   for (const marker of ['astro-island', 'AgentReplay', 'SvelteCounter', 'data-blog-code-language=', 'data-book-code-disabled']) assert.ok(lab.includes(marker), `Lab renderer missing: ${marker}`);
