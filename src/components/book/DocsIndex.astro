@@ -1,6 +1,6 @@
 ---
 import type { ContentPage } from '../../lib/types';
-import { DOCS_INDEX_HEADINGS, buildDocsIndex, renderDocsActivityTable, renderDocsIntro, renderDocsTopics } from '../../lib/docs-index.mjs';
+import { buildDocsIndex, renderDocsActivityTable, renderDocsIntro } from '../../lib/docs-index.mjs';
 import DocsExplorer from './DocsExplorer';
 import DocsKpis from './DocsKpis';
 import './docs-index.css';
@@ -8,7 +8,6 @@ import './docs-index.css';
 interface Props { pages: ContentPage[] }
 const { pages } = Astro.props;
 const index = buildDocsIndex(pages);
-const [, topicsHeading] = DOCS_INDEX_HEADINGS;
 const explorer = {
   series: index.series,
   topics: index.topics,
@@ -23,9 +22,5 @@ const explorer = {
   <div data-pagefind-ignore>
     <Fragment set:html={renderDocsActivityTable(index.activity)} />
     <DocsExplorer client:load data={explorer} />
-    <section aria-labelledby={topicsHeading.slug}>
-      <h2 id={topicsHeading.slug}>{topicsHeading.text}</h2>
-      <div class="docs-index__topics" data-docs-topics set:html={renderDocsTopics(index.topics)} />
-    </section>
   </div>
 </article>

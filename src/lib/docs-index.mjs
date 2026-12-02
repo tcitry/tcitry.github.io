@@ -4,11 +4,9 @@ import { readingMinutes } from './reading-time.mjs';
 
 export const DOCS_INDEX_HEADINGS = [
   { depth: 2, slug: 'recent', text: '最近更新' },
-  { depth: 2, slug: 'topics', text: '专题导览' },
 ];
 
 const RECENT_LIMIT = 10;
-const TOPIC_PREVIEW_LIMIT = 3;
 const ACTIVITY_MONTHS = 12;
 
 /** The knowledge-base landing page exists only at the docs root. */
@@ -57,14 +55,6 @@ export function isDocsArticle(page) {
   if (!page || page.hidden || page.kind !== 'page') return false;
   if (typeof page.url !== 'string' || !page.url.startsWith('/docs/') || page.url === '/docs/') return false;
   return hasAuthoredHtml(page.html);
-}
-
-function isOverviewFile(source) {
-  return /(?:^|\/)00-overview\.mdx?$/i.test(String(source || ''));
-}
-
-function authoredSection(page) {
-  return Boolean(page && page.kind === 'section' && !page.hidden && hasAuthoredHtml(page.html));
 }
 
 function escapeHtml(value) {
@@ -230,8 +220,8 @@ function publishedBetween(facts, start, end) {
 /**
  * Landing-page model for `/docs/`. Topic order is the sidebar order.
  * A doc is counted in the top-level section named by its public URL, so
- * `/docs/App/` and `/docs/Apple/` stay apart. A collapse-only folder is not
- * given an href; the title links to a handwritten overview or a real article.
+ * `/docs/App/` and `/docs/Apple/` stay apart. Topic stats feed the
+ * distribution chart; the landing page does not render a topic guide.
  */
 export function buildDocsIndex(pages, now = new Date()) {
   const list = Array.isArray(pages) ? pages : [];
@@ -266,20 +256,13 @@ export function buildDocsIndex(pages, now = new Date()) {
 
   const topics = sectionNodes.map((node) => {
     const sorted = grouped.get(node.page.id).slice().sort(byUpdated);
-    const directOverview = node.children.map((child) => child.page).find((page) => isDocsArticle(page) && isOverviewFile(page.source));
-    const overview = directOverview || (authoredSection(node.page) ? node.page : null);
-    const href = safeHref(overview?.url || sorted[0]?.url);
-    const picks = sorted.filter((page) => page.id !== overview?.id).slice(0, TOPIC_PREVIEW_LIMIT);
     const topicWords = sorted.reduce((sum, page) => sum + wordsOf(page), 0);
     return {
       id: node.page.id,
       title: pageTitle(node.page),
-      href,
       count: sorted.length,
       words: topicWords,
       updated: sorted[0] ? dateText(updatedValue(sorted[0])) : '',
-      overview: overview && safeHref(overview.url) ? { href: safeHref(overview.url) } : null,
-      picks: picks.map((page) => ({ href: safeHref(page.url), title: pageTitle(page) })).filter((page) => page.href),
     };
   });
 
@@ -333,26 +316,8 @@ export function buildDocsIndex(pages, now = new Date()) {
   };
 }
 
-function renderTopic(topic) {
-  const title = escapeHtml(topic.title);
-  const heading = topic.href ? `<a href="${escapeHtml(topic.href)}">${title}</a>` : title;
-  const overview = topic.overview
-    ? `<p class="docs-index__overview"><a href="${escapeHtml(topic.overview.href)}" data-docs-overview>概览</a></p>`
-    : '';
-  const picks = topic.picks.map((page) => `<li><a href="${escapeHtml(page.href)}">${escapeHtml(page.title)}</a></li>`).join('');
-  return `<section class="docs-index__topic" data-docs-topic="${escapeHtml(topic.id)}">
-    <div class="docs-index__topic-head"><h3>${heading}</h3><p class="docs-index__count" data-docs-count>${topic.count} 篇</p></div>
-    ${overview}
-    ${picks ? `<ul class="docs-index__picks">${picks}</ul>` : ''}
-  </section>`;
-}
-
 export function renderDocsIntro(html) {
   return html ? `<div class="docs-index__intro">${html}</div>` : '';
-}
-
-export function renderDocsTopics(topics) {
-  return (Array.isArray(topics) ? topics : []).map(renderTopic).join('');
 }
 
 /** Screen-reader and no-JS companion for the area chart. Counts are our own integers. */
