@@ -21,4 +21,6 @@ test('timeline agenda uses the latest dated entry and stays read-only data', () 
   assert.match(source, /defaultView: 'month'/);
   assert.doesNotMatch(source, /onEventMove|onEventResize|onEventCreate/);
   assert.match(source, /scrollIntoView/);
+  assert.match(source, /<h2 className=\{agenda\.slots\.heading\(\)\} data-slot="agenda-heading">/);
+  assert.doesNotMatch(source, /Agenda\.Heading|<h1/);
 });
