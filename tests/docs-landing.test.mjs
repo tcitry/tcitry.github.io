@@ -57,6 +57,11 @@ test('recent docs render as a timeline of working links', () => {
   assert.match(recent, /timeline--sm/);
   assert.match(recent, /timeline--compact/);
   assert.match(recent, /timeline__item--align-center/);
+  assert.match(recent, /timeline__content flex flex-row flex-wrap items-center gap-1/);
+  assert.match(recent, /max-w-full text-xs leading-tight whitespace-normal/);
+  assert.match(recent, /leading-tight/);
+  assert.match(recent, /leading-snug/);
+  assert.doesNotMatch(recent, /mt-1|leading-5/);
   assert.match(recent, /data-book-island/);
   assert.match(recent, /chip--sm/);
   assert.match(recent, /chip--soft/);

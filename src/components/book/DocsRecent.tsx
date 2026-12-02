@@ -20,21 +20,15 @@ export default function DocsRecent({items, empty = '暂无已发布文档'}: {it
       <Timeline.Marker aria-hidden="true">
         <FileText />
       </Timeline.Marker>
-      <Timeline.Content>
-        <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-          <div className="min-w-0">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h3 className="text-foreground m-0 min-w-0 text-xs leading-5 font-medium">
-                <Link className="max-w-full text-xs whitespace-normal" href={item.href}>{item.title}</Link>
-              </h3>
-              {item.section ? <Chip size="sm" variant="soft" data-docs-pill>
-                <Chip.Label>{item.section}</Chip.Label>
-              </Chip> : null}
-            </div>
-            {item.words ? <p className="text-muted m-0 mt-1 text-xs leading-5" data-docs-words>{item.words} 字 · {item.minutes} 分钟</p> : null}
-          </div>
-          {item.date ? <time className="text-muted shrink-0 text-xs leading-5" dateTime={item.date}>{item.date}</time> : null}
-        </div>
+      <Timeline.Content className="flex flex-row flex-wrap items-center gap-1">
+        <h3 className="text-foreground m-0 min-w-0 text-xs leading-tight font-medium">
+          <Link className="max-w-full text-xs leading-tight whitespace-normal" href={item.href}>{item.title}</Link>
+        </h3>
+        {item.section ? <Chip size="sm" variant="soft" data-docs-pill>
+          <Chip.Label>{item.section}</Chip.Label>
+        </Chip> : null}
+        {item.words ? <p className="text-muted m-0 text-xs leading-snug" data-docs-words>{item.words} 字 · {item.minutes} 分钟</p> : null}
+        {item.date ? <time className="text-muted shrink-0 text-xs leading-tight sm:ml-auto" dateTime={item.date}>{item.date}</time> : null}
       </Timeline.Content>
     </Timeline.Item>)}
   </Timeline>;

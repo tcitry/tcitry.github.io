@@ -292,7 +292,7 @@ test('the root page is the only docs index and collapse-only folders stay unlink
   assert.doesNotMatch(landing, /专题导览|renderDocsTopics|docs-index__topics/);
   assert.doesNotMatch(styles, /docs-index__topics|docs-index__topic\b|docs-index__overview|docs-index__picks/);
   assert.match(styles, /\.docs-index__empty/);
-  assert.doesNotMatch(styles, /docs-index__recent|--timeline-marker-size/);
+  assert.doesNotMatch(styles, /docs-index__recent|--timeline-marker-size|\.timeline__(?:marker|connector|item)\b|--timeline-(?:marker|connector|item)(?:-size)?\s*:/);
   assert.match(styles, /--default-soft:/);
   assert.doesNotMatch(landing, /file-tree|kanban/);
   assert.match(insights, /@heroui-pro\/react\/css\/components\/kpi\.css/);
