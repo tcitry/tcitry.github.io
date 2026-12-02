@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import {
   assetReferences,
   assertNotFound,
+  assertPublishedHtmlPage,
   caseVariantDirectoryConflicts,
   assertPagefindEntryMatches,
   removedAuthRoutes,
@@ -79,6 +81,42 @@ test('published asset checks keep this release hashed files even when live HTML 
     livePage,
     '/_astro/BlogSearch.astro_astro_type_script_index_0_lang.D5_o2ke_.js',
   ].sort());
+});
+
+const archivesNav = (apple) => `<nav aria-label="主导航"><ul><li><a href="/archives/">Archives</a></li></ul><hr><ul><li><a href="/docs/">Docs</a></li><li>${apple}</li></ul></nav>`;
+const htmlResponse = (body, contentType = 'text/html; charset=utf-8') => ({
+  status: 200,
+  headers: new Headers({ 'content-type': contentType }),
+  body,
+});
+
+test('published page retry refetches a stale docs sidebar and still fails a real mismatch', async () => {
+  const expected = { expectedKeys: ['\nApple'] };
+  const stale = htmlResponse(archivesNav('<a href="/docs/Apple/">Apple</a>'));
+  const live = htmlResponse(archivesNav('<a role="button">Apple</a>'));
+  const bodies = [stale, live];
+  let hits = 0;
+  const response = await retryUntil(async () => {
+    const next = bodies[Math.min(hits, bodies.length - 1)];
+    hits += 1;
+    return assertPublishedHtmlPage(next, '/archives/', expected);
+  }, { attempts: 8, delayMs: 0, sleep: async () => {} });
+  assert.equal(hits, 2);
+  assert.equal(response.body, live.body);
+
+  await assert.rejects(() => retryUntil(async () => {
+    return assertPublishedHtmlPage(stale, '/archives/', expected);
+  }, { attempts: 2, delayMs: 0, sleep: async () => {} }), /Docs sidebar scope mismatch: \/archives\//);
+});
+
+test('the post-deploy page retry owns the docs sidebar scope check', () => {
+  const source = readFileSync(new URL('../scripts/verify-deployment.mjs', import.meta.url), 'utf8');
+  const pages = source.slice(source.indexOf('await batches([...selected]'), source.indexOf("}, 'Pages')"));
+  const callbackStart = pages.indexOf('await ready(assetPathname(route)');
+  const callbackEnd = pages.indexOf('assertCanonical');
+  assert.ok(callbackStart >= 0 && callbackEnd > callbackStart);
+  assert.match(pages.slice(callbackStart, callbackEnd), /assertPublishedHtmlPage\(/);
+  assert.doesNotMatch(pages.slice(callbackEnd), /assertDocsSidebarScope\(/);
 });
 
 test('retryUntil recovers from transient assertion failures and still fails persistent ones', async () => {
