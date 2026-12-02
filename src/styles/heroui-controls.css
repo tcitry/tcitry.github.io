@@ -1,0 +1,23 @@
+/* Book's unlayered baseline forces `-webkit-appearance: button` on every
+   control outside `[data-book-island]` and `[data-demo]`. That declaration
+   beats HeroUI's `@layer components` rules, so Agenda, Segment, and icon
+   buttons keep the native 3D border on top of HeroUI's pill radius.
+   Islands opt out of the baseline. This reset is the preflight HeroUI
+   assumes (transparent face, no outset border) without restyling article type. */
+@layer base {
+  [data-book-island],
+  [data-book-island] :where(*, ::before, ::after),
+  [data-demo],
+  [data-demo] :where(*, ::before, ::after) {
+    border-style: solid;
+    border-width: 0;
+  }
+
+  [data-book-island] :where(button, input, select, textarea, [type="button"], [type="reset"], [type="submit"]),
+  [data-demo] :where(button, input, select, textarea, [type="button"], [type="reset"], [type="submit"]) {
+    margin: 0;
+    color: inherit;
+    appearance: none;
+    background-color: transparent;
+  }
+}

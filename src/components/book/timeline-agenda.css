@@ -1,19 +1,27 @@
 /* Timeline calendar only. Tokens stay on this wrapper so Book type is unchanged. */
 @reference "../../styles/tailwind.css";
+@import "tw-animate-css";
 @import "@heroui/styles/components/button.css" layer(components);
-@import "@heroui-pro/react/css/components/segment.css" layer(components);
+@import "@heroui/styles/components/tooltip.css" layer(components);
 @import "@heroui-pro/react/css/components/agenda.css" layer(components);
 
 .timeline-agenda {
   --radius: 0.625rem;
+  --radius-xl: calc(var(--radius) * 1.5);
+  --radius-2xl: calc(var(--radius) * 2);
   --spacing: 0.25rem;
   --background: var(--body-background, white);
   --foreground: var(--body-font-color, #343a40);
   --surface: var(--background);
   --surface-foreground: var(--foreground);
+  --overlay: var(--background);
+  --overlay-foreground: var(--foreground);
+  --overlay-shadow: 0 8px 24px color-mix(in srgb, var(--foreground) 16%, transparent);
   --muted: color-mix(in srgb, var(--foreground) 62%, var(--background));
   --accent: var(--color-link, #0055bb);
   --accent-foreground: var(--background);
+  --danger: oklch(0.62 0.19 25);
+  --cursor-interactive: pointer;
   --border: color-mix(in srgb, var(--foreground) 15%, var(--background));
   --separator: var(--border);
   --color-muted: var(--muted);
@@ -21,14 +29,42 @@
   --color-separator: var(--separator);
   --color-accent: var(--accent);
   --color-foreground: var(--foreground);
+  min-width: 0;
+  max-width: 100%;
   height: auto;
   margin: 0 0 1.5rem;
   color: var(--foreground);
 }
 
+/* Official Agenda frame: border + border-border + overflow-hidden + rounded-2xl. */
 .timeline-agenda .agenda {
   height: 40rem;
+  max-width: 100%;
+  overflow: hidden;
   background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2xl);
+}
+
+.timeline-agenda .agenda__month-row,
+.timeline-agenda .agenda__month-cell,
+.timeline-agenda .agenda__month-weekday {
+  min-width: 0;
+}
+
+.timeline-agenda__event-label {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timeline-agenda__preview {
+  max-width: 18rem;
+  white-space: pre-line;
+  text-align: start;
+  overflow-wrap: anywhere;
 }
 
 .timeline-agenda .agenda__month-row {

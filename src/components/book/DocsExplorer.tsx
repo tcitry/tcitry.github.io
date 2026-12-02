@@ -79,7 +79,7 @@ export default function DocsExplorer({data}: {data: DocsExplorerData}) {
   };
 
   return <>
-    <section className="docs-index__panel" aria-labelledby="docs-activity" data-docs-explorer>
+    <section className="docs-index__panel" aria-labelledby="docs-activity" data-docs-explorer data-book-island>
       <div className="docs-index__panel-head">
         <p className="docs-index__panel-title" id="docs-activity">发表与更新<span className="docs-index__chart-range">{range}</span></p>
         <div className="docs-index__controls">
@@ -93,7 +93,7 @@ export default function DocsExplorer({data}: {data: DocsExplorerData}) {
       </div>
       {mounted ? <TrendChart gradient={gradient} peak={peak} points={points} trendKey={trendKey} /> : <div className="docs-index__chart-fallback" aria-hidden="true" />}
     </section>
-    <section className="docs-index__panel" aria-label="专题与标签分布">
+    <section className="docs-index__panel" aria-label="专题与标签分布" data-book-island>
       <div className="docs-index__panel-head">
         <p className="docs-index__panel-title">分布</p>
         <div className="docs-index__controls">
