@@ -8,12 +8,14 @@ import {
   docsSectionOverviewRedirects,
   emptyDocsSectionShellPaths,
   isEmptyDocsSectionShell,
+  resolveDocsSectionRedirect,
 } from '../src/lib/docs-section-shells.mjs';
 import { includeInSitemap } from '../src/lib/seo-indexing.mjs';
 import { agentMarkdownDocuments, isAgentPublicPage } from '../scripts/lib/agent-markdown.mjs';
 import { docsSectionRedirectPlan } from '../scripts/docs-section-redirects.mjs';
 import { generateRouteRedirects } from '../scripts/route-redirects.mjs';
 import { routeLifecycle } from '../scripts/route-lifecycle.mjs';
+import { assetPathname } from '../src/lib/public-url.mjs';
 
 const page = (overrides) => ({
   id: overrides.source || overrides.url,
@@ -164,6 +166,78 @@ test('empty docs sections with a sibling overview 301 to that page and leave the
   assert.equal(navigationHref(appleLink), undefined);
   assert.equal(navigationHref({ ...appleLink, collapse: false }), '/docs/Apple/00-overview/');
   assert.equal(navigationHref({ ...cliLink, collapse: false }), '/docs/Agents/CLI/cli-overview/');
+});
+
+test('empty docs sections whose URLs need asset encoding redirect through route lifecycle', () => {
+  const section = (slug, sourceSlug = slug) => page({
+    source: `docs/${sourceSlug}/_index.md`,
+    url: `/docs/${slug}/`,
+    title: slug,
+    kind: 'section',
+    html: '',
+  });
+  const overview = (slug, sourceSlug = slug) => page({
+    source: `docs/${sourceSlug}/00-overview.md`,
+    url: `/docs/${slug}/00-overview/`,
+    title: 'Overview',
+    kind: 'page',
+    html: '<p>导航。</p>',
+    collapse: false,
+  });
+  const cpp = section('C-C++');
+  cpp.aliases = ['/docs/cpp/'];
+  const cppOverview = overview('C-C++');
+  const colon = section('At:Sign');
+  const colonOverview = overview('At:Sign');
+  const at = section('User@Host');
+  const atOverview = overview('User@Host');
+  const spaced = section('A B');
+  const spacedOverview = overview('A B');
+  const specialPages = [cpp, cppOverview, colon, colonOverview, at, atOverview, spaced, spacedOverview];
+  const specialPlan = docsSectionRedirectPlan(specialPages);
+  assert.deepEqual(specialPlan.aliases, [
+    ['/docs/C-C%2B%2B/', '/docs/C-C%2B%2B/00-overview/'],
+    ['/docs/At%3ASign/', '/docs/At%3ASign/00-overview/'],
+    ['/docs/User%40Host/', '/docs/User%40Host/00-overview/'],
+    ['/docs/A%20B/', '/docs/A%20B/00-overview/'],
+  ]);
+  assert.deepEqual(specialPlan.workerExtras, [
+    ['/docs/c-c%2B%2B/', '/docs/C-C%2B%2B/00-overview/'],
+    ['/docs/at%3Asign/', '/docs/At%3ASign/00-overview/'],
+    ['/docs/user%40host/', '/docs/User%40Host/00-overview/'],
+    ['/docs/a%20b/', '/docs/A%20B/00-overview/'],
+  ]);
+  assert.equal(resolveDocsSectionRedirect('/docs/C-C++/', specialPlan.aliases), '/docs/C-C%2B%2B/00-overview/');
+  assert.equal(resolveDocsSectionRedirect('/docs/At:Sign/00-overview/', specialPlan.aliases), '/docs/At:Sign/00-overview/');
+  const encodedShells = emptyDocsSectionShellPaths(specialPages);
+  assert.equal(includeInSitemap('/docs/C-C%2B%2B/', { omit: encodedShells }), false);
+  assert.equal(includeInSitemap('/docs/At%3ASign/', { omit: encodedShells }), false);
+  assert.equal(includeInSitemap('/docs/User%40Host/', { omit: encodedShells }), false);
+  assert.equal(includeInSitemap('/docs/A%20B/', { omit: encodedShells }), false);
+  assert.equal(includeInSitemap('/docs/C-C%2B%2B/00-overview/', { omit: encodedShells }), true);
+  const published = [cppOverview, colonOverview, atOverview, spacedOverview];
+  const lifecycle = routeLifecycle(published, [
+    ...cpp.aliases.map((alias) => [alias, cpp.url]),
+    ...specialPlan.aliases,
+  ], { version: 1, redirects: {}, retired: {} }, {
+    version: 1,
+    paths: specialPages.map((item) => assetPathname(item.url)),
+  });
+  assert.deepEqual(lifecycle.aliases, [
+    ['/docs/cpp/', '/docs/C-C%2B%2B/00-overview/'],
+    ...specialPlan.aliases,
+  ]);
+  const { staticRules, workerRules } = generateRouteRedirects(published, lifecycle.aliases, [...lifecycle.migrations, ...specialPlan.workerExtras], lifecycle.retired);
+  assert.deepEqual(staticRules.find((rule) => rule.from === '/docs/C-C%2B%2B/'), {
+    from: '/docs/C-C%2B%2B/',
+    to: '/docs/C-C%2B%2B/00-overview/',
+    status: 301,
+  });
+  assert.equal(workerRules['/docs/c-c%2B%2B/'], '/docs/C-C%2B%2B/00-overview/');
+  assert.equal(workerRules['/docs/at%3Asign/'], '/docs/At%3ASign/00-overview/');
+  assert.equal(workerRules['/docs/user%40host/'], '/docs/User%40Host/00-overview/');
+  assert.equal(workerRules['/docs/a%20b/'], '/docs/A%20B/00-overview/');
+  assert.equal(staticRules.find((rule) => rule.from === '/docs/cpp/')?.to, '/docs/C-C%2B%2B/00-overview/');
 });
 
 test('empty docs sections without an overview stay unpublished in the sitemap and agent indexes', () => {

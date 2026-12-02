@@ -358,12 +358,16 @@ assert.ok(redirects.some(rule => rule.from === '/modified/' && rule.to === '/arc
 assert.ok(!urls.has('/archives/recent/'), 'Recent archive must not remain a canonical route');
 assert.ok(redirects.some(rule => rule.from === '/archives/recent/' && rule.to === '/archives/' && rule.status === 301), 'Retired recent archive URL must redirect to archives');
 assert.ok(!sitemap.includes(`<loc>${publicURL('/modified/')}</loc>`), 'Retired LastModified URL must stay out of the sitemap');
-for (const rule of redirects) { assert.ok(!urls.has(rule.from), `Redirect shadows a canonical route: ${rule.from}`); assert.ok(urls.has(rule.to), `Redirect has no destination: ${rule.from}`); }
+const publishedPaths = new Set([...urls].map(url => assetPathname(url)));
+for (const rule of redirects) {
+  assert.ok(!publishedPaths.has(assetPathname(rule.from)), `Redirect shadows a canonical route: ${rule.from}`);
+  assert.ok(publishedPaths.has(assetPathname(rule.to)), `Redirect has no destination: ${rule.from}`);
+}
 const shellAliasTargets = docsSectionOverviewRedirects(content.pages);
 for (const page of content.pages) for (const alias of page.aliases) {
-  if (!urls.has(alias)) {
+  if (!publishedPaths.has(assetPathname(alias))) {
     const to = resolveDocsSectionRedirect(page.url, shellAliasTargets);
-    assert.ok(redirects.some(rule => rule.from === alias && rule.to === to), `Legacy alias redirect missing: ${alias}`);
+    assert.ok(redirects.some(rule => assetPathname(rule.from) === assetPathname(alias) && assetPathname(rule.to) === assetPathname(to)), `Legacy alias redirect missing: ${alias}`);
   }
 }
 const searchEntry = JSON.parse(await readFile(path.join(output, 'pagefind/pagefind-entry.json'), 'utf8'));
