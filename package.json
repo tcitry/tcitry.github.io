@@ -31,6 +31,7 @@
     "test:browser:anatomy-mechanisms": "node tests/browser/anatomy-blog-mechanisms.mjs",
     "test:browser:anatomy-motion": "node tests/browser/anatomy-motion.mjs",
     "test:browser:timeline": "node tests/browser/timeline.mjs",
+    "test:browser:timeline-navigation": "node tests/browser/timeline-navigation.mjs",
     "test:browser:sentry": "node tests/browser/sentry.mjs",
     "verify": "node scripts/verify-build.mjs",
     "verify:production": "PUBLIC_SITE_ENV=production npm run verify",

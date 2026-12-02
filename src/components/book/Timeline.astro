@@ -3,12 +3,13 @@ import TimelineView, {TimelineHeader, type TimelineHeaderProps, type TimelineVie
 import TimelineAgenda from './TimelineAgenda';
 import { buildTimelineAgenda } from '../../lib/timeline-agenda.mjs';
 interface Props extends TimelineHeaderProps, Pick<TimelineViewProps, 'items'> {}
-const {items, years, selected} = Astro.props;
-const year = years?.find((item) => item.value === selected)?.label;
+const {items, years = [], selected} = Astro.props;
+const year = years.find((item) => item.value === selected)?.label;
 const agenda = buildTimelineAgenda(items);
+const selectedYear = Number(year) || agenda.focus?.year || 0;
 ---
 <TimelineHeader years={years} selected={selected} />
-{agenda.focus && <TimelineAgenda client:load events={agenda.events} focus={agenda.focus} />}
+{agenda.focus && <TimelineAgenda client:load events={agenda.events} focus={agenda.focus} years={years} currentYear={selectedYear} />}
 <TimelineView items={items} year={year} />
 <script>
   document.querySelectorAll<HTMLSelectElement>('[data-timeline-year-select]').forEach((select) => {
