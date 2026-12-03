@@ -45,6 +45,12 @@ test('timeline agenda uses the latest dated entry and stays read-only data', () 
   const source = readFileSync(new URL('../src/components/book/TimelineAgenda.tsx', import.meta.url), 'utf8');
   assert.match(source, /isReadOnly: true/);
   assert.match(source, /view: 'month'/);
+  assert.match(source, /today\('Asia\/Shanghai'\)/);
+  assert.match(source, /goToToday=\{goToToday\}/);
+  assert.match(source, /date\.add\(\{months: direction\}\)/);
+  assert.match(source, /parseDate\(requestedDate\)/);
+  assert.match(source, /destination\.origin !== window\.location\.origin/);
+  assert.match(source, /searchParams\.set\(timelineDateParam, date\.toString\(\)\)/);
   assert.doesNotMatch(source, /ViewSelector|TimeGrid|WeekHeader|onEventMove|onEventResize|onEventCreate/);
   assert.match(source, /<Agenda\.NavButton slot="previous" \/>\s*<Agenda\.TodayButton>今天<\/Agenda\.TodayButton>\s*<Agenda\.NavButton slot="next" \/>/);
   assert.match(source, /scrollIntoView/);
@@ -103,17 +109,19 @@ test('timeline page keeps the page title as its only h1', async () => {
     {value: '/timeline/2025/', label: '2025'},
   ];
   const agenda = buildTimelineAgenda(items);
-  const html = `${renderToStaticMarkup(createElement(TimelineHeader, {years, selected: years[0].value}))}${renderToStaticMarkup(createElement(TimelineAgenda, {events: agenda.events, focus: agenda.focus}))}${renderToStaticMarkup(createElement(TimelineView, {items, year: '2026'}))}`;
+  const html = `${renderToStaticMarkup(createElement(TimelineHeader, {years, selected: years[0].value}))}${renderToStaticMarkup(createElement(TimelineAgenda, {events: agenda.events, focus: agenda.focus, years, currentYear: 2026}))}${renderToStaticMarkup(createElement(TimelineView, {items, year: '2026'}))}`;
   const nodes = descendants(parseFragment(html));
   const headings = nodes.filter((node) => node.tagName === 'h1');
   assert.equal(headings.length, 1, 'Expected a single H1: /timeline/');
   assert.equal(textContent(headings[0]).replace(/\s+/g, ' ').trim(), 'Timeline');
   const pageSource = readFileSync(new URL('../src/components/book/Timeline.astro', import.meta.url), 'utf8');
   assert.match(pageSource, /<TimelineHeader\b[\s\S]*?\{agenda\.focus && <TimelineAgenda[\s\S]*?<TimelineView items=/);
+  assert.match(pageSource, /years=\{years\} currentYear=\{selectedYear\}/);
   const yearSelector = nodes.find((node) => (node.attrs || []).some((attr) => attr.name === 'data-timeline-year-select'));
   assert.equal(yearSelector?.tagName, 'select');
   assert.deepEqual(descendants(yearSelector).filter((node) => node.tagName === 'option').map((node) => (node.attrs || []).find((attr) => attr.name === 'value')?.value), years.map((item) => item.value));
   const agendaRoot = nodes.find((node) => (node.attrs || []).some((attr) => attr.name === 'data-timeline-agenda'));
+  assert.ok((agendaRoot.attrs || []).some((attr) => attr.name === 'data-agenda-date' && attr.value === '2026-09-08'));
   const collection = nodes.find((node) => (node.attrs || []).some((attr) => attr.name === 'data-content-collection' && attr.value === 'timeline'));
   assert.ok(nodes.indexOf(headings[0]) < nodes.indexOf(agendaRoot), 'The Timeline title precedes Agenda');
   assert.ok(nodes.indexOf(yearSelector) < nodes.indexOf(agendaRoot), 'The year selector precedes Agenda');
