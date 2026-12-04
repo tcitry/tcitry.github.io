@@ -23,8 +23,6 @@
   }
 }
 
-.site :global(.book-header [data-blog-archive-year-list]) { display: none; }
-
 /* Weekly indexes use the space that their disabled TOC would otherwise reserve. */
 .site:global(.book-kind-section.book-type-weekly) {
   --book-content-without-toc-max-width: calc(var(--book-content-max-width) + var(--book-toc-width));

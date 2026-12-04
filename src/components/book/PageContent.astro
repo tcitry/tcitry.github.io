@@ -11,7 +11,7 @@ import Portfolio from './Portfolio.astro';
 import Pagination from '@tcitry/astro-book/components/Pagination';
 import WeeklyPagination from './WeeklyPagination';
 import Notice from '@tcitry/astro-book/components/Notice';
-import { archiveIndexLimitNote, archiveYearFromPath, archiveYearPath, archiveYears, isArchiveIndexPath } from '../../lib/archive-listing';
+import { archiveIndexLimitNote, isArchiveIndexPath } from '../../lib/archive-listing';
 import { articleItem } from './presentation';
 import DocsIndex from './DocsIndex.astro';
 import PostMeta from './PostMeta.astro';
@@ -27,10 +27,7 @@ const regular = allPages.filter((item) => item.kind === 'page');
 const isTimeline = page.type === 'timeline' || page.section === 'timeline';
 const isPortfolio = page.type === 'portfolio' || page.section === 'portfolio';
 const isArchiveIndex = isArchiveIndexPath(page.url);
-const archiveYear = archiveYearFromPath(page.url);
 const isArchiveYear = page.type === 'archives-year';
-const yearCatalog = isArchiveIndex || isArchiveYear ? archiveYears(allPages) : [];
-const yearTotal = archiveYear ? yearCatalog.find((group) => group.year === archiveYear)?.pages.length ?? entries.length : 0;
 const archiveLimitNote = isArchiveIndex ? archiveIndexLimitNote(allPages) : undefined;
 const isWeeklyList = (page.type === 'weekly' || page.section === 'weekly') && page.kind !== 'page';
 const isLinksList = (page.type === 'links' || page.section === 'links') && page.kind !== 'page';
@@ -67,19 +64,13 @@ const showPageAfter = page.kind === 'page' && ['docs', 'posts', 'weekly'].includ
 </> : isArchiveIndex ? <div data-archive-content>
   <TagsNavbar url="/archives/" tags={tags} />
   <h1 class="sr-only">{page.title}{pagination && pagination.current > 1 ? ` · 第 ${pagination.current} 页` : ''}</h1>
-  <nav class="my-4 flex flex-wrap gap-x-3 gap-y-1 min-[64.01rem]:hidden" aria-label="按年份浏览" data-archive-year-jump>
-    {yearCatalog.map((group) => <a href={archiveYearPath(group.year)}>{group.year}</a>)}
-  </nav>
   <div class="posts" data-pagefind-body>
     {entries.map((item) => <ArchivePostRow item={articleItem(item, tags, { showBreadcrumb: true })} />)}
   </div>
   {archiveLimitNote && <p class="text-[dimgray] [font-size:small]" data-archive-limit-note>{archiveLimitNote}</p>}
 </div> : isArchiveYear ? <div data-archive-content>
   <TagsNavbar url={page.url} tags={tags} />
-  <h1 class="text-[dimgray]">{page.title}&nbsp;<sup>{yearTotal}</sup></h1>
-  <nav class="my-4 flex flex-wrap gap-x-3 gap-y-1 min-[64.01rem]:hidden" aria-label="按年份浏览" data-archive-year-jump>
-    {yearCatalog.map((group) => <a href={archiveYearPath(group.year)} aria-current={group.year === archiveYear ? 'page' : undefined} class:list={{ 'text-[#8250df]!': group.year === archiveYear }}>{group.year}</a>)}
-  </nav>
+  <h1 class="text-[dimgray]">{page.title}&nbsp;<sup>{entries.length}</sup></h1>
   <div class="posts" data-pagefind-body>
     {entries.map((item) => <ArchivePostRow item={articleItem(item, tags, { showBreadcrumb: true })} />)}
   </div>
