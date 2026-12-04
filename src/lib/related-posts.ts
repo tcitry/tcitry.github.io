@@ -1,6 +1,8 @@
 import { docsSectionRoot } from './docs-navigation.mjs';
 import type { ContentPage } from './types';
 
+const RELATED_POSTS_LIMIT = 6;
+
 // These tags describe how an article is published, rather than its subject.
 const editorialTags = new Set(['recommended', 'byai', 'weekly', 'links']);
 const normalizeTopic = (tag: string) => tag.normalize('NFKC').trim().toLowerCase();
@@ -67,18 +69,18 @@ export function getRelatedPosts(page: ContentPage, allPages: ContentPage[]): Con
   }).map(({ item }) => item);
   // Same top-level docs section, after topic matches. App and Apple stay apart
   // because the section root is a path segment, not a string prefix.
-  if (section && unique.length < 8) {
+  if (section && unique.length < RELATED_POSTS_LIMIT) {
     const siblings = candidates
       .map(({ item }) => item)
       .filter((item) => item.type === 'docs' && docsSectionRoot(item.url) === section && !seen.has(item.url))
       .sort(byRecent);
     for (const item of siblings) {
-      if (unique.length >= 8) break;
+      if (unique.length >= RELATED_POSTS_LIMIT) break;
       seen.add(item.url);
       unique.push(item);
     }
   }
-  return unique.slice(0, 8);
+  return unique.slice(0, RELATED_POSTS_LIMIT);
 }
 
 /** Keep the footer link distinct from any existing Markdown heading. */

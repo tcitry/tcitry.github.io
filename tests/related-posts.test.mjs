@@ -41,7 +41,7 @@ test('specific shared subjects rank above a common tag when overlap counts tie',
   const life = Array.from({ length: 7 }, (_, i) => post(`life-${i}`, { tags: ['Life'], date: '2026-01-01' }));
   const related = getRelatedPosts(current, [...life, blog]);
   assert.equal(related[0].id, 'blog', 'A recent general-interest article must not displace the specific shared topic');
-  assert.equal(related.length, 8);
+  assert.equal(related.length, 6);
 });
 
 test('topic spelling is normalized and repeated tags do not inflate relevance', () => {
@@ -79,9 +79,9 @@ test('docs pages recommend shared topics first, then the same top-level section'
   assert.deepEqual(getRelatedPosts(apple, [app, sibling]).map((item) => item.id), []);
 });
 
-test('recommendations keep up to eight distinct documents', () => {
+test('recommendations keep up to six distinct documents', () => {
   const current = post('current');
-  for (const [available, expected] of [[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7], [8, 8], [9, 8]]) {
+  for (const [available, expected] of [[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 6], [8, 6], [9, 6]]) {
     const candidates = Array.from({ length: available }, (_, i) => post(`post-${i}`));
     const duplicates = candidates.map((item, i) => post(`duplicate-${i}`, { url: item.url }));
     const related = getRelatedPosts(current, [...candidates, ...duplicates]);

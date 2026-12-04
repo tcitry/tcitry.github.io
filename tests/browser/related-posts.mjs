@@ -37,7 +37,7 @@ try {
 
         const links = related.locator('a[data-related-post-link]');
         const count = await links.count();
-        assert.ok(count >= 1 && count <= 8, `${label}: displays up to eight document recommendations`);
+        assert.ok(count >= 1 && count <= 6, `${label}: displays up to six document recommendations`);
         const feed = related.locator('a[data-related-rss]');
         assert.equal(await feed.count(), 1, `${label}: one RSS link`);
         assert.equal(await feed.getAttribute('href'), '/posts/index.xml');
