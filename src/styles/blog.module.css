@@ -2,7 +2,28 @@
 
 .site {
   --book-content-without-toc-max-width: var(--book-content-max-width);
+  --archive-chat-safe-inset: 1rem;
 }
+
+@media screen and (max-width: 639px) {
+  .site { --archive-chat-safe-inset: 1.5rem; }
+}
+
+@media screen and (max-width: 64rem) {
+  .site :global([data-archive-content]),
+  .site :global(.book-header [data-blog-archive-toc]) {
+    padding-inline-end: var(--archive-chat-safe-inset);
+  }
+}
+
+@media screen and (width > 64rem) and (max-width: 111rem) {
+  /* 110rem is the theme's container cap; at 111rem its centered 0.5rem gutter plus 1rem TOC padding meets the handle width. */
+  .site :global(.book-toc-content [data-blog-archive-toc]) {
+    padding-inline-end: var(--archive-chat-safe-inset);
+  }
+}
+
+.site :global(.book-header [data-blog-archive-year-list]) { display: none; }
 
 /* Weekly indexes use the space that their disabled TOC would otherwise reserve. */
 .site:global(.book-kind-section.book-type-weekly) {
