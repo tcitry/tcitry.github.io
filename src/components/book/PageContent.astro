@@ -64,7 +64,7 @@ const showPageAfter = page.kind === 'page' && ['docs', 'posts', 'weekly'].includ
 </> : page.kind === 'term' ? <>
   <TagsNavbar url={page.url} tags={tags} /><h1 class="text-[dimgray]">{page.title}&nbsp;<sup>{view.term?.pageIds.length || entries.length}</sup></h1>
   <div data-pagefind-body>{entries.map((item) => <PostRow page={item} tags={tags} />)}</div>
-</> : isArchiveIndex ? <>
+</> : isArchiveIndex ? <div data-archive-content>
   <TagsNavbar url="/archives/" tags={tags} />
   <h1 class="sr-only">{page.title}{pagination && pagination.current > 1 ? ` · 第 ${pagination.current} 页` : ''}</h1>
   <nav class="my-4 flex flex-wrap gap-x-3 gap-y-1 min-[64.01rem]:hidden" aria-label="按年份浏览" data-archive-year-jump>
@@ -74,7 +74,7 @@ const showPageAfter = page.kind === 'page' && ['docs', 'posts', 'weekly'].includ
     {entries.map((item) => <ArchivePostRow item={articleItem(item, tags, { showBreadcrumb: true })} />)}
   </div>
   {archiveLimitNote && <p class="text-[dimgray] [font-size:small]" data-archive-limit-note>{archiveLimitNote}</p>}
-</> : isArchiveYear ? <>
+</div> : isArchiveYear ? <div data-archive-content>
   <TagsNavbar url={page.url} tags={tags} />
   <h1 class="text-[dimgray]">{page.title}&nbsp;<sup>{yearTotal}</sup></h1>
   <nav class="my-4 flex flex-wrap gap-x-3 gap-y-1 min-[64.01rem]:hidden" aria-label="按年份浏览" data-archive-year-jump>
@@ -83,7 +83,7 @@ const showPageAfter = page.kind === 'page' && ['docs', 'posts', 'weekly'].includ
   <div class="posts" data-pagefind-body>
     {entries.map((item) => <ArchivePostRow item={articleItem(item, tags, { showBreadcrumb: true })} />)}
   </div>
-</> : isPostList || isLinksList ? <>
+</div> : isPostList || isLinksList ? <>
   <TagsNavbar url={page.url} tags={tags} />
   <h1 class="sr-only">{page.title}</h1>
   {groups(entries, isLinksList ? 'month' : 'year').map((group) => <section>

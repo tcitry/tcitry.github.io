@@ -346,6 +346,11 @@ html.blog-chat-modal-open { overflow: hidden; scrollbar-gutter: auto; }
   html.blog-chat-sidebar-open .blog-chat-layout[data-chat-reading-layout="narrow"] > #menu-control:checked ~ main .book-menu-overlay { display: block; position: fixed; inset: 0 var(--blog-chat-sidebar-width) 0 0; z-index: 39; }
   html.blog-chat-sidebar-open .blog-chat-layout[data-chat-reading-layout="narrow"] > #menu-control:checked ~ main > .book-page { opacity: .25; }
 }
+@media (min-width: 64.01rem) {
+  html.blog-chat-sidebar-open .blog-chat-layout:is([data-chat-reading-layout="compact"], [data-chat-reading-layout="narrow"]) > main > .book-page [data-archive-year-jump] {
+    display: flex;
+  }
+}
 @media (max-width: 639px) {
   .blog-chat-widget { --chat-edge: 1rem; }
   .blog-chat-widget__expand { width: 2rem; }

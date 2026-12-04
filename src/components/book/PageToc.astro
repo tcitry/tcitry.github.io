@@ -51,7 +51,7 @@ const termItems = terms.map((term) => ({
     <TermList title="Posts" total={postTotal} items={postYearItems} />
   </nav> : showArchiveNav ? <nav data-blog-archive-toc>
     <p class="text-[dimgray]">共 {countPages.length} 篇，{countPages.reduce((sum, item) => sum + item.wordCount, 0)} 字，跨 <a href="/categories/" aria-label="按年份浏览">{yearGroups.length}</a> 年</p>
-    <TermList items={yearItems} />
+    <div data-blog-archive-year-list><TermList items={yearItems} /></div>
   </nav> : isDocsIndexPage(page) ? <nav id="TableOfContents" data-docs-index-toc>
     <HeadingTree nodes={headingTree(DOCS_INDEX_HEADINGS)} />
   </nav> : listing || isTags || isCategory ? <nav>
