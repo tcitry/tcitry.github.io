@@ -181,10 +181,12 @@ assert.doesNotMatch(archives, /查看\s*\d{4}\s*年全部/, 'Archive index must 
 const archiveDates = archiveRows.map(row => Date.parse(attributes(descendants(row).find(node => node.tagName === 'time')).datetime));
 assert.equal(new Set(archiveRows.map(row => attributes(descendants(row).find(node => node.tagName === 'a')).href)).size, archiveRows.length, 'Archive index must not repeat articles');
 assert.ok(archiveDates.every((value, index) => Number.isFinite(value) && (!index || value <= archiveDates[index - 1])), 'Archive index is newest publication first');
-const archiveTOCs = [...archives.matchAll(/<nav\b[^>]*\bdata-blog-archive-toc(?=[\s=>])[^>]*>([\s\S]*?)<\/nav>/g)];
+const archiveTocPattern = /<nav\b[^>]*\bdata-blog-archive-toc(?=[\s=>])[^>]*>([\s\S]*?)<\/nav>/g;
+const archiveTOCs = [...archives.matchAll(archiveTocPattern)];
 assert.ok(archiveTOCs.length > 0, 'Archives must render its year navigation');
 const yearPageRoutes = routes.filter(route => /^\/archives\/\d{4}\/$/.test(route.url));
 for (const [, navigation] of archiveTOCs) {
+  assert.match(navigation, /data-blog-archive-year-list/, 'Archive TOCs render the year list');
   const links = [...navigation.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map((match) => match[1]);
   const yearLinks = links.filter(href => /^\/archives\/\d{4}\/$/.test(href));
   assert.deepEqual(yearLinks, yearPageRoutes.map(route => route.url), 'Archive years link to their own pages');
@@ -216,9 +218,16 @@ for (const term of content.categories) {
 assert.ok(yearPageRoutes.length > 0, 'Each publication year needs an archive page');
 const sampleYear = yearPageRoutes[0];
 const yearPage = await readFile(htmlPath(sampleYear.url), 'utf8');
-assert.match(yearPage, /data-blog-archive-toc/, 'Year archives share the year navigation');
-assert.match(yearPage, new RegExp(`href="${sampleYear.url}"[^>]*aria-current="page"`), 'The open year is highlighted');
-assert.match(yearPage, /data-archive-year-jump/, 'Narrow screens keep a year jump list');
+const yearTOCs = [...yearPage.matchAll(archiveTocPattern)];
+assert.ok(yearTOCs.length > 0, 'Year archives share the year navigation');
+for (const [, navigation] of yearTOCs) {
+  assert.match(navigation, /data-blog-archive-year-list/, 'Year archive TOCs render the year list');
+  assert.match(navigation, new RegExp(`href="${sampleYear.url}"[^>]*aria-current="page"`), 'The TOC marks the open year');
+}
+for (const html of [archives, yearPage]) {
+  assert.match(html, /data-archive-content/, 'Archive content keeps its safe inset wrapper');
+  assert.doesNotMatch(html, /data-archive-year-jump/, 'Archive pages use only the TOC for year navigation');
+}
 const postsIndex = routes.find(route => route.url === '/posts/');
 assert.equal(routes.some(route => /^\/posts\/page\/\d+\/$/.test(route.url)), false, 'Posts index must not paginate');
 assertPostsIndexHtml(await readFile(htmlPath('/posts/'), 'utf8'), postsIndex?.entryIds.length ?? 0);
