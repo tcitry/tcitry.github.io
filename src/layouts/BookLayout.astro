@@ -30,7 +30,11 @@ import Context7Ask from '../components/Context7Ask.astro';
 interface Props { page: ContentPage; navigation: NavigationNode[]; tags: TaxonomyTerm[]; categories: TaxonomyTerm[]; notFound?: boolean; pageNumber?: number; robots?: string }
 const { page, navigation, tags, notFound = false, pageNumber = 1, robots: robotsOverride } = Astro.props;
 const pageTitle = headTitle(page);
-const title = pageNumber > 1 ? `${pageTitle} · 第 ${pageNumber} 页` : pageTitle;
+const pageSuffix = pageNumber > 1 ? ` · 第 ${pageNumber} 页` : '';
+const title = pageTitle + pageSuffix;
+const authoredSeoTitle = param(page, 'seoTitle');
+const seoTitle = typeof authoredSeoTitle === 'string' ? authoredSeoTitle.trim() : '';
+const documentTitle = (seoTitle || pageTitle) + pageSuffix;
 const docsSection = page.kind === 'section' && page.type === 'docs' && Boolean(page.source);
 const openGraphTitle = pageNumber > 1 || docsSection ? title : page.title;
 // The 404 body is served for every missing URL, so it has no canonical address.
@@ -80,7 +84,7 @@ const site = {
   code={false}
   page={{ title, url: page.url, headings: page.headings, toc: isDocsIndexPage(page) || page.toc, bodyClass: `${blogStyles.site} ${codeStyles.scope} blog-chat-layout book-kind-${page.kind} book-type-${page.type}${page.layout ? ` book-layout-${page.layout}` : ''}` }}
   navigation={[docsLink, ...toNavigation(docsTreeForPage(page))]} previous={previous} next={next}
-  seo={{ title, openGraphTitle, description, canonical, robots, siteName: site.title, locale: 'zh_CN', type: article ? 'article' : 'website', image: notFound ? undefined : coverImage ?? defaultSocialImage, twitterSite: '@tcitry', feeds: [{ title: site.title, href: '/index.xml' }], structuredData }}
+  seo={{ title: documentTitle, openGraphTitle, description, canonical, robots, siteName: site.title, locale: 'zh_CN', type: article ? 'article' : 'website', image: notFound ? undefined : coverImage ?? defaultSocialImage, twitterSite: '@tcitry', feeds: [{ title: site.title, href: '/index.xml' }], structuredData }}
   mermaid={{ errorMessage: '图表未能渲染，已保留 Mermaid 源码。' }}
   labels={{ skipToContent: '跳至正文', navigation: '主导航', openNavigation: '打开导航', closeNavigation: '关闭导航', tableOfContents: '目录', openTableOfContents: '打开目录', expandSection: '展开', previousPage: '上一篇', nextPage: '下一篇', search: '搜索博客', closeSearch: '关闭 Esc' }}>
   <Fragment slot="head">

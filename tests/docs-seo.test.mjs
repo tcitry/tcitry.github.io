@@ -105,7 +105,9 @@ test('docs pages keep the article title order and the previous/next footer witho
   const content = readFileSync(new URL('../src/components/book/PageContent.astro', import.meta.url), 'utf8');
   assert.match(layout, /<Fragment slot="footer">/);
   assert.match(layout, /<PageNavigation previous=\{previous\} next=\{next\}/);
-  assert.match(layout, /const title = pageNumber > 1 \? `\$\{pageTitle\} · 第 \$\{pageNumber\} 页` : pageTitle;/);
+  assert.match(layout, /const pageSuffix = pageNumber > 1 \? ` · 第 \$\{pageNumber\} 页` : '';/);
+  assert.match(layout, /const title = pageTitle \+ pageSuffix;/);
+  assert.match(layout, /seo=\{\{ title: documentTitle, openGraphTitle,/);
   assert.match(layout, /const docsSection = page\.kind === 'section' && page\.type === 'docs'/);
   assert.match(layout, /openGraphTitle,/);
   assert.match(layout, /navigation=\{\[docsLink, \.\.\.toNavigation\(docsTreeForPage\(page\)\)\]\}/);
