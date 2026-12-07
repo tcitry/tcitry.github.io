@@ -1,0 +1,2 @@
+@reference "../../styles/tailwind.css";
+@import "@heroui-pro/react/css/components/carousel.css" layer(components);
