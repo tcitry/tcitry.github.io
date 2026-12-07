@@ -29,12 +29,13 @@
   text-align: center;
 }
 
-.arrow {
+.carousel .arrow {
+  position: absolute;
   color: #fff;
   background: #111c;
 }
 
-.arrow:hover {
+.carousel .arrow:hover {
   background: #111;
 }
 
