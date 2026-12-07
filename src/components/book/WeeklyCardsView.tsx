@@ -23,10 +23,7 @@ export default function WeeklyCardsView({items}: {items: WeeklyCardItem[]}) {
           <Card.Content className={styles.weeklyBody}>
             <h2 className={styles.weeklyTitle}>{item.label}</h2>
             {item.description && <p className={styles.weeklyDescription}>{item.description}</p>}
-            <div className={styles.weeklyMeta}>
-              {item.dateLabel && <time className={styles.count} dateTime={dateTime(item.dateLabel)}>{item.dateLabel}</time>}
-              <span className="text-xs text-accent">阅读本期 <span aria-hidden="true">↗</span></span>
-            </div>
+            {item.dateLabel && <time className={`${styles.count} ${styles.weeklyDate}`} dateTime={dateTime(item.dateLabel)}>{item.dateLabel}</time>}
           </Card.Content>
         </Card>
       </a>)}
