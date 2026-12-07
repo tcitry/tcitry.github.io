@@ -14,7 +14,7 @@ const options = {
 
 export default function PostImageCarousel({images}: {images: CarouselImage[]}) {
   return (
-    <Carousel aria-label="周刊封面图集" className={styles.carousel} data-post-image-carousel opts={options}>
+    <Carousel aria-label="周刊封面图集" className={styles.carousel} data-book-island data-post-image-carousel opts={options}>
       <Carousel.Content>
         {images.map(({src, title, alt}, index) => (
           <Carousel.Item key={src} aria-label={title}>
@@ -36,7 +36,7 @@ export default function PostImageCarousel({images}: {images: CarouselImage[]}) {
       </Carousel.Content>
       <Carousel.Previous aria-label="上一张封面" className={styles.arrow} />
       <Carousel.Next aria-label="下一张封面" className={styles.arrow} />
-      <Carousel.Thumbnails aria-label="直接选择封面">
+      <Carousel.Thumbnails aria-label="直接选择封面" className={styles.selectors}>
         {images.map(({src, title}, index) => (
           <Carousel.Thumbnail aria-label={`查看${title}`} className={styles.thumbnail} index={index} key={src}>
             {title}
