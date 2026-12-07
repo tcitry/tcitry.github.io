@@ -97,6 +97,10 @@ Blog MDX 沿用原有 front matter、slug、导航、分类、标签和评论 pa
 
 ## 样式
 
+文章内的 React 交互组件在自身根节点标记 `data-book-island`。主题用它跳过正文对按钮、表单等原生元素的重置；HeroUI Pro 的组件 CSS 仍由站点按需导入。Portal 需要在独立挂载的内容上保留对应的样式边界。组件的选中态和键盘焦点样式放在局部 CSS。
+
+发现控件变成原生灰底、凸边或焦点不可见时，先在真实文章里查看 DevTools 的 **Computed** 和匹配规则。用实际命中的 `appearance`、边框和焦点规则定位缺失或被覆盖的样式，再在文章内复测浅色、深色、窄屏和键盘操作。
+
 新增界面优先使用 Tailwind v4 的 class；不适合表达为 utilities 的部分使用 CSS Modules。`DemoSurface.module.css` 负责 demo 范围内的基础样式重置、少量兼容覆盖，以及读取 Book 明暗主题变量的 HeroUI token 映射。
 
 HeroUI v3 不需要 Provider。React 控件使用 `onPress`、compound API（如 `Slider.Track`），Pro 组件从 `@heroui-pro/react` 的实际导出路径导入。
