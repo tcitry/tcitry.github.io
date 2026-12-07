@@ -23,6 +23,9 @@ test('Weekly list renders cover cards without search or compact-list chrome', ()
   assert.match(html, /weekly-card/);
   assert.match(html, /href="\/weekly\/2026\/2026-w36\/"/);
   assert.match(html, /本页 2 期/);
+  assert.equal([...html.matchAll(/<a\b[^>]*class="[^"]*weekly-card[^"]*"[^>]*>/g)].length, items.length);
+  assert.match(html, /<time\b[^>]*datetime="2026-09-07"[^>]*>2026\.09\.07<\/time>/i);
+  assert.doesNotMatch(html, /阅读本期|↗/);
   assert.doesNotMatch(html, /找一期想读的周刊/);
   assert.doesNotMatch(html, /按标题、封面说明或日期搜索/);
   assert.doesNotMatch(html, /紧凑列表/);

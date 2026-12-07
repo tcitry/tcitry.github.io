@@ -530,5 +530,10 @@
       "reason": "The retired tag listed only this article"
     }
   },
-  "retired": {}
+  "retired": {
+    "/ghstar/": {
+      "status": 410,
+      "reason": "The standalone GitHub Star page was retired; public Star entries are published on the Timeline"
+    }
+  }
 }

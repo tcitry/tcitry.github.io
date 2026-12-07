@@ -94,7 +94,12 @@ test('generated content preserves every exported public legacy route and unique 
   const baseline = JSON.parse(await readFile(new URL('../scripts/legacy-routes.json', import.meta.url), 'utf8'));
   const urls = new Set(content.pages.map((page) => page.url));
   const aliasTargets = new Map(content.pages.flatMap((page) => page.aliases.map((alias) => [alias, page.url])));
-  assertLegacyRoutesAvailable(baseline.pages.filter((page) => ['home', 'page', 'section'].includes(page.kind)).map((page) => page.url), urls, aliasTargets);
+  const { retired } = JSON.parse(await readFile(new URL('../scripts/route-migrations.json', import.meta.url), 'utf8'));
+  const legacyURLs = baseline.pages.filter((page) => ['home', 'page', 'section'].includes(page.kind)).map((page) => page.url);
+  assertLegacyRoutesAvailable(legacyURLs.filter((url) => !Object.hasOwn(retired, url)), urls, aliasTargets);
+  for (const url of Object.keys(retired)) {
+    assert.ok(!urls.has(url) && !aliasTargets.has(url), `Retired route is still present in content: ${url}`);
+  }
   assert.equal(urls.size, content.pages.length);
   for (const terms of [content.tags, content.categories]) {
     assert.equal(new Set(terms.map((term) => term.url)).size, terms.length);
@@ -104,7 +109,7 @@ test('generated content preserves every exported public legacy route and unique 
   assert.equal(shadowed.kind, 'section');
   assert.equal(shadowed.html, '');
   assert.deepEqual(shadowed.params.legacySuppressedSources, ['docs/Python/语言基础.md']);
-  for (const name of ['archives', 'ghstar', 'portfolio', 'timeline']) {
+  for (const name of ['archives', 'portfolio', 'timeline']) {
     const page = content.pages.find((page) => page.url === `/${name}/`);
     assert.equal(page.kind, 'page');
     assert.equal(page.source, '');

@@ -403,6 +403,9 @@ for (const url of removedAuthRoutes) {
 }
 const lab = await readFile(path.join(output, 'labs/index.html'), 'utf8');
 checkPage(lab, '/labs/');
+assert.match(lab, /href="\/demos\/2026\/lieflat-tick-rows\/"/, 'Labs must link to the standalone Lieflat demo');
+assert.doesNotMatch(sitemap, /<loc>[^<]+\/ghstar\/<\/loc>/, 'The retired GitHub Star page must stay out of the sitemap');
+await assert.rejects(access(htmlPath('/ghstar/')), { code: 'ENOENT' }, 'The retired GitHub Star page must not be generated');
 const replay = await readFile(path.join(output, 'labs/agent-replay/index.html'), 'utf8');
 checkPage(replay, '/labs/agent-replay/'); assertComments(replay, false, '/labs/agent-replay/');
 assert.match(lab, /astro-island/); assert.match(lab, /AgentReplay/); assert.match(lab, /SvelteCounter/); assert.match(lab, /katex/);
