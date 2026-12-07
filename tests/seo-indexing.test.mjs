@@ -42,7 +42,6 @@ const indexable = [
   '/labs/',
   '/labs/agent-replay/',
   '/demos/2026/orbit/',
-  '/ghstar/',
   '/tags/dense/',
 ];
 const sitemapExcluded = [

@@ -14,7 +14,6 @@ test('site-owned navigation routes survive removal of all Markdown placeholders'
     const pages = addSitePages(records);
     assert.deepEqual(pages.map(({ url, title, type, layout, toc, lastmod }) => ({ url, title, type, layout, toc, lastmod })), [
       { url: '/archives/', title: 'archives', type: 'archives', layout: 'list', toc: true, lastmod: '2025-05-19T12:28:45.000Z' },
-      { url: '/ghstar/', title: 'ghstar', type: 'ghstar', layout: 'list', toc: false, lastmod: '2025-08-22T07:33:40.000Z' },
       { url: '/portfolio/', title: 'Portfolio', type: 'portfolio', layout: 'list', toc: false, lastmod: '2025-11-19T08:55:31.000Z' },
       { url: '/timeline/', title: 'Timeline', type: 'timeline', layout: 'list', toc: true, lastmod: '2025-11-19T06:55:07.000Z' },
     ]);
@@ -31,15 +30,18 @@ test('site-owned navigation routes survive removal of all Markdown placeholders'
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-test('a root modified.md placeholder stays unpublished and cannot reclaim /modified/', async () => {
+test('retired root placeholders stay unpublished', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'blog-modified-page-'));
   try {
     await writeFile(path.join(directory, 'modified.md'), '---\ntitle: modified\ntype: archives\nlayout: modified\n---\n');
     await writeFile(path.join(directory, 'modified.mdx'), '---\ntitle: modified\n---\n');
+    await writeFile(path.join(directory, 'ghstar.md'), '---\ntitle: GitHub Star\n---\n');
+    await writeFile(path.join(directory, 'ghstar.mdx'), '---\ntitle: GitHub Star\n---\n');
     const records = publicSources(await collectSources(directory));
     assert.deepEqual(records, []);
     const pages = addSitePages(records);
     assert.equal(pages.some((page) => page.url === '/modified/' || page.layout === 'modified'), false);
+    assert.equal(pages.some((page) => page.url === '/ghstar/'), false);
     assert.deepEqual(pages.find((page) => page.url === '/archives/').aliases, ['/modified/', '/archives/recent/']);
     assert.throws(() => addSitePages([{ id: 'modified.md', source: 'modified.md', url: '/modified/', kind: 'page' }]), /conflicts with site-owned route \/modified\/ \(alias of \/archives\/\)/);
   } finally { await rm(directory, { recursive: true, force: true }); }
