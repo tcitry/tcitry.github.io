@@ -31,6 +31,24 @@ test('an authored description wins unless it is itself a disclaimer', () => {
   assert.equal(metaDescription(page({ description: 'AI 参与说明：这段不能当摘要。', html })), '正文给出可以核对的结论，读者能据此判断这篇笔记解决什么问题。');
 });
 
+test('captions are skipped in legacy weekly descriptions, summaries and body HTML', () => {
+  const caption = '图为 GitHub 吉祥物 Octocat，也叫章鱼猫。';
+  const lead = '本期记录静态博客新增周刊的过程，并分享用于编排每周笔记的工具。';
+  const html = `<figure><img src="cover.jpg"><figcaption>吉祥物照片</figcaption></figure><p>配图：${caption}</p><p>${lead}</p>`;
+  assert.equal(metaDescription(page({ type: 'weekly', description: caption, summary: caption, html })), lead);
+  assert.equal(metaDescription(page({ type: 'weekly', description: caption, summary: caption })), '算法、编程、技术笔记与个人记录。');
+  assert.equal(metaDescription(page({ type: 'weekly', description: lead, html })), lead);
+});
+
+test('major tag pages get distinct descriptions about their topic', () => {
+  const titles = ['Swift', 'AI', '源码分析'];
+  const descriptions = titles.map(title => metaDescription(page({ title, kind: 'term', section: 'tags' })));
+  assert.equal(new Set(descriptions).size, titles.length);
+  assert.match(descriptions[0], /Swift/);
+  assert.match(descriptions[1], /AI Agent/);
+  assert.match(descriptions[2], /开源项目/);
+});
+
 test('special pages and section hubs do not use the generic English blurb', () => {
   for (const [url, description] of Object.entries(namedDescriptions)) {
     const described = metaDescription(page({

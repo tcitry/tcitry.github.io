@@ -26,9 +26,16 @@ export const namedDescriptions = {
   '/docs/Git/': 'Git 专题：版本管理、协作流程与仓库实践笔记。',
 };
 
+const tagDescriptions = new Map([
+  ['Swift', '浏览 Swift 语言与 Apple 平台开发笔记，涵盖并发、集合、类型系统和 SwiftUI 实践。'],
+  ['AI', '浏览大语言模型、AI Agent、检索与 AI 工具的技术笔记，了解常见框架和应用的实现方式。'],
+  ['源码分析', '跟读开源项目的代码，从调用入口追到关键模块和运行结果。涵盖 AI Agent、开发工具与 Web 应用。'],
+]);
+
 const siteFallback = '算法、编程、技术笔记与个人记录。';
 const excluded = new Set(['pre', 'script', 'style', 'svg', 'math', 'table', 'figure', 'figcaption', 'nav', 'aside', 'button', 'summary']);
 const conclusionHeading = /^(?:总结|结论|小结|写在最后|读者收获)/u;
+const captionLead = /^(?:图为|(?:题图|配图|封面图|封面照片|图注)[：:])/u;
 
 function clean(text) {
   return String(text ?? '')
@@ -60,7 +67,7 @@ function splitSentences(text) {
 }
 
 function takeSentences(text) {
-  const sentences = splitSentences(text).filter((sentence) => !isEditorialDisclosure(sentence));
+  const sentences = splitSentences(text).filter((sentence) => !isEditorialDisclosure(sentence) && !captionLead.test(sentence));
   if (!sentences.length) return '';
   let chosen = sentences.slice(0, 2).join('');
   if (characters(chosen).length > MAX) chosen = characters(sentences[0]).length <= MAX ? sentences[0] : limit(sentences[0]);
@@ -109,7 +116,7 @@ function collectBlocks(node, blocks) {
   }
   if ('tagName' in node && node.tagName === 'p') {
     const text = clean(textOf(node));
-    if (text && !isEditorialDisclosure(text)) blocks.push({ type: 'paragraph', text });
+    if (text && !isEditorialDisclosure(text) && !captionLead.test(text)) blocks.push({ type: 'paragraph', text });
     return;
   }
   if ('childNodes' in node) for (const child of node.childNodes) collectBlocks(child, blocks);
@@ -147,7 +154,14 @@ function sectionHubDescription(page) {
  */
 export function metaDescription(page) {
   const authored = clean(page?.description);
-  if (authored && !isEditorialDisclosure(authored)) return limit(takeSentences(authored) || authored);
+  // Older weekly issues use description for the on-page cover caption.
+  if (authored && !isEditorialDisclosure(authored) && !captionLead.test(authored)) {
+    return limit(takeSentences(authored) || authored);
+  }
+  if (page?.kind === 'term' && page.section === 'tags') {
+    const description = tagDescriptions.get(page.title);
+    if (description) return description;
+  }
   const fromBody = readerSentences(page?.html, page?.title);
   if (fromBody && characters(fromBody).length >= 40) return fromBody;
   if (page?.url && namedDescriptions[page.url]) return namedDescriptions[page.url];

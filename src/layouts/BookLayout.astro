@@ -34,7 +34,8 @@ const pageSuffix = pageNumber > 1 ? ` · 第 ${pageNumber} 页` : '';
 const title = pageTitle + pageSuffix;
 const authoredSeoTitle = param(page, 'seoTitle');
 const seoTitle = typeof authoredSeoTitle === 'string' ? authoredSeoTitle.trim() : '';
-const documentTitle = (seoTitle || pageTitle) + pageSuffix;
+const defaultDocumentTitle = page.url === '/docs/' ? "技术文档｜LYon's Blog" : pageTitle;
+const documentTitle = (seoTitle || defaultDocumentTitle) + pageSuffix;
 const docsSection = page.kind === 'section' && page.type === 'docs' && Boolean(page.source);
 const openGraphTitle = pageNumber > 1 || docsSection ? title : page.title;
 // The 404 body is served for every missing URL, so it has no canonical address.
