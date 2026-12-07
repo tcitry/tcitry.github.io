@@ -1,0 +1,49 @@
+.carousel {
+  margin-block: 1.5rem;
+}
+
+.carousel:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+}
+
+.carousel .slide {
+  margin: 0;
+}
+
+.carousel .image {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 8 / 5;
+  margin: 0;
+  border-radius: 0.75rem;
+  object-fit: cover;
+  background: var(--surface-secondary);
+}
+
+.carousel .caption {
+  padding-block: 0.6rem 0.35rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.carousel .arrow {
+  position: absolute;
+  color: #fff;
+  background: #111c;
+}
+
+.carousel .arrow:hover {
+  background: #111;
+}
+
+.thumbnail {
+  width: auto;
+  height: auto;
+  min-height: 2.75rem;
+  padding-inline: 0.625rem;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
