@@ -3,7 +3,7 @@
 }
 
 .carousel:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--color-link, #0055bb);
   outline-offset: 4px;
 }
 
@@ -39,11 +39,40 @@
   background: #111;
 }
 
-.thumbnail {
+.carousel .selectors {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.carousel .thumbnail {
+  appearance: none;
   width: auto;
   height: auto;
   min-height: 2.75rem;
-  padding-inline: 0.625rem;
+  padding-inline: 0.75rem;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: 999px;
+  box-shadow: none;
+  color: var(--body-font-color, #343a40);
+  background: transparent;
+  font-family: inherit;
   font-size: 0.875rem;
   white-space: nowrap;
+}
+
+.carousel .thumbnail:hover {
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.carousel .thumbnail[data-selected] {
+  border-color: currentColor;
+  color: var(--color-link, #0055bb);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-weight: 600;
+}
+
+.carousel .thumbnail:focus-visible {
+  outline: 2px solid var(--color-link, #0055bb);
+  outline-offset: 2px;
 }
