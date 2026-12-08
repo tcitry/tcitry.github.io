@@ -111,7 +111,7 @@ for (const route of routes) {
   const html = await readFile(htmlPath(route.url), 'utf8');
   checkPage(html, route.url, route);
   // Expected routes may keep a raw `+`; rendered hrefs use the public `%2B` spelling. The assertion normalizes both.
-  assertDocsSidebarScope(html, sidebarLinkKeys(scopeDocsNavigation(docsNavigation, route)), route.url);
+  assertDocsSidebarScope(html, sidebarLinkKeys(scopeDocsNavigation(docsNavigation, pages.get(route.id) ?? route)), route.url);
   if (route.url === '/archives/' || /^\/archives\/\d{4}\/$/.test(route.url) || /^\/categories\/\d{4}\/$/.test(route.url)) {
     assert.doesNotMatch(html, /\/page\/\d+\//, `Listing pagination must not render: ${route.url}`);
   }

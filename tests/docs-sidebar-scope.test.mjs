@@ -85,6 +85,21 @@ test('App and Apple stay on opposite sides of the path-segment boundary', () => 
   assert.equal(apple.children.some((child) => child.page.id === 'privacy'), true);
 });
 
+test('an opted-in archived document follows its source section and keeps its legacy href', () => {
+  const utm = leaf('utm', 'UTM 与 SEO', '/docs/Frontend/Tooling/utm-seo/');
+  utm.page.source = 'docs/SEO/utm-seo.md';
+  utm.page.params.bookSectionFromSource = true;
+  const seoOverview = leaf('seo-overview', 'Overview', '/docs/SEO/00-overview/');
+  const seo = section('seo', 'SEO', [seoOverview, utm], { url: '/docs/SEO/' });
+  const frontend = section('frontend', 'Frontend', [], { url: '/docs/Frontend/' });
+  const sections = [frontend, seo];
+
+  assert.deepEqual(ids(scopeDocsNavigation(sections, seoOverview.page)), ids([seo]));
+  assert.deepEqual(ids(scopeDocsNavigation(sections, utm.page)), ids([seo]));
+  assert.deepEqual(ids(scopeDocsNavigation(sections, frontend.page)), ids([frontend]));
+  assert.equal(navigationHref(utm.page), '/docs/Frontend/Tooling/utm-seo/');
+});
+
 test('nested docs pages and the section index use the same top-level subtree', () => {
   assert.deepEqual(ids(scopeDocsNavigation(tree, awesomeFrontend.page)), ids([awesome]));
   assert.deepEqual(ids(scopeDocsNavigation(tree, overview.page)), ids([cloudflare]));

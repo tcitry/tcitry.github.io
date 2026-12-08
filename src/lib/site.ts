@@ -1,6 +1,6 @@
 import generated from '../../.generated/content.json';
 import { ARCHIVE_PAGE_SIZE, archiveYears, datedArchivePages } from './archive-listing';
-import { buildDocsNavigation, byDate, byMenu, compareLegacyTitles, docsSectionRoot, scopeDocsNavigation } from './docs-navigation.mjs';
+import { buildDocsNavigation, byDate, byMenu, compareLegacyTitles, docsNavigationSection, scopeDocsNavigation } from './docs-navigation.mjs';
 import { docsSectionOverviewTarget } from './docs-section-shells.mjs';
 import { postYearHeadings } from './post-listing';
 import type { ContentPage, PageView, SiteContent, TaxonomyTerm } from './types';
@@ -20,7 +20,7 @@ export function createPage(overrides: Partial<ContentPage> = {}): ContentPage {
 const dateValue = (value: string) => Date.parse(value) || 0;
 export const regularPages = content.pages.filter(p => p.kind === 'page');
 export const navigation = buildDocsNavigation(content.pages);
-export function docsTreeForPage(page: Pick<ContentPage, 'id' | 'url' | 'kind'>) {
+export function docsTreeForPage(page: Pick<ContentPage, 'id' | 'url' | 'kind' | 'source' | 'params'>) {
   return scopeDocsNavigation(navigation, page);
 }
 
@@ -33,11 +33,11 @@ function entriesFor(page: ContentPage): ContentPage[] {
     if (page.url === '/weekly/') return regularPages.filter(p => p.type === 'weekly' && p.date).sort(byDate);
     if (page.url === '/links/') return regularPages.filter(p => p.type === 'links').sort(byDate);
     if (page.section === 'docs') {
-      const sectionRoot = docsSectionRoot(page.url);
+      const sectionRoot = docsNavigationSection(page);
       return content.pages.filter((child) => {
         if (child.hidden || (child.parent !== page.id && child.parent !== page.url && child.parent !== page.source)) return false;
-        const childSection = docsSectionRoot(child.url);
-        // A public URL in another top-level docs section is not a child of this one.
+        const childSection = docsNavigationSection(child);
+        // Use the same section membership as the sidebar.
         return !sectionRoot || !childSection || childSection === sectionRoot;
       }).sort(byMenu);
     }
