@@ -93,9 +93,17 @@ export function docsSectionRoot(url) {
   return `/docs/${parts[1]}/`;
 }
 
-/** Non-docs URLs keep their parent. A docs URL must share the top-level section segment. */
-function belongsToDocsSection(url, sectionRoot) {
-  const section = docsSectionRoot(url);
+/** Archived docs can keep a legacy URL while appearing under their source directory. */
+export function docsNavigationSection(page) {
+  const source = page?.source;
+  if (page?.params?.booksectionfromsource === true && typeof source === 'string' && /^docs\/[^/]+\//.test(source)) {
+    return docsSectionRoot('/' + source);
+  }
+  return docsSectionRoot(page?.url);
+}
+
+function belongsToDocsSection(page, sectionRoot) {
+  const section = docsNavigationSection(page);
   return !section || section === sectionRoot;
 }
 
@@ -103,7 +111,7 @@ function pruneToSection(node, sectionRoot) {
   return {
     page: node.page,
     children: node.children
-      .filter((child) => belongsToDocsSection(child.page.url, sectionRoot))
+      .filter((child) => belongsToDocsSection(child.page, sectionRoot))
       .map((child) => pruneToSection(child, sectionRoot)),
   };
 }
@@ -117,7 +125,7 @@ function collectSectionNodes(nodes, sectionRoot, skip) {
   const found = [];
   const visit = (items) => {
     for (const node of items) {
-      if (!skip.has(node.page.id) && docsSectionRoot(node.page.url) === sectionRoot) {
+      if (!skip.has(node.page.id) && docsNavigationSection(node.page) === sectionRoot) {
         const copy = pruneToSection(node, sectionRoot);
         found.push(copy);
         markIds(copy, skip);
@@ -133,18 +141,18 @@ function collectSectionNodes(nodes, sectionRoot, skip) {
 /**
  * Sidebar docs tree for one page. The Docs link itself is added by the layout.
  * Post articles get no tree. A page under `/docs/<TopSection>/...` gets that
- * top-level section's entire subtree. Membership uses the public URL's section
- * segment, so `/docs/App/` and `/docs/Apple/` never include each other. A URL
+ * top-level section's entire subtree. Membership normally uses the public URL's
+ * section segment, so `/docs/App/` and `/docs/Apple/` never include each other. A URL
  * outside `/docs/` stays on the parent it was given. Every other page, including
  * `/docs/`, gets the full tree. A returned branch is a copy of the shared navigation.
  */
 export function scopeDocsNavigation(nodes, page) {
   if (!page || isPostArticle(page)) return [];
   if (!isDocsBranchPage(page)) return nodes.map(cloneNode);
-  const sectionRoot = docsSectionRoot(page.url);
+  const sectionRoot = docsNavigationSection(page);
   if (!sectionRoot) return [];
   const top = nodes.find((node) => normalizePath(node.page.url) === sectionRoot)
-    || nodes.find((node) => belongsToDocsSection(node.page.url, sectionRoot) && nodeIncludes(node, page.id));
+    || nodes.find((node) => belongsToDocsSection(node.page, sectionRoot) && nodeIncludes(node, page.id));
   if (!top) return collectSectionNodes(nodes, sectionRoot, new Set());
   const scoped = pruneToSection(top, sectionRoot);
   const skip = new Set();
