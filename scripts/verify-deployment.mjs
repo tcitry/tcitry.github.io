@@ -423,6 +423,7 @@ async function main() {
   const yearArchive = routes.find(route => route.type === 'archives-year');
   if (yearArchive) selected.add(yearArchive.url);
   const docsNavigation = buildDocsNavigation(content.pages);
+  const pages = new Map(content.pages.map(page => [page.id, page]));
   if (values['all-routes']) for (const route of routes) selected.add(route.url);
   const dist = path.join(root, 'dist');
   let releaseToken = 'verify';
@@ -477,13 +478,13 @@ async function main() {
   await batches([...selected], async route => {
     localPages.set(route, await readFile(path.join(dist, decodeURIComponent(route), 'index.html'), 'utf8'));
     const record = routeMap.get(route);
-    const sidebar = record ? { expectedKeys: sidebarLinkKeys(scopeDocsNavigation(docsNavigation, record)) } : undefined;
+    const page = pages.get(record?.id);
+    const sidebar = record ? { expectedKeys: sidebarLinkKeys(scopeDocsNavigation(docsNavigation, page ?? record)) } : undefined;
     // Sidebar scope shares the status retry. The first 200 can still be the previous HTML.
     const response = await ready(assetPathname(route), response => assertPublishedHtmlPage(response, route, sidebar));
     assertCanonical(response.body, route); assertHtmlIndexing(response.body, environment, route, indexingContext(route));
     if (!localPreview) assertHeaderIndexing(response.headers.get('x-robots-tag'), environment, route, indexingContext(route));
     assertComments(response.body, record?.kind === 'page' && ['docs', 'posts', 'about', 'weekly', 'links'].includes(record.type), route);
-    const page = content.pages.find(page => page.id === record?.id);
     for (const feature of ['data-blog-code-language=', 'class="katex"', 'class="mermaid"']) if (page?.html.includes(feature)) assert.ok(response.body.includes(feature), `Rendered feature missing (${feature}): ${route}`);
     if (record) assert.doesNotMatch(response.body, /data-docs-related/, `Docs related nav must be gone: ${route}`);
   }, 'Pages');
