@@ -96,7 +96,7 @@ export function docsSectionRoot(url) {
 /** Archived docs can keep a legacy URL while appearing under their source directory. */
 export function docsNavigationSection(page) {
   const source = page?.source;
-  if (page?.params?.bookSectionFromSource === true && typeof source === 'string' && /^docs\/[^/]+\//.test(source)) {
+  if (page?.params?.booksectionfromsource === true && typeof source === 'string' && /^docs\/[^/]+\//.test(source)) {
     return docsSectionRoot('/' + source);
   }
   return docsSectionRoot(page?.url);
