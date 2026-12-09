@@ -62,7 +62,5 @@ for (const asset of attachments) {
   await mkdir(path.dirname(target), { recursive: true }); await cp(source, target);
 }
 await writeFile(path.join(output, 'robots.txt'), production ? 'User-agent: *\nAllow: /\nSitemap: https://yindongliang.com/sitemap.xml\n' : 'User-agent: *\nDisallow: /\n');
-const tags = production ? JSON.parse(await readFile(path.join(root, '.generated/content.json'), 'utf8')).tags : [];
-if (production && !Array.isArray(tags)) throw new Error('Production indexing headers need content.json tags. Run prepare:content first.');
-await writeFile(path.join(output, '_headers'), renderAssetHeaders({ production, tags }));
+await writeFile(path.join(output, '_headers'), renderAssetHeaders({ production }));
 console.log('Prepared public assets, Book icons, Hugo icon/KaTeX URLs, existing demos and preview indexing policy.');

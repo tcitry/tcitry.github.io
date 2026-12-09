@@ -41,7 +41,7 @@ const openGraphTitle = pageNumber > 1 || docsSection ? title : page.title;
 // The 404 body is served for every missing URL, so it has no canonical address.
 const canonical = notFound ? undefined : publicURL(page.url);
 const production = import.meta.env.PUBLIC_SITE_ENV === 'production';
-const robots = robotsOverride ?? pageRobots({ environment: production ? 'production' : 'preview', page, tags, notFound });
+const robots = robotsOverride ?? pageRobots({ environment: production ? 'production' : 'preview', page, notFound });
 const description = metaDescription(page);
 const coverImage = page.image.trim() ? new URL(page.image.trim(), siteOrigin).href : undefined;
 const tocHTML = Astro.slots.has('toc') ? await Astro.slots.render('toc') : '';

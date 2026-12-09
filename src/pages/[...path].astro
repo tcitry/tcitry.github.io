@@ -32,7 +32,6 @@ const portfolio = parse(portfolioSource).items;
 const robots = pageRobots({
   environment: import.meta.env.PUBLIC_SITE_ENV === 'production' ? 'production' : 'preview',
   page: view.page,
-  tags: content.tags,
 });
 const common = {
   view, allPages: content.pages, tags: content.tags, categories: content.categories, portfolio,

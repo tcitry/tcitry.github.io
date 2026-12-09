@@ -120,13 +120,11 @@ function indexingContextRobots(environment, label, context = {}) {
     notFound: context.notFound,
     pageType: context.pageType,
     url: context.url ?? label,
-    tags: context.tags,
-    pageCount: context.pageCount,
   });
 }
 
 export function expectedHeaderRobots(environment, label, context = {}) {
-  const text = renderAssetHeaders({ production: environment === 'production', tags: context.tags ?? [] });
+  const text = renderAssetHeaders({ production: environment === 'production' });
   return headerRobotsValue(text, context.url ?? label);
 }
 
@@ -405,7 +403,7 @@ async function main() {
     readFile(path.join(root, 'dist/route-retirements.json'), 'utf8').then(JSON.parse),
   ]);
   const routeMap = new Map(routes.map(route => [route.url, route]));
-  const indexingContext = url => ({ url, pageType: routeMap.get(url)?.type, tags: content.tags });
+  const indexingContext = url => ({ url, pageType: routeMap.get(url)?.type });
   const selected = new Set(['/', '/archives/', '/posts/', '/weekly/', '/timeline/', '/portfolio/', '/links/', '/tags/', '/categories/', '/about/', '/docs/', '/labs/', '/labs/agent-replay/', '/demos/2026/rounded-timeline/']);
   const expectedRecent = JSON.parse(await readFile(path.join(root, 'dist/search/recent.json'), 'utf8'));
   assertRecentUpdates(expectedRecent, routes);
