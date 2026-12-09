@@ -34,3 +34,17 @@ claude mcp login tcitry-blog-poc
 ## 独立 Worker 发布
 
 通过获得该域的 Workers Routes 写权限的 Cloudflare 账号，在本目录运行 `npm run deploy`。它只发布 `tcitry-blog-mcp`，使用 `mcp.yindongliang.com` 子域。
+
+### 开发环境读取自己的收藏
+
+在上述 Clerk development instance 注册一个专用于读取收藏的公开 OAuth 客户端，使用相同的本机回调 `http://localhost:8794/callback` 和 PKCE。将客户端 ID 写入 `.dev.vars` 的 `MCP_BOOKMARKS_CLIENT_ID`。工具只接受由此客户端授权的令牌，即使其他客户端的令牌来自同一 Clerk 实例并面向相同的 MCP 端点。
+
+把 `MCP_BOOKMARKS_CONVEX_SITE_URL` 指向该站点的个人 Convex 开发部署。生成一个随机的 32 字节十六进制密钥，将同一值写入本地 `.dev.vars` 和该开发部署的 `MCP_BOOKMARKS_BRIDGE_SECRET`。MCP Worker 在 OAuth 校验后签发仅用于该 Convex 收藏路由的短期凭证。Convex 按账号原有的收藏归属索引查找，OAuth 访问令牌只交给 MCP Worker。
+
+在本机使用以下命令启动，避免与基础 PoC 端口冲突：
+
+```sh
+npm run dev -- --port 8796 --var MCP_RESOURCE_URL:http://localhost:8796/mcp
+```
+
+连接 `http://localhost:8796/mcp` 并选用收藏专用的 OAuth 客户端。向 `list_my_bookmarks` 传入 `{}` 可读取最近的 20 条收藏。可用 `limit` 指定 1 至 50 条，将上一页的 `nextCursor` 作为下一页的 `cursor`。请求参数里没有账号 ID。生产端点的工具仍由独立配置控制。

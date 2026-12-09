@@ -18,6 +18,7 @@ const app = defineApp({ env: {
   EMAIL_FROM: v.optional(v.string()),
   EMAIL_NEWSLETTER_FROM: v.optional(v.string()),
   SITE_URL: v.optional(v.string()),
+  MCP_BOOKMARKS_BRIDGE_SECRET: v.optional(v.string()),
 } });
 app.use(rateLimiter);
 app.use(agent);
