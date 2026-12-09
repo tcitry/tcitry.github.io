@@ -26,8 +26,7 @@ try {
     requestInit: { headers: { Authorization: `Bearer ${token}` } },
   }));
   const { tools } = await client.listTools();
-  assert.ok(tools.some(tool => tool.name === 'search'));
-  assert.ok(tools.some(tool => tool.name === 'fetch'));
+  assert.deepEqual(tools.map(tool => tool.name).sort(), ['fetch', 'search']);
 
   const search = await client.callTool({
     name: 'search',

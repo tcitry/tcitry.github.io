@@ -4,10 +4,8 @@ import {internal} from "./_generated/api";
 import {env} from "./_generated/server";
 import {download, upload, uploadOptions} from "./commentImages";
 import {verifySvixSignature} from "./emailWebhook";
-import {listMcpBookmarks} from "./mcpBookmarks";
 
 const http = httpRouter();
-http.route({path: "/mcp/bookmarks", method: "POST", handler: listMcpBookmarks});
 http.route({path: "/comment-images/upload", method: "POST", handler: upload});
 http.route({path: "/comment-images/upload", method: "OPTIONS", handler: uploadOptions});
 http.route({path: "/comment-images/file", method: "GET", handler: download});

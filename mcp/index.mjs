@@ -11,7 +11,6 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { registerArticleTools } from './articles.mjs';
 import { verifyClerkOAuth } from './clerk-oauth.mjs';
-import { bookmarkBridgeConfigured, bookmarkScope, bookmarkToolName, registerBookmarkTool } from './bookmarks.mjs';
 
 class JsonResponseTransport extends WebStandardStreamableHTTPServerTransport {
   constructor(options) {
@@ -23,7 +22,6 @@ class JsonResponseTransport extends WebStandardStreamableHTTPServerTransport {
 function createServer(context) {
   const server = new McpServer({ name: 'tcitry-blog', version: '0.2.0' });
   registerArticleTools(server, context);
-  registerBookmarkTool(server, context.env);
   return server;
 }
 
@@ -49,8 +47,7 @@ app.get(metadataPath, (context) => {
     authServerUrl: issuer,
     resourceUrl: options.resourceUrl,
     properties: {
-      scopes_supported: bookmarkBridgeConfigured(context.env)
-        ? [...options.requiredScopes, bookmarkScope] : options.requiredScopes,
+      scopes_supported: options.requiredScopes,
     },
   }), 200, metadataCorsHeaders);
 });
@@ -67,30 +64,13 @@ async function requestLimit(context, next) {
   context.header('Cache-Control', 'no-store');
 }
 
-async function requireBookmarkScope(context, next) {
-  if (!context.env.CLERK_OAUTH_ISSUER || !bookmarkBridgeConfigured(context.env)
-      || context.req.method !== 'POST' || context.get('mcpAuth')?.scopes.includes(bookmarkScope)) {
-    return next();
-  }
-
-  const payload = await context.req.raw.clone().json().catch(() => null);
-  const messages = Array.isArray(payload) ? payload : [payload];
-  if (!messages.some(message => message?.method === 'tools/call' && message.params?.name === bookmarkToolName)) {
-    return next();
-  }
-
-  const metadataUrl = new URL(metadataPath, context.env.MCP_RESOURCE_URL);
-  const challenge = `Bearer error="insufficient_scope", scope="profile ${bookmarkScope}", resource_metadata="${metadataUrl}"`;
-  return context.json({ error: 'insufficient_scope' }, 403, { 'WWW-Authenticate': challenge });
-}
-
 app.all('/mcp', requestLimit, bodyLimit({ maxSize: 16 * 1024 }), (context, next) => {
   const origin = context.req.header('Origin');
   if (origin && origin !== new URL(context.env.MCP_RESOURCE_URL).origin) {
     return context.text('Origin is not allowed.', 403);
   }
   return mcpAuth(authOptions(context))(context, next);
-}, requireBookmarkScope, (context) => {
+}, (context) => {
   return streamableHttpHandler(
     () => createServer(context),
     JsonResponseTransport,

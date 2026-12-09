@@ -25,7 +25,6 @@ import type * as emailShared from "../emailShared.js";
 import type * as emailWebhook from "../emailWebhook.js";
 import type * as giscusImport from "../giscusImport.js";
 import type * as http from "../http.js";
-import type * as mcpBookmarks from "../mcpBookmarks.js";
 import type * as membership from "../membership.js";
 import type * as notifications from "../notifications.js";
 import type * as reader from "../reader.js";
@@ -54,7 +53,6 @@ declare const fullApi: ApiFromModules<{
   emailWebhook: typeof emailWebhook;
   giscusImport: typeof giscusImport;
   http: typeof http;
-  mcpBookmarks: typeof mcpBookmarks;
   membership: typeof membership;
   notifications: typeof notifications;
   reader: typeof reader;
