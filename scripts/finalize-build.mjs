@@ -55,7 +55,7 @@ for (const route of routes.filter(route => ['section', 'term', 'taxonomy'].inclu
 const publicRoutes = await publicHtmlRoutes(output);
 const routeByURL = new Map(routes.map(route => [absolute(route.url), route]));
 const emptyDocsSectionShells = emptyDocsSectionShellPaths(content.pages);
-const sitemap = publicRoutes.filter(route => includeInSitemap(route.url, { tags: content.tags, omit: emptyDocsSectionShells })).map(route => {
+const sitemap = publicRoutes.filter(route => includeInSitemap(route.url, { omit: emptyDocsSectionShells })).map(route => {
   const url = absolute(route.url);
   const page = pageById.get(routeByURL.get(url)?.id);
   return `<url><loc>${escape(url)}</loc>${validDate(page?.lastmod) ? `<lastmod>${new Date(page.lastmod).toISOString()}</lastmod>` : ''}</url>`;

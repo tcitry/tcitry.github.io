@@ -10,10 +10,10 @@
  * already an aggregation page.
  */
 
-export const TAG_HUB_MIN_PAGES = 20;
 export const NOINDEX_FOLLOW = 'noindex, follow';
 export const NOINDEX_NOFOLLOW = 'noindex, nofollow';
 
+const AGGREGATION_ROOTS = ['/archives/', '/categories/', '/tags/'];
 const PAGINATION = /^(.*\/)page\/(\d+)\/$/;
 const INDEXING_DIRECTIVES = new Set(['all', 'none', 'index', 'noindex', 'follow', 'nofollow']);
 
@@ -29,13 +29,6 @@ export function pageNumberFromPath(url) {
   if (!match) return 1;
   const number = Number(match[2]);
   return Number.isInteger(number) && number > 1 ? number : 1;
-}
-
-/** Listing root for a paginated URL. `/posts/page/2/` → `/posts/`, `/page/2/` → `/`. */
-export function listingRoot(url) {
-  const path = canonicalPath(url);
-  const match = PAGINATION.exec(path);
-  return match ? match[1] : path;
 }
 
 const REMOVED_LISTING_PAGINATION = [
@@ -66,33 +59,13 @@ export function collapsedListingAliases(paths, canonicalUrls) {
   return aliases;
 }
 
-export function tagPageCount(url, tags = [], pageCount) {
-  const root = listingRoot(url);
-  if (Array.isArray(tags)) {
-    const term = tags.find(tag => tag?.url === root);
-    if (term) return Array.isArray(term.pageIds) ? term.pageIds.length : 0;
-  }
-  if (Number.isInteger(pageCount) && pageCount >= 0) return pageCount;
-  return undefined;
-}
-
-function isIndexableTagHub(url, options = {}) {
-  const root = listingRoot(url);
-  if (!/^\/tags\/[^/]+\/$/.test(root)) return false;
-  const count = tagPageCount(url, options.tags, options.pageCount);
-  return Number.isInteger(count) && count >= TAG_HUB_MIN_PAGES;
-}
-
 /**
  * Structural aggregation decision. Independent of preview vs production.
  * @returns {'noindex, follow' | null}
  */
-export function aggregationRobots(url, options = {}) {
-  const root = listingRoot(url);
-  if (root === '/archives/' || root.startsWith('/archives/')) return NOINDEX_FOLLOW;
-  if (root === '/categories/' || root.startsWith('/categories/')) return NOINDEX_FOLLOW;
-  if (root === '/tags/' || (root.startsWith('/tags/') && !isIndexableTagHub(url, options))) return NOINDEX_FOLLOW;
-  return null;
+export function aggregationRobots(url) {
+  const path = canonicalPath(url);
+  return AGGREGATION_ROOTS.some(root => path.startsWith(root)) ? NOINDEX_FOLLOW : null;
 }
 
 /**
@@ -101,31 +74,27 @@ export function aggregationRobots(url, options = {}) {
  * Production omits the meta on indexable pages.
  * @returns {string | undefined}
  */
-export function robotsContent({ environment = 'preview', notFound = false, pageType, url, tags, pageCount } = {}) {
+export function robotsContent({ environment = 'preview', notFound = false, pageType, url } = {}) {
   if (notFound) return environment === 'production' ? 'noindex' : NOINDEX_NOFOLLOW;
   if (environment !== 'production') return NOINDEX_NOFOLLOW;
   if (pageType === 'reader') return NOINDEX_NOFOLLOW;
-  return aggregationRobots(url, { tags, pageCount }) ?? undefined;
+  return aggregationRobots(url) ?? undefined;
 }
 
 /**
  * @param {object} [options]
  * @param {'production' | 'preview' | string} [options.environment]
  * @param {{ url?: string, type?: string }} [options.page]
- * @param {Array<{ url?: string, pageIds?: string[] }>} [options.tags]
  * @param {boolean} [options.notFound]
- * @param {number} [options.pageCount]
  * @returns {string | undefined}
  */
 export function pageRobots(options = {}) {
-  const { environment, page, tags, notFound = false, pageCount } = options;
+  const { environment, page, notFound = false } = options;
   return robotsContent({
     environment,
     notFound,
     pageType: page?.type,
     url: page?.url,
-    tags,
-    pageCount,
   });
 }
 
@@ -140,7 +109,7 @@ export function includeInSitemap(url, options = {}) {
   const path = canonicalPath(url);
   if (path === '/email/unsubscribe/') return false;
   if (pageNumberFromPath(path) > 1) return false;
-  if (aggregationRobots(path, options)) return false;
+  if (aggregationRobots(path)) return false;
   if (options.omit?.has?.(path)) return false;
   return true;
 }
@@ -166,49 +135,24 @@ export function indexingConflict(htmlRobots, headerRobots) {
   return null;
 }
 
-function thinTagHeaderPath(tag) {
-  const url = tag?.url;
-  if (typeof url !== 'string' || !url.startsWith('/tags/') || url === '/tags/') return null;
-  if (!url.endsWith('/') || /[\s#?*]/.test(url)) return null;
-  const count = Array.isArray(tag.pageIds) ? tag.pageIds.length : 0;
-  if (count >= TAG_HUB_MIN_PAGES) return null;
-  return `${url}*`;
-}
-
 /** Production `_headers` paths whose X-Robots-Tag is `noindex, follow`. */
-export function aggregationHeaderRules(tags = []) {
-  const rules = [
-    ['/archives/*', NOINDEX_FOLLOW],
-    ['/categories/*', NOINDEX_FOLLOW],
-    ['/tags/', NOINDEX_FOLLOW],
-    ['/tags/index.html', NOINDEX_FOLLOW],
-  ];
-  const seen = new Set(rules.map(([path]) => path));
-  const thin = [];
-  for (const tag of Array.isArray(tags) ? tags : []) {
-    const path = thinTagHeaderPath(tag);
-    if (!path || seen.has(path)) continue;
-    seen.add(path);
-    thin.push(path);
-  }
-  thin.sort((left, right) => left.localeCompare(right));
-  for (const path of thin) rules.push([path, NOINDEX_FOLLOW]);
-  return rules;
+export function aggregationHeaderRules() {
+  return AGGREGATION_ROOTS.map(root => [`${root}*`, NOINDEX_FOLLOW]);
 }
 
-export function renderAggregationHeaders(tags = []) {
-  return aggregationHeaderRules(tags).map(([path, robots]) => `${path}\n  X-Robots-Tag: ${robots}\n`).join('\n');
+export function renderAggregationHeaders() {
+  return aggregationHeaderRules().map(([path, robots]) => `${path}\n  X-Robots-Tag: ${robots}\n`).join('\n');
 }
 
 /** Full Cloudflare `_headers` document. Preview keeps the sitewide noindex header and adds no aggregation rules. */
-export function renderAssetHeaders({ production = false, tags = [] } = {}) {
+export function renderAssetHeaders({ production = false } = {}) {
   const base = `/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n${production ? '' : '  X-Robots-Tag: noindex, nofollow\n'}\n/_astro/*\n  Cache-Control: public, max-age=31536000, immutable\n  Access-Control-Allow-Origin: *\n\n/search/recent.json\n  Cache-Control: no-cache\n`;
   const indexes = `\n/llms.txt\n  Content-Type: text/plain; charset=utf-8\n\n/llms-full.txt\n  Content-Type: text/plain; charset=utf-8\n`;
   if (!production) return `${base}${indexes}`;
   // Preview already noindex/nofollows `/*`. Production names Markdown mirrors here;
   // the Worker still sets each file's canonical Link header.
   const markdown = `\n/*.md\n  Content-Type: text/markdown; charset=utf-8\n  X-Robots-Tag: ${NOINDEX_FOLLOW}\n\n/index.md\n  Content-Type: text/markdown; charset=utf-8\n  X-Robots-Tag: ${NOINDEX_FOLLOW}\n`;
-  return `${base}\n${renderAggregationHeaders(tags)}${markdown}${indexes}`;
+  return `${base}\n${renderAggregationHeaders()}${markdown}${indexes}`;
 }
 
 /** Robots directives from the `_headers` rules that match a request path. Mirrors scripts/verify-build.mjs. */
