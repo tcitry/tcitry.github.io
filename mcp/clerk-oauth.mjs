@@ -36,6 +36,7 @@ export async function verifyClerkOAuth(token, issuer, resourceUrl) {
       scopes: typeof payload.scope === 'string' ? payload.scope.trim().split(/\s+/u) : [],
       expiresAt: payload.exp,
       resource: new URL(resourceUrl),
+      extra: { userId: payload.sub },
     };
   } catch (error) {
     if (invalidTokenCodes.has(error.code)) return undefined;

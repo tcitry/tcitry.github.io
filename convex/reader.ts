@@ -7,7 +7,7 @@ import {
 import { ConvexError, v } from "convex/values";
 import { components } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { annotationType, readingStatus } from "./schema";
 
 const rateLimiter = new RateLimiter(components.rateLimiter, {
@@ -113,27 +113,32 @@ export const setBookmark = mutation({
   },
 });
 
+async function listBookmarks(ctx: QueryCtx, owner: string, paginationOpts: PaginationOptions) {
+  validatePagination(paginationOpts);
+  const result = await ctx.db.query("bookmarks")
+    .withIndex("by_owner_and_updatedAt", q => q.eq("owner", owner))
+    .order("desc")
+    .paginate(paginationOpts);
+  return {
+    ...result,
+    page: result.page.map(row => ({
+      pathname: row.pathname,
+      title: row.title,
+      updatedAt: row.updatedAt,
+    })),
+  };
+}
+
 export const listLibrary = query({
-  args: {
-    paginationOpts: paginationOptsValidator,
-  },
+  args: { paginationOpts: paginationOptsValidator },
   returns: paginationResultValidator(libraryItem),
-  handler: async (ctx, args) => {
-    const owner = await requireOwner(ctx);
-    validatePagination(args.paginationOpts);
-    const result = await ctx.db.query("bookmarks")
-      .withIndex("by_owner_and_updatedAt", q => q.eq("owner", owner))
-      .order("desc")
-      .paginate(args.paginationOpts);
-    return {
-      ...result,
-      page: result.page.map(row => ({
-        pathname: row.pathname,
-        title: row.title,
-        updatedAt: row.updatedAt,
-      })),
-    };
-  },
+  handler: async (ctx, args) => listBookmarks(ctx, await requireOwner(ctx), args.paginationOpts),
+});
+
+export const listLibraryForMcp = internalQuery({
+  args: { owner: v.string(), paginationOpts: paginationOptsValidator },
+  returns: paginationResultValidator(libraryItem),
+  handler: (ctx, args) => listBookmarks(ctx, args.owner, args.paginationOpts),
 });
 
 export const getReadingMark = query({
