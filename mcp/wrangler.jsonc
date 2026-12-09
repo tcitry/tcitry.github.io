@@ -29,8 +29,7 @@
       "vars": {
         "MCP_RESOURCE_URL": "https://mcp.yindongliang.com/mcp",
         "AI_SEARCH_PUBLIC_URL": "https://51d0a9ac-8952-4f29-a5f1-04b848286708.search.ai.cloudflare.com",
-        "CLERK_OAUTH_ISSUER": "https://clerk.yindongliang.com",
-        "MCP_CONVEX_SITE_URL": "https://hushed-mallard-700.convex.site"
+        "CLERK_OAUTH_ISSUER": "https://clerk.yindongliang.com"
       },
       "ratelimits": [
         {
@@ -46,14 +45,6 @@
           "namespace_id": "873491066",
           "simple": {
             "limit": 60,
-            "period": 60
-          }
-        },
-        {
-          "name": "MCP_BOOKMARK_LIMIT",
-          "namespace_id": "873491067",
-          "simple": {
-            "limit": 10,
             "period": 60
           }
         }

@@ -40,7 +40,6 @@ type Env = {
   readonly CONSULTATION_ADMIN_TOKEN_IDENTIFIER: string | undefined;
   readonly EMAIL_FROM: string | undefined;
   readonly EMAIL_NEWSLETTER_FROM: string | undefined;
-  readonly MCP_BOOKMARKS_BRIDGE_SECRET: string | undefined;
   readonly RESEND_API_KEY: string | undefined;
   readonly RESEND_AUDIENCE_ID: string | undefined;
   readonly RESEND_WEBHOOK_SECRET: string | undefined;
