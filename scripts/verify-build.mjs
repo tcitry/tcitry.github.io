@@ -37,10 +37,10 @@ const legacy = JSON.parse(await readFile(path.join(root, 'scripts/legacy-routes.
 const htmlPath = url => path.join(output, decodeURIComponent(url), 'index.html');
 const assets = new Set();
 const headerText = await readFile(path.join(output, '_headers'), 'utf8');
-assert.equal(headerText, renderAssetHeaders({ production: environment === 'production', tags: content.tags }), 'Static _headers must match the SEO indexing policy');
+assert.equal(headerText, renderAssetHeaders({ production: environment === 'production' }), 'Static _headers must match the SEO indexing policy');
 const headerRobots = url => headerRobotsValue(headerText, url);
 function indexingContext(url, route = routes.find(item => item.url === url)) {
-  return { url, pageType: route?.type, tags: content.tags };
+  return { url, pageType: route?.type };
 }
 function checkPage(html, url, route) {
   assertCanonical(html, url);
@@ -235,9 +235,9 @@ for (const url of ['/index.xml', '/posts/index.xml', '/weekly/index.xml', '/link
 assertRobotsPolicy(await readFile(path.join(output, 'robots.txt'), 'utf8'), environment);
 const sitemap = await readFile(path.join(output, 'sitemap.xml'), 'utf8');
 assert.match(sitemap, /<urlset\b/); assertXMLSiteURLs(sitemap, 'sitemap.xml');
-assert.equal(includeInSitemap('/llms.txt', { tags: content.tags }), false);
-assert.equal(includeInSitemap('/llms-full.txt', { tags: content.tags }), false);
-assert.equal(includeInSitemap('/docs/guide.md', { tags: content.tags }), false);
+assert.equal(includeInSitemap('/llms.txt'), false);
+assert.equal(includeInSitemap('/llms-full.txt'), false);
+assert.equal(includeInSitemap('/docs/guide.md'), false);
 assert.ok(!sitemap.includes('llms.txt') && !/\.md<\/loc>/.test(sitemap), 'Sitemap stays on HTML URLs');
 for (const name of ['llms.txt', 'llms-full.txt', '404.md']) await access(path.join(output, name));
 const llmsIndex = await readFile(path.join(output, 'llms.txt'), 'utf8');
@@ -322,14 +322,14 @@ assert.equal(buildSummary.staticRedirects, redirects.length, 'Build summary must
 const locations = sitemapLocations(sitemap);
 const emptyDocsSectionShells = emptyDocsSectionShellPaths(content.pages);
 const expectedSitemap = allPublicRoutes
-  .filter(route => includeInSitemap(route.url, { tags: content.tags, omit: emptyDocsSectionShells }))
+  .filter(route => includeInSitemap(route.url, { omit: emptyDocsSectionShells }))
   .map(route => publicURL(route.url));
-assert.deepEqual(new Set(locations), new Set(expectedSitemap), 'Sitemap must list indexable canonical URLs and omit thin tags, archives, categories, later pagination pages, empty docs section shells, and the email settings page');
+assert.deepEqual(new Set(locations), new Set(expectedSitemap), 'Sitemap must list indexable canonical URLs and omit tags, archives, categories, later pagination pages, empty docs section shells, and the email settings page');
 for (const loc of locations) {
   const url = new URL(loc).pathname;
-  assert.equal(includeInSitemap(url, { tags: content.tags, omit: emptyDocsSectionShells }), true, `Sitemap includes a URL outside the indexing policy: ${url}`);
+  assert.equal(includeInSitemap(url, { omit: emptyDocsSectionShells }), true, `Sitemap includes a URL outside the indexing policy: ${url}`);
   assert.equal(pageNumberFromPath(url), 1, `Sitemap includes a paginated URL: ${url}`);
-  assert.equal(aggregationRobots(url, { tags: content.tags }), null, `Sitemap includes an aggregation URL: ${url}`);
+  assert.equal(aggregationRobots(url), null, `Sitemap includes an aggregation URL: ${url}`);
 }
 const email = await readFile(htmlPath('/email/unsubscribe/'), 'utf8');
 assert.match(email, /<meta\b[^>]*name="robots"[^>]*content="noindex/, 'Email settings must stay noindex');

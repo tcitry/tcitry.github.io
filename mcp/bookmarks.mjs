@@ -2,6 +2,15 @@ import { isClerkAuthInfo } from '@clerk/mcp-tools/hono';
 import { SignJWT } from 'jose';
 import { z } from 'zod';
 
+export const bookmarkScope = 'bookmarks:read';
+export const bookmarkToolName = 'list_my_bookmarks';
+
+export function bookmarkBridgeConfigured(env) {
+  return Boolean(env.MCP_BOOKMARKS_CONVEX_SITE_URL
+    && (env.CLERK_OAUTH_ISSUER || env.MCP_BOOKMARKS_CLIENT_ID)
+    && /^[a-f0-9]{64}$/.test(env.MCP_BOOKMARKS_BRIDGE_SECRET ?? ''));
+}
+
 const bookmarkPage = z.object({
   bookmarks: z.array(z.object({
     pathname: z.string(),
@@ -16,18 +25,15 @@ function toolError(text) {
 }
 
 export function registerBookmarkTool(server, env) {
-  const site = env.MCP_BOOKMARKS_CONVEX_SITE_URL;
-  const secret = env.MCP_BOOKMARKS_BRIDGE_SECRET;
-  const clientId = env.MCP_BOOKMARKS_CLIENT_ID;
-  if (!site || !clientId || !/^[a-f0-9]{64}$/.test(secret ?? '')) return;
+  if (!bookmarkBridgeConfigured(env)) return;
 
-  const endpoint = new URL('/mcp/bookmarks', site);
+  const endpoint = new URL('/mcp/bookmarks', env.MCP_BOOKMARKS_CONVEX_SITE_URL);
   if (endpoint.protocol !== 'https:' || !endpoint.hostname.endsWith('.convex.site')) {
     throw new Error('The bookmark bridge requires a Convex HTTPS deployment.');
   }
-  const key = new TextEncoder().encode(secret);
+  const key = new TextEncoder().encode(env.MCP_BOOKMARKS_BRIDGE_SECRET);
 
-  server.registerTool('list_my_bookmarks', {
+  server.registerTool(bookmarkToolName, {
     description: 'List the Blog bookmarks saved by the account that granted OAuth access, newest first.',
     inputSchema: z.strictObject({
       limit: z.number().int().min(1).max(50).optional(),
@@ -36,17 +42,24 @@ export function registerBookmarkTool(server, env) {
     outputSchema: bookmarkPage,
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, async ({ limit = 20, cursor = null }, { authInfo, signal }) => {
-    if (!isClerkAuthInfo(authInfo) || authInfo.clientId !== clientId) {
-      return toolError('Authorize through the Blog bookmarks OAuth client to read your bookmarks.');
+    const userId = authInfo?.extra?.userId;
+    const authorized = env.CLERK_OAUTH_ISSUER
+      ? authInfo?.scopes.includes(bookmarkScope)
+      : isClerkAuthInfo(authInfo) && authInfo.clientId === env.MCP_BOOKMARKS_CLIENT_ID;
+    if (!authorized || typeof userId !== 'string' || !/^user_[a-zA-Z0-9]{1,128}$/.test(userId)) {
+      return toolError('Authorize Blog bookmark read access before calling this tool.');
     }
 
     try {
+      if (env.MCP_BOOKMARK_LIMIT && !(await env.MCP_BOOKMARK_LIMIT.limit({ key: userId })).success) {
+        return toolError('Bookmark request limit reached. Try again in a minute.');
+      }
       // Sign a separate, short-lived assertion for this Convex endpoint.
       const assertion = await new SignJWT({ limit, cursor })
         .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
         .setIssuer('tcitry-blog-mcp')
         .setAudience(endpoint.href)
-        .setSubject(authInfo.extra.userId)
+        .setSubject(userId)
         .setIssuedAt()
         .setExpirationTime('30s')
         .sign(key);

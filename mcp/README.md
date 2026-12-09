@@ -1,22 +1,32 @@
 # tcitry-blog MCP
 
-生产端点为 `https://mcp.yindongliang.com/mcp`，通过独立 Cloudflare Worker 提供两个公开的只读工具。客户端使用 Streamable HTTP。
+生产端点为 `https://mcp.yindongliang.com/mcp`。客户端使用 Streamable HTTP，通过 Blog 的 Clerk 账号登录后，即可使用公开文章工具，免费账号也可以使用。授权 `bookmarks:read` 后还能读取自己的收藏。
 
 - `search(query)` 查询站点现有的 Cloudflare AI Search。结果经过公开文章索引校验，包含文章 ID、标题和 canonical URL。检索只命中旧内容哈希时，按当前公开文章标题补查。
 - `fetch(id)` 根据搜索结果中的 ID 读取同一篇文章的公开 Markdown 镜像。响应包含完整 Markdown 和可引用的 canonical URL。
 
-生产 Worker 按 IP 和 Cloudflare 节点限制两个工具合计每分钟 20 次。搜索与站点共用同一个 AI Search 实例。生产端点无需 Clerk 配置或登录。
+生产 Worker 在 OAuth 校验前按 IP 每分钟接受 60 次 MCP 请求。文章搜索和正文读取按 IP 每分钟合计 20 次，个人收藏按 Clerk 账号每分钟 10 次。三项限制分别按 Cloudflare 节点计数。搜索与站点共用同一个 AI Search 实例。Clerk 生产实例为该 MCP URL 签发 OAuth JWT，Worker 通过公开 JWKS 校验签名、有效期和 audience。
 
-## 本地复验公开工具
+## Codex 登录
+
+如果尚未添加 Blog MCP，运行 `codex mcp add blog --url https://mcp.yindongliang.com/mcp`。然后运行 `codex mcp login blog`，在 Clerk 页面登录并同意授权。桌面版可在 **Settings → MCP servers** 为 `blog` 选择 **Authenticate**。
+
+## 读取个人收藏
+
+`list_my_bookmarks` 只接受获授 `bookmarks:read` 的访问令牌。Codex 可以用 `codex mcp login blog --scopes profile,bookmarks:read` 重新授权。传入 `{}` 会读取最近的 20 条收藏，`limit` 支持 1 至 50。下一页将上一页的 `nextCursor` 用作 `cursor`。
+
+Worker 从已验证的 Clerk 访问令牌取用户 ID，再为 Convex 收藏路由签发短期服务凭证。Convex 在现有用户归属索引内查询，收藏响应禁止缓存。
+
+## 本地复验生产授权形态
 
 在本目录运行：
 
 ```sh
 npm ci
-npm run dev -- --env production --port 8795 --var MCP_RESOURCE_URL:http://localhost:8795/mcp
+npm run dev -- --env production --port 8795 --var MCP_RESOURCE_URL:http://localhost:8795/mcp --var CLERK_OAUTH_ISSUER:"$CLERK_DEV_OAUTH_ISSUER"
 ```
 
-在另一个终端运行 `node verify.mjs`。它通过 MCP 客户端搜索 Durable Objects 文档，读取结果并与公开 Markdown 逐字比较。验证生产时运行 `node verify.mjs https://mcp.yindongliang.com/mcp`。
+令 `CLERK_DEV_OAUTH_ISSUER` 指向 Clerk 开发实例的 OAuth issuer。使用该实例为本机 MCP URL 完成 OAuth 授权。将访问令牌通过进程环境传给 `MCP_ACCESS_TOKEN` 后运行 `node verify.mjs`。脚本先检查匿名调用会收到 `401`，再通过 MCP 客户端搜索 Durable Objects 文档，将结果与公开 Markdown 逐字比较。验证生产时，将脚本的地址和令牌 audience 都改为生产 MCP URL。
 
 ## Clerk 开发 PoC
 
@@ -47,4 +57,4 @@ claude mcp login tcitry-blog-poc
 npm run dev -- --port 8796 --var MCP_RESOURCE_URL:http://localhost:8796/mcp
 ```
 
-连接 `http://localhost:8796/mcp` 并选用收藏专用的 OAuth 客户端。向 `list_my_bookmarks` 传入 `{}` 可读取最近的 20 条收藏。可用 `limit` 指定 1 至 50 条，将上一页的 `nextCursor` 作为下一页的 `cursor`。请求参数里没有账号 ID。生产端点的工具仍由独立配置控制。
+连接 `http://localhost:8796/mcp` 并选用收藏专用的 OAuth 客户端。向 `list_my_bookmarks` 传入 `{}` 可读取最近的 20 条收藏。可用 `limit` 指定 1 至 50 条，将上一页的 `nextCursor` 作为下一页的 `cursor`。请求参数里没有账号 ID。开发端点使用本机专用 OAuth 客户端，生产端点校验显式的 `bookmarks:read` scope。
