@@ -69,14 +69,15 @@ app.get(metadataPath, (context) => {
 });
 
 async function requestLimit(context, next) {
-  context.header('Cache-Control', 'no-store');
   const limiter = context.env.MCP_REQUEST_LIMIT;
   const key = context.req.header('CF-Connecting-IP') ?? 'local';
   if (limiter && !(await limiter.limit({ key })).success) {
+    context.header('Cache-Control', 'no-store');
     context.header('Retry-After', '60');
     return context.text('Blog MCP request limit reached.', 429);
   }
   await next();
+  context.header('Cache-Control', 'no-store');
 }
 
 async function requireBookmarkScope(context, next) {
