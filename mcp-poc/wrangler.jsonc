@@ -12,7 +12,8 @@
   "vars": {
     "MCP_RESOURCE_URL": "http://localhost:8793/mcp",
     "AI_SEARCH_PUBLIC_URL": "https://51d0a9ac-8952-4f29-a5f1-04b848286708.search.ai.cloudflare.com",
-    "MCP_ENABLE_WHOAMI": "true"
+    "MCP_ENABLE_WHOAMI": "true",
+    "CLERK_OAUTH_ISSUER": ""
   },
   "env": {
     "production": {
@@ -29,7 +30,8 @@
       "vars": {
         "MCP_RESOURCE_URL": "https://mcp.yindongliang.com/mcp",
         "AI_SEARCH_PUBLIC_URL": "https://51d0a9ac-8952-4f29-a5f1-04b848286708.search.ai.cloudflare.com",
-        "MCP_ENABLE_WHOAMI": "false"
+        "MCP_ENABLE_WHOAMI": "false",
+        "CLERK_OAUTH_ISSUER": "https://clerk.yindongliang.com"
       },
       "ratelimits": [
         {

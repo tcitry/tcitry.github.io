@@ -1,22 +1,26 @@
 # tcitry-blog MCP
 
-生产端点为 `https://mcp.yindongliang.com/mcp`，通过独立 Cloudflare Worker 提供两个公开的只读工具。客户端使用 Streamable HTTP。
+生产端点为 `https://mcp.yindongliang.com/mcp`。客户端使用 Streamable HTTP，通过 Blog 的 Clerk 账号登录后，可调用两个只读工具。免费账号也可以使用。
 
 - `search(query)` 查询站点现有的 Cloudflare AI Search。结果经过公开文章索引校验，包含文章 ID、标题和 canonical URL。检索只命中旧内容哈希时，按当前公开文章标题补查。
 - `fetch(id)` 根据搜索结果中的 ID 读取同一篇文章的公开 Markdown 镜像。响应包含完整 Markdown 和可引用的 canonical URL。
 
-生产 Worker 按 IP 和 Cloudflare 节点限制两个工具合计每分钟 20 次。搜索与站点共用同一个 AI Search 实例。生产端点无需 Clerk 配置或登录。
+生产 Worker 按 IP 和 Cloudflare 节点限制两个工具合计每分钟 20 次。搜索与站点共用同一个 AI Search 实例。Clerk 生产实例为该 MCP URL 签发 OAuth JWT，Worker 通过公开 JWKS 校验签名、有效期和 audience。
 
-## 本地复验公开工具
+## Codex 登录
+
+如果尚未添加 Blog MCP，运行 `codex mcp add blog --url https://mcp.yindongliang.com/mcp`。然后运行 `codex mcp login blog`，在 Clerk 页面登录并同意授权。桌面版可在 **Settings → MCP servers** 为 `blog` 选择 **Authenticate**。
+
+## 本地复验生产授权形态
 
 在本目录运行：
 
 ```sh
 npm ci
-npm run dev -- --env production --port 8795 --var MCP_RESOURCE_URL:http://localhost:8795/mcp
+npm run dev -- --env production --port 8795 --var MCP_RESOURCE_URL:http://localhost:8795/mcp --var CLERK_OAUTH_ISSUER:"$CLERK_DEV_OAUTH_ISSUER"
 ```
 
-在另一个终端运行 `node verify.mjs`。它通过 MCP 客户端搜索 Durable Objects 文档，读取结果并与公开 Markdown 逐字比较。验证生产时运行 `node verify.mjs https://mcp.yindongliang.com/mcp`。
+令 `CLERK_DEV_OAUTH_ISSUER` 指向 Clerk 开发实例的 OAuth issuer。使用该实例为本机 MCP URL 完成 OAuth 授权。将访问令牌通过进程环境传给 `MCP_ACCESS_TOKEN` 后运行 `node verify.mjs`。脚本先检查匿名调用会收到 `401`，再通过 MCP 客户端搜索 Durable Objects 文档，将结果与公开 Markdown 逐字比较。验证生产时，将脚本的地址和令牌 audience 都改为生产 MCP URL。
 
 ## Clerk 开发 PoC
 
