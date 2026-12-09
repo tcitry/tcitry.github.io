@@ -1,6 +1,5 @@
 import {
   generateProtectedResourceMetadata,
-  isClerkAuthInfo,
   metadataCorsHeaders,
   mcpAuth,
   protectedResourceMetadataHandler,
@@ -21,22 +20,10 @@ class JsonResponseTransport extends WebStandardStreamableHTTPServerTransport {
   }
 }
 
-function createServer(context, enableWhoami) {
+function createServer(context) {
   const server = new McpServer({ name: 'tcitry-blog', version: '0.2.0' });
   registerArticleTools(server, context);
   registerBookmarkTool(server, context.env);
-  if (!enableWhoami) return server;
-
-  server.registerTool('whoami', {
-    description: 'Return the Clerk user ID that authorized this connection.',
-    inputSchema: {},
-    annotations: { readOnlyHint: true },
-  }, async (_args, { authInfo }) => {
-    if (!isClerkAuthInfo(authInfo)) {
-      return { isError: true, content: [{ type: 'text', text: 'Clerk OAuth authorization is required.' }] };
-    }
-    return { content: [{ type: 'text', text: authInfo.extra.userId }] };
-  });
   return server;
 }
 
@@ -104,9 +91,8 @@ app.all('/mcp', requestLimit, bodyLimit({ maxSize: 16 * 1024 }), (context, next)
   }
   return mcpAuth(authOptions(context))(context, next);
 }, requireBookmarkScope, (context) => {
-  const enableWhoami = context.env.MCP_ENABLE_WHOAMI === 'true';
   return streamableHttpHandler(
-    () => createServer(context, enableWhoami),
+    () => createServer(context),
     JsonResponseTransport,
   )(context);
 });

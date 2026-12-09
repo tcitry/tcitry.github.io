@@ -28,18 +28,18 @@ npm run dev -- --env production --port 8795 --var MCP_RESOURCE_URL:http://localh
 
 令 `CLERK_DEV_OAUTH_ISSUER` 指向 Clerk 开发实例的 OAuth issuer。使用该实例为本机 MCP URL 完成 OAuth 授权。将访问令牌通过进程环境传给 `MCP_ACCESS_TOKEN` 后运行 `node verify.mjs`。脚本先检查匿名调用会收到 `401`，再通过 MCP 客户端搜索 Durable Objects 文档，将结果与公开 Markdown 逐字比较。验证生产时，将脚本的地址和令牌 audience 都改为生产 MCP URL。
 
-## Clerk 开发 PoC
+## Clerk 开发环境
 
 1. 使用 Blog 的 Clerk development instance，保持 PKCE 开启，并在 OAuth applications → Settings 开启 Include Audience。使用只授予 `profile` 的公开 OAuth 客户端，回调地址为 `http://localhost:8794/callback`。
 2. 将 `.env.example` 复制为 Git 忽略的 `.dev.vars`，填入该开发实例的 Clerk publishable key 和 secret key。
-3. 运行 `npm ci` 和 `npm run dev`。端点为 `http://localhost:8793/mcp`，包括需登录的 `whoami`。
+3. 运行 `npm ci` 和 `npm run dev`。端点为 `http://localhost:8793/mcp`。
 
 ```sh
-claude mcp add --transport http --client-id "$MCP_POC_CLIENT_ID" --callback-port 8794 tcitry-blog-poc http://localhost:8793/mcp
-claude mcp login tcitry-blog-poc
+claude mcp add --transport http --client-id "$MCP_POC_CLIENT_ID" --callback-port 8794 tcitry-blog-dev http://localhost:8793/mcp
+claude mcp login tcitry-blog-dev
 ```
 
-调用 `whoami`，核对工具返回的 ID 与登录账户一致。验收 audience 时，用同一开发实例为另一个 `resource`（如 `http://localhost:8793/other-mcp`）完成 OAuth 授权。将该令牌用于原 `/mcp` 的初始化请求，应收到 `401 invalid_token`。
+登录后，用 MCP 客户端运行 `tools/list`，确认能看到 `search` 和 `fetch`。验收 audience 时，用同一开发实例为另一个 `resource`（如 `http://localhost:8793/other-mcp`）完成 OAuth 授权。将该令牌用于原 `/mcp` 的初始化请求，应收到 `401 invalid_token`。
 
 ## 独立 Worker 发布
 
@@ -49,9 +49,9 @@ claude mcp login tcitry-blog-poc
 
 在上述 Clerk development instance 注册一个专用于读取收藏的公开 OAuth 客户端，使用相同的本机回调 `http://localhost:8794/callback` 和 PKCE。将客户端 ID 写入 `.dev.vars` 的 `MCP_BOOKMARKS_CLIENT_ID`。工具只接受由此客户端授权的令牌，即使其他客户端的令牌来自同一 Clerk 实例并面向相同的 MCP 端点。
 
-把 `MCP_BOOKMARKS_CONVEX_SITE_URL` 指向该站点的个人 Convex 开发部署。生成一个随机的 32 字节十六进制密钥，将同一值写入本地 `.dev.vars` 和该开发部署的 `MCP_BOOKMARKS_BRIDGE_SECRET`。MCP Worker 在 OAuth 校验后签发仅用于该 Convex 收藏路由的短期凭证。Convex 按账号原有的收藏归属索引查找，OAuth 访问令牌只交给 MCP Worker。
+把 `MCP_CONVEX_SITE_URL` 指向该站点的个人 Convex 开发部署。生成一个随机的 32 字节十六进制密钥，将同一值写入本地 `.dev.vars` 和该开发部署的 `MCP_BOOKMARKS_BRIDGE_SECRET`。MCP Worker 在 OAuth 校验后签发仅用于该 Convex 收藏路由的短期凭证。Convex 按账号原有的收藏归属索引查找，OAuth 访问令牌只交给 MCP Worker。
 
-在本机使用以下命令启动，避免与基础 PoC 端口冲突：
+在本机使用以下命令启动，避免与默认开发端口冲突：
 
 ```sh
 npm run dev -- --port 8796 --var MCP_RESOURCE_URL:http://localhost:8796/mcp

@@ -5,8 +5,12 @@ import { z } from 'zod';
 export const bookmarkScope = 'bookmarks:read';
 export const bookmarkToolName = 'list_my_bookmarks';
 
+function convexSiteUrl(env) {
+  return env.MCP_CONVEX_SITE_URL ?? env.MCP_BOOKMARKS_CONVEX_SITE_URL;
+}
+
 export function bookmarkBridgeConfigured(env) {
-  return Boolean(env.MCP_BOOKMARKS_CONVEX_SITE_URL
+  return Boolean(convexSiteUrl(env)
     && (env.CLERK_OAUTH_ISSUER || env.MCP_BOOKMARKS_CLIENT_ID)
     && /^[a-f0-9]{64}$/.test(env.MCP_BOOKMARKS_BRIDGE_SECRET ?? ''));
 }
@@ -27,7 +31,7 @@ function toolError(text) {
 export function registerBookmarkTool(server, env) {
   if (!bookmarkBridgeConfigured(env)) return;
 
-  const endpoint = new URL('/mcp/bookmarks', env.MCP_BOOKMARKS_CONVEX_SITE_URL);
+  const endpoint = new URL('/mcp/bookmarks', convexSiteUrl(env));
   if (endpoint.protocol !== 'https:' || !endpoint.hostname.endsWith('.convex.site')) {
     throw new Error('The bookmark bridge requires a Convex HTTPS deployment.');
   }

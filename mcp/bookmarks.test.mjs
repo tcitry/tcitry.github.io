@@ -18,8 +18,7 @@ test('MCP limits requests and authorizes bookmark reads by scope and verified ac
   const env = {
     CLERK_OAUTH_ISSUER: issuer,
     MCP_RESOURCE_URL: resource,
-    MCP_ENABLE_WHOAMI: 'false',
-    MCP_BOOKMARKS_CONVEX_SITE_URL: 'https://example.convex.site',
+    MCP_CONVEX_SITE_URL: 'https://example.convex.site',
     MCP_BOOKMARKS_BRIDGE_SECRET: secret,
     MCP_REQUEST_LIMIT: { limit: async ({ key }) => {
       ips.push(key);
