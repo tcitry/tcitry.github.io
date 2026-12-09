@@ -10,6 +10,47 @@
     "port": 8793
   },
   "vars": {
-    "MCP_RESOURCE_URL": "http://localhost:8793/mcp"
+    "MCP_RESOURCE_URL": "http://localhost:8793/mcp",
+    "AI_SEARCH_PUBLIC_URL": "https://51d0a9ac-8952-4f29-a5f1-04b848286708.search.ai.cloudflare.com",
+    "MCP_ENABLE_WHOAMI": "true"
+  },
+  "env": {
+    "production": {
+      "name": "tcitry-blog-mcp",
+      "account_id": "204c96c4c30f2f25afd657495d67fe4d",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [
+        {
+          "pattern": "mcp.yindongliang.com",
+          "custom_domain": true
+        }
+      ],
+      "vars": {
+        "MCP_RESOURCE_URL": "https://mcp.yindongliang.com/mcp",
+        "AI_SEARCH_PUBLIC_URL": "https://51d0a9ac-8952-4f29-a5f1-04b848286708.search.ai.cloudflare.com",
+        "MCP_ENABLE_WHOAMI": "false"
+      },
+      "ratelimits": [
+        {
+          "name": "MCP_ARTICLE_LIMIT",
+          "namespace_id": "873491065",
+          "simple": {
+            "limit": 20,
+            "period": 60
+          }
+        }
+      ],
+      "observability": {
+        "enabled": true,
+        "logs": {
+          "enabled": true
+        },
+        "traces": {
+          "enabled": true
+        },
+        "redact_query_string": true
+      }
+    }
   }
 }

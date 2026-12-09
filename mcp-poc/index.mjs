@@ -7,9 +7,21 @@ import {
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { registerArticleTools } from './articles.mjs';
 
-function createServer() {
-  const server = new McpServer({ name: 'tcitry-blog', version: '0.1.0' });
+class JsonResponseTransport extends WebStandardStreamableHTTPServerTransport {
+  constructor(options) {
+    // Await the tool result before returning the Worker response.
+    super({ ...options, enableJsonResponse: true });
+  }
+}
+
+function createServer(context, enableWhoami) {
+  const server = new McpServer({ name: 'tcitry-blog', version: '0.2.0' });
+  registerArticleTools(server, context);
+  if (!enableWhoami) return server;
+
   server.registerTool('whoami', {
     description: 'Return the Clerk user ID that authorized this connection.',
     inputSchema: {},
@@ -33,15 +45,24 @@ function authOptions(context) {
 
 const app = new Hono();
 
-app.get('/.well-known/oauth-protected-resource/mcp', (context) =>
-  protectedResourceMetadataHandler(authOptions(context))(context));
+app.get('/.well-known/oauth-protected-resource/mcp', (context) => {
+  if (context.env.MCP_ENABLE_WHOAMI !== 'true') return context.notFound();
+  return protectedResourceMetadataHandler(authOptions(context))(context);
+});
 
-app.all('/mcp', (context, next) => {
+app.all('/mcp', bodyLimit({ maxSize: 16 * 1024 }), (context, next) => {
   const origin = context.req.header('Origin');
   if (origin && origin !== new URL(context.env.MCP_RESOURCE_URL).origin) {
     return context.text('Origin is not allowed.', 403);
   }
-  return mcpAuth(authOptions(context))(context, next);
-}, streamableHttpHandler(createServer, WebStandardStreamableHTTPServerTransport));
+  if (context.env.MCP_ENABLE_WHOAMI === 'true') return mcpAuth(authOptions(context))(context, next);
+  return next();
+}, (context) => {
+  const enableWhoami = context.env.MCP_ENABLE_WHOAMI === 'true';
+  return streamableHttpHandler(
+    () => createServer(context, enableWhoami),
+    JsonResponseTransport,
+  )(context);
+});
 
 export default app;

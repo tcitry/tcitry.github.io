@@ -4,13 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev"
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy --env production"
   },
   "dependencies": {
     "@clerk/backend": "3.37.0",
     "@clerk/mcp-tools": "1.0.0",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "hono": "4.13.24"
+    "hono": "4.13.24",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "wrangler": "4.155.0"
