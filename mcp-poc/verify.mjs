@@ -7,7 +7,24 @@ const endpoint = new URL(process.argv[2] ?? 'http://localhost:8795/mcp');
 const client = new Client({ name: 'tcitry-blog-mcp-smoke', version: '1.0.0' });
 
 try {
-  await client.connect(new StreamableHTTPClientTransport(endpoint));
+  const anonymous = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  assert.equal(anonymous.status, 401);
+  const challenge = anonymous.headers.get('WWW-Authenticate');
+  const metadataURL = challenge?.match(/resource_metadata="([^"]+)"/)?.[1];
+  assert.ok(metadataURL);
+  const metadata = await (await fetch(metadataURL, { signal: AbortSignal.timeout(15_000) })).json();
+  assert.equal(metadata.resource, endpoint.href);
+  assert.equal(metadata.authorization_servers.length, 1);
+  const token = process.env.MCP_ACCESS_TOKEN;
+  assert.ok(token, 'Set MCP_ACCESS_TOKEN to a Clerk OAuth access token for this resource.');
+  await client.connect(new StreamableHTTPClientTransport(endpoint, {
+    requestInit: { headers: { Authorization: `Bearer ${token}` } },
+  }));
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(tool => tool.name).sort(), ['fetch', 'search']);
 

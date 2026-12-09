@@ -1,5 +1,7 @@
 import {
+  generateProtectedResourceMetadata,
   isClerkAuthInfo,
+  metadataCorsHeaders,
   mcpAuth,
   protectedResourceMetadataHandler,
   streamableHttpHandler,
@@ -9,6 +11,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { registerArticleTools } from './articles.mjs';
+import { verifyClerkOAuth } from './clerk-oauth.mjs';
 
 class JsonResponseTransport extends WebStandardStreamableHTTPServerTransport {
   constructor(options) {
@@ -36,18 +39,28 @@ function createServer(context, enableWhoami) {
 }
 
 function authOptions(context) {
+  const { CLERK_OAUTH_ISSUER: issuer, MCP_RESOURCE_URL: resourceUrl } = context.env;
   return {
-    resourceUrl: context.env.MCP_RESOURCE_URL,
+    resourceUrl,
     requiredScopes: ['profile'],
     discoverable: false,
+    ...(issuer ? { verifyToken: (token) => verifyClerkOAuth(token, issuer, resourceUrl) } : {}),
   };
 }
 
 const app = new Hono();
 
-app.get('/.well-known/oauth-protected-resource/mcp', (context) => {
-  if (context.env.MCP_ENABLE_WHOAMI !== 'true') return context.notFound();
-  return protectedResourceMetadataHandler(authOptions(context))(context);
+const metadataPath = '/.well-known/oauth-protected-resource/mcp';
+app.options(metadataPath, (context) => context.body(null, 200, metadataCorsHeaders));
+app.get(metadataPath, (context) => {
+  const options = authOptions(context);
+  const issuer = context.env.CLERK_OAUTH_ISSUER;
+  if (!issuer) return protectedResourceMetadataHandler(options)(context);
+  return context.json(generateProtectedResourceMetadata({
+    authServerUrl: issuer,
+    resourceUrl: options.resourceUrl,
+    properties: { scopes_supported: options.requiredScopes },
+  }), 200, metadataCorsHeaders);
 });
 
 app.all('/mcp', bodyLimit({ maxSize: 16 * 1024 }), (context, next) => {
@@ -55,8 +68,7 @@ app.all('/mcp', bodyLimit({ maxSize: 16 * 1024 }), (context, next) => {
   if (origin && origin !== new URL(context.env.MCP_RESOURCE_URL).origin) {
     return context.text('Origin is not allowed.', 403);
   }
-  if (context.env.MCP_ENABLE_WHOAMI === 'true') return mcpAuth(authOptions(context))(context, next);
-  return next();
+  return mcpAuth(authOptions(context))(context, next);
 }, (context) => {
   const enableWhoami = context.env.MCP_ENABLE_WHOAMI === 'true';
   return streamableHttpHandler(
