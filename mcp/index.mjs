@@ -30,7 +30,6 @@ function authOptions(context) {
   return {
     resourceUrl,
     requiredScopes: ['profile'],
-    discoverable: false,
     ...(issuer ? { verifyToken: (token) => verifyClerkOAuth(token, issuer, resourceUrl) } : {}),
   };
 }
