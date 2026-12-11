@@ -33,6 +33,8 @@ span.article-zoom-frame {
   }
 }
 
+[data-book-code-ui]:has(> .article-zoom-trigger) { gap: .25rem; }
+
 [data-book-code-ui] > .article-zoom-trigger {
   position: static;
   flex: none;
