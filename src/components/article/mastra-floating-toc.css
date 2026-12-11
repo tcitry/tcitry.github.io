@@ -9,6 +9,35 @@
   }
 }
 
+@media (width >= 90rem) {
+  body:has([data-mastra-toc-sidebar]) > main > .book-toc .book-toc-content {
+    padding-block-start: 3.25rem;
+  }
+  body:has([data-mastra-toc-collapsed]) > main > .book-toc { display: none; }
+  body:has([data-mastra-toc-collapsed]) > main > .book-page {
+    min-width: 0;
+    max-inline-size: var(--book-content-max-width);
+    flex: 1 1 calc(100% - var(--book-menu-width) - 4rem);
+    margin-inline-end: 4rem;
+  }
+}
+
+.mastra-toc-toggle {
+  position: fixed;
+  inset-block-start: .75rem;
+  inset-inline-end: max(.75rem, calc((100% - var(--book-menu-width) - var(--book-content-max-width) - var(--book-toc-width)) / 2 + .75rem));
+  z-index: 35;
+  border: 1px solid var(--gray-200);
+  border-radius: .5rem;
+  padding: .375rem .625rem;
+  color: var(--body-font-color);
+  background: var(--body-background);
+  cursor: pointer;
+  font-size: .8125rem;
+}
+
+.mastra-toc-toggle:hover { background: var(--gray-100); }
+
 .mastra-floating-toc {
   position: fixed;
   inset-inline-end: .5rem;
@@ -54,6 +83,7 @@
 }
 
 .mastra-toc-popover .floating-toc__item:is(:hover, [aria-current]) { background: var(--gray-100); }
+.mastra-toc-toggle:focus-visible,
 .mastra-toc-trigger:focus-visible,
 .mastra-toc-popover .floating-toc__item:focus-visible {
   outline: 2px solid var(--color-link);
@@ -61,6 +91,7 @@
 }
 
 @media print {
+  .mastra-toc-toggle,
   .mastra-floating-toc,
   .mastra-toc-popover { display: none; }
 }
