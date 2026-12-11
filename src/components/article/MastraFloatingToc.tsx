@@ -1,4 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
+import LayoutSideContentRight from '@gravity-ui/icons/LayoutSideContentRight';
+import ListUl from '@gravity-ui/icons/ListUl';
 import {flushSync} from 'react-dom';
 import {FloatingToc} from '@heroui-pro/react';
 import type {Heading} from '../../lib/types';
@@ -80,11 +82,13 @@ export default function MastraFloatingToc({headings}: {headings: Heading[]}) {
   }
 
   if (mode === 'sidebar') {
+    const label = collapsed ? '展开目录' : '折叠目录';
+    const Icon = collapsed ? ListUl : LayoutSideContentRight;
     return <button type="button" className="mastra-toc-toggle" data-mastra-toc-sidebar
       data-mastra-toc-collapsed={collapsed ? '' : undefined} data-pagefind-ignore
-      aria-controls={sidebarId} aria-expanded={!collapsed} aria-label={collapsed ? '展开目录' : '折叠目录'}
+      aria-controls={sidebarId} aria-expanded={!collapsed} aria-label={label} title={label}
       onClick={toggleSidebar}>
-      {collapsed ? '目录' : '折叠目录'}
+      <Icon width={18} height={18} aria-hidden="true" focusable="false" />
     </button>;
   }
 
