@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import {flushSync} from 'react-dom';
 import {FloatingToc} from '@heroui-pro/react';
 import type {Heading} from '../../lib/types';
 import './mastra-floating-toc.css';
@@ -63,11 +64,26 @@ export default function MastraFloatingToc({headings}: {headings: Heading[]}) {
     return () => observer.disconnect();
   }, [enabled]);
 
+  function toggleSidebar() {
+    const article = document.querySelector('[data-article-reading]');
+    const bounds = article?.getBoundingClientRect();
+    const anchor = bounds && document.elementFromPoint(bounds.left + bounds.width / 3, Math.min(120, innerHeight / 3))
+      ?.closest('h1,h2,h3,h4,h5,h6,p,li,pre,figure,table,blockquote');
+    const readingBlock = anchor && article?.contains(anchor) ? anchor : null;
+    const before = readingBlock?.getBoundingClientRect().top ?? 0;
+
+    // Changing the column width reflows sections above the current paragraph.
+    flushSync(() => setCollapsed(value => !value));
+    if (readingBlock) {
+      window.scrollBy({top: readingBlock.getBoundingClientRect().top - before, behavior: 'instant'});
+    }
+  }
+
   if (mode === 'sidebar') {
     return <button type="button" className="mastra-toc-toggle" data-mastra-toc-sidebar
       data-mastra-toc-collapsed={collapsed ? '' : undefined} data-pagefind-ignore
       aria-controls={sidebarId} aria-expanded={!collapsed} aria-label={collapsed ? '展开目录' : '折叠目录'}
-      onClick={() => setCollapsed(value => !value)}>
+      onClick={toggleSidebar}>
       {collapsed ? '目录' : '折叠目录'}
     </button>;
   }
