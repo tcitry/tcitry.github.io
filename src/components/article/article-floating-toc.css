@@ -67,9 +67,10 @@
   }
   body:has([data-article-floating-toc="narrow"]) .book-header label[for="toc-control"] {
     visibility: hidden;
+    flex: 0 0 2.75rem;
   }
   .article-floating-toc[data-article-floating-toc="narrow"] {
-    inset: auto auto max(.75rem, calc(env(safe-area-inset-bottom) + .5rem)) max(.75rem, env(safe-area-inset-left));
+    inset: max(.75rem, calc(env(safe-area-inset-top) + .5rem)) max(.75rem, env(safe-area-inset-right)) auto auto;
   }
   .article-floating-toc[data-article-floating-toc="narrow"] .article-toc-trigger {
     display: grid;
