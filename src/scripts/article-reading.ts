@@ -14,7 +14,7 @@ function enhanceArticle() {
   const controller = new AbortController();
   const {signal} = controller;
   const excluded = 'a, button, [data-demo], [data-book-island], [data-blog-code], .book-image, [data-no-media-zoom]';
-  const figures = new WeakSet<Element>();
+  const figures = new WeakMap<Element, HTMLButtonElement>();
   const tables = new WeakMap<Element, HTMLElement>();
   let restoreMedia: (() => void) | undefined;
 
@@ -27,11 +27,15 @@ function enhanceArticle() {
 
   function enableViewer(source: HTMLElement, anchor = source) {
     if (figures.has(source) || source.closest(excluded)) return;
-    figures.add(source);
-    const frame = document.createElement(source instanceof HTMLImageElement ? 'span' : 'div');
-    frame.className = 'article-zoom-frame';
-    anchor.before(frame);
-    frame.append(anchor);
+    const imageSource = source instanceof HTMLImageElement;
+    const codeControls = imageSource ? null : source.closest('[data-book-code-block]')
+      ?.querySelector<HTMLElement>(':scope > [data-book-code-ui]');
+    const frame = codeControls ?? document.createElement(imageSource ? 'span' : 'div');
+    if (!codeControls) {
+      frame.className = 'article-zoom-frame';
+      anchor.before(frame);
+      frame.append(anchor);
+    }
     const trigger = document.createElement('button');
     trigger.type = 'button';
     trigger.textContent = '放大';
@@ -40,7 +44,10 @@ function enhanceArticle() {
     trigger.setAttribute('aria-haspopup', 'dialog');
     trigger.className = 'article-zoom-trigger';
     trigger.setAttribute('data-pagefind-ignore', '');
-    frame.append(trigger);
+    figures.set(source, trigger);
+    const copy = codeControls?.querySelector('[data-book-code-copy]');
+    if (copy) copy.before(trigger);
+    else frame.append(trigger);
 
     function open() {
       if (dialog!.open) return;
@@ -121,7 +128,7 @@ function enhanceArticle() {
   function prepareDiagrams() {
     for (const diagram of article!.querySelectorAll<HTMLElement>('pre.mermaid')) {
       if (diagram.querySelector('svg')) enableViewer(diagram);
-      const trigger = diagram.parentElement?.querySelector<HTMLButtonElement>(':scope > .article-zoom-trigger');
+      const trigger = figures.get(diagram);
       if (trigger) trigger.hidden = !diagram.querySelector('svg') && !dialog!.open;
     }
   }
