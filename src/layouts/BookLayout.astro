@@ -46,7 +46,7 @@ const robots = robotsOverride ?? pageRobots({ environment: production ? 'product
 const description = metaDescription(page);
 const coverImage = page.image.trim() ? new URL(page.image.trim(), siteOrigin).href : undefined;
 const tocHTML = Astro.slots.has('toc') ? await Astro.slots.render('toc') : '';
-const floatingTocHeadings = page.kind === 'page' && page.section === 'docs' && page.layout !== 'list' && page.toc
+const floatingTocHeadings = page.kind === 'page' && ['docs', 'posts'].includes(page.section) && page.layout !== 'list' && page.toc
   ? page.headings.filter(({slug, depth}) => slug && depth <= 4)
   : [];
 // Previous/next follow the full docs order. The sidebar tree is scoped separately.
