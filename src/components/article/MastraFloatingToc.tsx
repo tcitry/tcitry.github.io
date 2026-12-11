@@ -1,35 +1,51 @@
 import {useEffect, useRef, useState} from 'react';
+import {flushSync} from 'react-dom';
 import {FloatingToc} from '@heroui-pro/react';
 import type {Heading} from '../../lib/types';
 import './mastra-floating-toc.css';
 
+const sidebarId = 'mastra-desktop-toc';
+const wideViewport = '(width >= 90rem)';
 const mediumViewport = '(width > 64rem) and (width < 90rem) and (height >= 28rem)';
 
 export default function MastraFloatingToc({headings}: {headings: Heading[]}) {
-  const [enabled, setEnabled] = useState(false);
+  const [mode, setMode] = useState<'floating' | 'sidebar' | null>(null);
+  const [collapsed, setCollapsed] = useState(false);
+  const enabled = mode === 'floating';
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState('');
   const trigger = useRef<HTMLSpanElement>(null);
   const entryFocus = useRef(false);
 
   useEffect(() => {
-    if (new URLSearchParams(location.search).get('toc') === 'sidebar') return;
+    const sidebar = document.querySelector<HTMLElement>('main > .book-toc');
+    if (!sidebar) return;
+    sidebar.id = sidebarId;
 
-    const media = matchMedia(mediumViewport);
+    const originalSidebar = new URLSearchParams(location.search).get('toc') === 'sidebar';
+    const medium = matchMedia(mediumViewport);
+    const wide = matchMedia(wideViewport);
     const root = document.documentElement;
-    const updateEnabled = () => {
-      const visible = media.matches && !root.classList.contains('blog-chat-sidebar-open');
-      setEnabled(visible);
-      if (!visible) setOpen(false);
+    const updateMode = () => {
+      const assistantOpen = root.classList.contains('blog-chat-sidebar-open');
+      if (!assistantOpen && medium.matches && !originalSidebar) {
+        setMode('floating');
+        return;
+      }
+      setOpen(false);
+      setMode(!assistantOpen && wide.matches ? 'sidebar' : null);
     };
-    const layout = new MutationObserver(updateEnabled);
+    const layout = new MutationObserver(updateMode);
     layout.observe(root, {attributes: true, attributeFilter: ['class']});
-    media.addEventListener('change', updateEnabled);
-    updateEnabled();
+    medium.addEventListener('change', updateMode);
+    wide.addEventListener('change', updateMode);
+    updateMode();
 
     return () => {
       layout.disconnect();
-      media.removeEventListener('change', updateEnabled);
+      medium.removeEventListener('change', updateMode);
+      wide.removeEventListener('change', updateMode);
+      sidebar.removeAttribute('id');
     };
   }, []);
 
@@ -47,6 +63,30 @@ export default function MastraFloatingToc({headings}: {headings: Heading[]}) {
     syncHeading();
     return () => observer.disconnect();
   }, [enabled]);
+
+  function toggleSidebar() {
+    const article = document.querySelector('[data-article-reading]');
+    const bounds = article?.getBoundingClientRect();
+    const anchor = bounds && document.elementFromPoint(bounds.left + bounds.width / 3, Math.min(120, innerHeight / 3))
+      ?.closest('h1,h2,h3,h4,h5,h6,p,li,pre,figure,table,blockquote');
+    const readingBlock = anchor && article?.contains(anchor) ? anchor : null;
+    const before = readingBlock?.getBoundingClientRect().top ?? 0;
+
+    // Changing the column width reflows sections above the current paragraph.
+    flushSync(() => setCollapsed(value => !value));
+    if (readingBlock) {
+      window.scrollBy({top: readingBlock.getBoundingClientRect().top - before, behavior: 'instant'});
+    }
+  }
+
+  if (mode === 'sidebar') {
+    return <button type="button" className="mastra-toc-toggle" data-mastra-toc-sidebar
+      data-mastra-toc-collapsed={collapsed ? '' : undefined} data-pagefind-ignore
+      aria-controls={sidebarId} aria-expanded={!collapsed} aria-label={collapsed ? '展开目录' : '折叠目录'}
+      onClick={toggleSidebar}>
+      {collapsed ? '目录' : '折叠目录'}
+    </button>;
+  }
 
   if (!enabled || !headings.length) return null;
 
