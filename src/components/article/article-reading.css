@@ -26,6 +26,13 @@ span.article-zoom-frame {
   inset-inline-end: .5rem;
 }
 
+@media (hover: hover) and (pointer: fine) {
+  span.article-zoom-frame:not(:hover, :focus-within) > .article-zoom-trigger {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
 [data-book-code-ui] > .article-zoom-trigger {
   position: static;
   flex: none;
