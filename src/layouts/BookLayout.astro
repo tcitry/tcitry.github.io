@@ -1,7 +1,7 @@
 ---
 import ThemeLayout from '@tcitry/astro-book/components/BookLayout';
 import PageNavigation from '@tcitry/astro-book/components/PageNavigation';
-import MastraFloatingToc from '../components/article/MastraFloatingToc';
+import ArticleFloatingToc, { floatingTocViewport } from '../components/article/ArticleFloatingToc';
 import Comments from '../components/comments/Comments.astro';
 import HeadingTree from '@tcitry/astro-book/components/HeadingTree';
 import TermList from '@tcitry/astro-book/components/TermList';
@@ -46,6 +46,9 @@ const robots = robotsOverride ?? pageRobots({ environment: production ? 'product
 const description = metaDescription(page);
 const coverImage = page.image.trim() ? new URL(page.image.trim(), siteOrigin).href : undefined;
 const tocHTML = Astro.slots.has('toc') ? await Astro.slots.render('toc') : '';
+const floatingTocHeadings = page.kind === 'page' && page.section === 'docs' && page.layout !== 'list' && page.toc
+  ? page.headings.filter(({slug, depth}) => slug && depth <= 4)
+  : [];
 // Previous/next follow the full docs order. The sidebar tree is scoped separately.
 const docs = flattenNavigation(navigation);
 const index = docs.findIndex((item) => item.id === page.id);
@@ -115,8 +118,8 @@ const site = {
     {production && <GoogleOneTapPrompt client:only="react" />}
     {import.meta.env.DEV && page.source && <ObsidianNoteButton source={page.source} client:load />}
     {readerArticle && <ReadingProgressIsland client:only="react" />}
-    {page.url === '/docs/AI/Agents/mastra-agent-workflow-source-analysis/'
-      && <MastraFloatingToc headings={page.headings} client:load />}
+    {floatingTocHeadings.length > 0
+      && <ArticleFloatingToc headings={floatingTocHeadings} client:media={floatingTocViewport} />}
     <BlogChatWidget pathname={readerArticle ? page.url : undefined} title={readerArticle ? bookTitle(page) : undefined} />
     <script>import '../scripts/site'; import '../scripts/blog-code'; import '../scripts/floating-scrollbars';</script>
     {page.url === '/' && <script>import '../scripts/pagefind-warmup';</script>}
