@@ -1,3 +1,4 @@
+import {articleStoragePath} from "./articleStoragePath";
 import {ConvexError} from "convex/values";
 import type {PaginationOptions, UserIdentity} from "convex/server";
 import type {ActionCtx, MutationCtx, QueryCtx} from "./_generated/server";
@@ -17,7 +18,7 @@ export function canonicalPathname(value: string) {
   });
   const pathname = `/${segments.join("/")}/`;
   if (pathname.length > 1_024 || !(pathname === "/about/" || /^\/(docs|posts|weekly|links)\/.+\/$/.test(pathname))) invalid("此页面不开放评论。");
-  return pathname;
+  return articleStoragePath(pathname);
 }
 
 export async function requireCommentIdentity(ctx: Pick<QueryCtx | MutationCtx | ActionCtx, "auth">) {

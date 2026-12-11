@@ -19,6 +19,16 @@ function setup() {
 afterEach(() => {vi.unstubAllEnvs(); vi.useRealTimers();});
 
 describe("public comment summaries", () => {
+  test("moved documents retain the existing discussion and accept replies at the new URL", async () => {
+    const {t, alice, bob} = setup();
+    const old = "/docs/C-C++/cpp-basics/";
+    const current = "/docs/Linux/c-cpp/cpp-basics/";
+    const parentId = await bob.mutation(api.comments.add, {...comment, pathname: old});
+    expect(await t.query(api.comments.getSummary, {pathname: current})).toEqual({commentCount: 1, likeCount: 0});
+    await alice.mutation(api.comments.add, {...comment, pathname: current, parentId});
+    expect(await t.query(api.comments.getSummary, {pathname: old})).toEqual({commentCount: 2, likeCount: 0});
+  });
+
   test("anonymous totals expose only numbers, including replies and article likes", async () => {
     const {t, alice, bob} = setup();
     expect(await t.query(api.comments.getSummary, {pathname})).toEqual({commentCount: 0, likeCount: 0});

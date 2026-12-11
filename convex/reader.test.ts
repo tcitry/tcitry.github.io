@@ -74,6 +74,17 @@ describe("bookmark authentication and ownership", () => {
 });
 
 describe("bookmark state", () => {
+  test("a moved document retains its bookmark and protects it from other readers", async () => {
+    const { alice, bob } = setup();
+    const old = "/docs/Python/%E8%AF%AD%E8%A8%80%E5%9F%BA%E7%A1%80/asyncio/";
+    const current = "/docs/Linux/Python/language-basics/asyncio/";
+    await alice.mutation(api.reader.setBookmark, { ...page, pathname: old, bookmarked: true });
+    expect(await alice.query(api.reader.getPage, { pathname: current })).toEqual({ bookmarked: true });
+    expect(await bob.query(api.reader.getPage, { pathname: current })).toEqual({ bookmarked: false });
+    await alice.mutation(api.reader.setBookmark, { ...page, pathname: current, bookmarked: false });
+    expect(await alice.query(api.reader.getPage, { pathname: old })).toEqual({ bookmarked: false });
+  });
+
   test("writes are idempotent and equivalent pathnames share one row", async () => {
     const { t, alice } = setup();
     await alice.mutation(api.reader.setBookmark, { ...page, pathname: "/docs/%65xample", bookmarked: true });

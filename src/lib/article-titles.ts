@@ -1,10 +1,12 @@
+import {articleStoragePath} from '../../convex/articleStoragePath';
 import {publicSearchReferences} from './search-ai-client';
 
 export interface ArticleTitleItem {pathname: string; title?: string}
 
 export function articleTitleKey(pathname: string) {
-  let decoded = pathname;
-  try {decoded = decodeURIComponent(pathname);} catch { /* A broken legacy escape must not break the personal panel. */ }
+  const path = pathname.startsWith('/') ? articleStoragePath(pathname.replace(/\/+$/, '') + '/') : pathname;
+  let decoded = path;
+  try {decoded = decodeURIComponent(path);} catch { /* A broken legacy escape must not break the personal panel. */ }
   return decoded.replace(/\/+$/, '') || '/';
 }
 
