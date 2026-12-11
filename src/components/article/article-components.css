@@ -1,0 +1,6 @@
+@import "@heroui/styles/components/tabs.css" layer(components);
+@import "@heroui-pro/react/css/components/file-tree.css" layer(components);
+@import "../code/code-vendor.css";
+
+[data-article-file-tree] .file-tree__item { min-width: 0; }
+[data-article-command-tabs] pre { overflow-x: auto; }

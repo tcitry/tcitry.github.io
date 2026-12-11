@@ -1,0 +1,102 @@
+.article-zoom-frame {
+  position: relative;
+}
+
+span.article-zoom-frame {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.article-zoom-frame > :is(img, picture img) { cursor: zoom-in; }
+
+.article-zoom-trigger,
+.article-media-viewer button {
+  border: 1px solid var(--gray-200);
+  border-radius: .5rem;
+  padding: .375rem .625rem;
+  background: var(--body-background);
+  color: var(--body-font-color);
+  font-size: .8125rem;
+  cursor: pointer;
+}
+
+.article-zoom-trigger {
+  position: absolute;
+  inset-block-start: .5rem;
+  inset-inline-end: .5rem;
+}
+
+.article-zoom-trigger:focus-visible,
+.article-media-viewer :focus-visible {
+  outline: 2px solid var(--color-link);
+  outline-offset: 2px;
+}
+
+.article-media-viewer {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  border: 1px solid var(--gray-200);
+  border-radius: .75rem;
+  padding: 0;
+  width: min(96vw, 90rem);
+  max-height: 92dvh;
+  overflow: hidden;
+  color: var(--body-font-color);
+  background: var(--body-background);
+}
+
+.article-media-viewer[open] { display: flex; flex-direction: column; }
+.article-media-viewer::backdrop { background: rgb(0 0 0 / .68); }
+.article-media-viewer header {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .625rem .875rem;
+  border-bottom: 1px solid var(--gray-200);
+}
+
+.article-media-viewer header span { flex: 1; }
+.article-media-viewer button[aria-pressed="true"] { border-color: var(--color-link); }
+.article-media-viewport {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: .75rem;
+}
+
+.article-media-viewport > :is(img, svg) {
+  display: block;
+  margin-inline: auto;
+  max-width: 100% !important;
+  max-height: 76dvh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.article-media-viewer:has([data-media-size][aria-pressed="true"]) :is(img, svg) {
+  max-width: none !important;
+  max-height: none;
+  width: revert;
+  height: revert;
+}
+
+.article-table-frame { position: relative; }
+.article-table-frame::before,
+.article-table-frame::after {
+  position: absolute;
+  inset-block: 0;
+  z-index: 1;
+  width: 1rem;
+  pointer-events: none;
+}
+.article-table-frame[data-more-left]::before {
+  content: '';
+  left: 0;
+  background: linear-gradient(to right, var(--gray-200), transparent);
+}
+.article-table-frame[data-more-right]::after {
+  content: '';
+  right: 0;
+  background: linear-gradient(to left, var(--gray-200), transparent);
+}

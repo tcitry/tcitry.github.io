@@ -1,0 +1,12 @@
+---
+import './article-reading.css';
+---
+<dialog class="article-media-viewer" data-article-media-viewer aria-labelledby="article-media-title">
+  <header>
+    <span id="article-media-title">查看大图</span>
+    <button type="button" data-media-size aria-pressed="false">原始尺寸</button>
+    <button type="button" data-media-close autofocus>关闭</button>
+  </header>
+  <div class="article-media-viewport" tabindex="0" role="region" aria-label="可滚动的图片预览" data-media-viewport></div>
+</dialog>
+<script src="../../scripts/article-reading.ts"></script>
