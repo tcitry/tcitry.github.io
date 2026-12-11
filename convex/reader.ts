@@ -1,3 +1,4 @@
+import {articleStoragePath} from "./articleStoragePath";
 import { RateLimiter } from "@convex-dev/rate-limiter";
 import {
   paginationOptsValidator,
@@ -50,7 +51,7 @@ function canonicalPathname(value: string) {
   });
   const pathname = segments.length ? `/${segments.join("/")}/` : "/";
   if (pathname.length > 1_024) invalid("页面路径过长。");
-  return pathname;
+  return articleStoragePath(pathname);
 }
 
 function pageTitle(value: string) {

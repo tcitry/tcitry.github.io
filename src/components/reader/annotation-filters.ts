@@ -1,3 +1,5 @@
+import {articleStoragePath} from '../../../convex/articleStoragePath';
+
 export const annotationFilters = [
   {id: 'all', label: '全部'},
   {id: 'highlight', label: '高亮'},
@@ -18,8 +20,8 @@ export function annotationTypeLabel(type: AnnotationType) {
 export function sameArticlePath(current: string, pathname: string) {
   const normalize = (value: string) => {
     if (!value.startsWith('/')) return value;
-    if (value === '/' || value.endsWith('/')) return value;
-    return `${value}/`;
+    const path = articleStoragePath(value.endsWith('/') ? value : `${value}/`);
+    try { return decodeURIComponent(path); } catch { return path; }
   };
   return normalize(current) === normalize(pathname);
 }

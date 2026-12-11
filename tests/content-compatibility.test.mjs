@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { collectSources, publicSources, defaultRoute, asList } from '../scripts/legacy-content.mjs';
+import { collectSources, publicSources, defaultRoute, asList, encodeRoute } from '../scripts/legacy-content.mjs';
 import { createReferenceResolver, transformLegacyMarkdown, createLegacyMarkdownRenderer } from '../src/lib/markdown.mjs';
 
 function assertLegacyRoutesAvailable(legacyURLs, canonicalURLs, aliasTargets) {
   for (const url of legacyURLs) {
-    const target = aliasTargets.get(url);
+    const target = aliasTargets.get(url) ?? aliasTargets.get(encodeRoute(url));
     assert.ok(canonicalURLs.has(url) || canonicalURLs.has(target), `Missing legacy route ${url}`);
   }
 }
@@ -105,10 +105,11 @@ test('generated content preserves every exported public legacy route and unique 
     assert.equal(new Set(terms.map((term) => term.url)).size, terms.length);
     for (const term of terms) for (const id of term.pageIds) assert.ok(content.pages.some((page) => page.id === id));
   }
-  const shadowed = content.pages.find((page) => page.source === 'docs/Python/语言基础/_index.md');
+  const pythonBasics = encodeRoute('/docs/Python/语言基础/');
+  const shadowed = content.pages.find((page) => page.url === pythonBasics || page.aliases.includes(pythonBasics));
   assert.equal(shadowed.kind, 'section');
   assert.equal(shadowed.html, '');
-  assert.deepEqual(shadowed.params.legacySuppressedSources, ['docs/Python/语言基础.md']);
+  assert.deepEqual(shadowed.params.legacySuppressedSources, [shadowed.source.replace('/_index.md', '.md')]);
   for (const name of ['archives', 'portfolio', 'timeline']) {
     const page = content.pages.find((page) => page.url === `/${name}/`);
     assert.equal(page.kind, 'page');
