@@ -14,6 +14,12 @@ import packageJson from '../../../package.json';
 import {content} from '../../lib/site';
 
 export const demoDirectory = [
+  ...[
+    {source: 'docs/Frontend/React/base-ui-react-aria-comparison.mdx', id: '选择包管理器', name: '安装命令 Tabs', description: '切换 npm、pnpm 或 Bun，再复制当前命令。'},
+    {source: 'docs/AI/Agents/mastra-agent-workflow-source-analysis.mdx', id: '源码阅读入口', name: 'Mastra 源码 FileTree', description: '展开 Agent 和 Workflow 文件入口，打开固定提交的源码。'},
+  ].flatMap(({source, id, name, description}) => content.pages.filter(page => page.source === source && page.headings.some(heading => heading.slug === id)).map(page => ({
+    name, description, links: [{label: '正文体验', href: `${page.url}#${id}`}],
+  }))),
   ...(content.pages.some(page => page.url === '/docs/AI/Agents/ruflo-agent-orchestration-source-analysis/') ? [{name: 'Anatomy · Ruflo 候选窗口与评分', description: '看同一卡片进入窗口、被取走评分，量尺形成后再按实际分数入槽；可慢放比较边界两侧。', links: [{label: '正文体验', href: '/docs/AI/Agents/ruflo-agent-orchestration-source-analysis/#memory-window'}]}] : []),
   ...(content.pages.some(page => page.source === 'docs/AI/Skills/anatomy-interactive-technical-illustrations.mdx') ? [{name: 'Anatomy 官方作品对照', description: '操作 LRU、Turbofan、Seasons 和 Separable blur，比较 SVG、WebGL、3D 与早期软件机制示例。', links: [{label: '正文体验', href: '/docs/AI/Skills/anatomy-interactive-technical-illustrations/#anatomy-collection-study'}]}] : []),
   {name: 'Waza 版本校验实验', description: '逐步核对前缀归一化、字段一致性和 SemVer 比较，对照 build 不一致与统一后比较 Tag 的结果。', links: [{label: '正文体验', href: '/docs/AI/Skills/waza-project-analysis/#waza-release-gate-machine'}]},
