@@ -35,14 +35,15 @@ function makePage(record, legacyPage = {}) {
   const isHome = /^_index\.mdx?$/.test(record.source);
   const kind = isHome ? 'home' : isSection ? 'section' : 'page';
   const section = isHome ? '' : record.source.includes('/') ? record.source.split('/')[0] : '';
+  const type = String(data.type || section || 'page');
   const title = String(data.title || legacyPage.title || path.posix.basename(isSection ? path.posix.dirname(record.source) : record.source, path.posix.extname(record.source)));
   const { url, parent } = resolveLegacyRoute(record, legacyPage);
   const date = isoDate(data.date, legacyPage.date?.startsWith('0001') ? '' : isoDate(legacyPage.date));
   const lastmod = isoDate(data.lastmod, modificationDates.get(record.source) || record.mtime || date);
-  return { id: record.source, source: record.source, url, title, kind, section, type: String(data.type || section || 'page'), layout: String(data.layout || ''), date, lastmod,
+  return { id: record.source, source: record.source, url, title, kind, section, type, layout: String(data.layout || ''), date, lastmod,
     description: String(data.description || ''), summary: '', html: '', headings: [], tags: asList(data.tags), categories: asList(data.categories), aliases: asList(data.aliases).map(encodeRoute),
     weight: Number(data.weight ?? 0), hidden: data.bookhidden === true, collapse: data.bookcollapsesection === true, toc: data.booktoc !== false,
-    image: String(data.image || data.cover || ''), link: String(data.link || ''), redirect: data.redirect === true, parent, wordCount: 0, params: { ...data, legacySortTitle: String(data.linktitle ?? data.title ?? legacyPage.title ?? title) } };
+    image: String(data.image || data.cover || ''), link: String(data.link || ''), redirect: type !== 'links' && data.redirect === true, parent, wordCount: 0, params: { ...data, legacySortTitle: String(data.linktitle ?? data.title ?? legacyPage.title ?? title) } };
 }
 // Add site-owned routes before synthesizing sections, especially /timeline/.
 const pages = addSitePages(records.map((record) => makePage(record, legacyBySource.get(record.source))));
