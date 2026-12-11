@@ -93,7 +93,7 @@ export default function ArticleFloatingToc({headings}: {headings: Heading[]}) {
             <FloatingToc.Bar key={index} active={index === activeBar} aria-hidden="true" />)}
         </>}
       </FloatingToc.Trigger>
-      <FloatingToc.Content className="article-toc-popover" placement={narrow ? 'top left' : 'left top'}>
+      <FloatingToc.Content className="article-toc-popover" placement={narrow ? 'bottom right' : 'left top'}>
         <nav aria-label="文章目录" ref={(node) => {
           if (!node || !entryFocus.current) return;
           entryFocus.current = false;
