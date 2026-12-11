@@ -30,7 +30,6 @@ export function articleItem(page: ContentPage, tags: TaxonomyTerm[], options: { 
   return {
     label: listTitle(page),
     href: page.url,
-    target: page.type === 'links' && page.redirect ? '_blank' : undefined,
     date: { value: page.date, label: displayDate(page, 'short') },
     metadata: articleMetadata(page, tags),
     breadcrumb: showBreadcrumb ? breadcrumb(page) : undefined,

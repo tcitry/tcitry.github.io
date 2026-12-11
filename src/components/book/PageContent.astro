@@ -94,11 +94,10 @@ const showPageAfter = page.kind === 'page' && ['docs', 'posts', 'weekly'].includ
     {(page.kind !== 'page' || !['posts', 'weekly', 'links', 'docs'].includes(page.type)) && <h1>{page.title}</h1>}
     {page.type === 'posts' && dateText(page.lastmod) && Date.now() - new Date(page.lastmod).getTime() >= 365 * 86400000 && <Notice variant="danger">注意：此文章已超过 1 年未更新，部分信息可能已经过时。</Notice>}
     {page.type === 'weekly' && page.description && <blockquote class="text-[dimgray] [font-size:small]">{page.description}</blockquote>}
-    {page.type === 'links' && page.link && <div class="links-source"><Notice variant="info"><p>此内容为转载文章，原文链接：<a href={page.link} target="_blank" rel="noopener">{page.link}</a></p></Notice></div>}
+    {page.type === 'links' && page.link && <div class="links-source"><Notice variant="info"><p>链接来源 <a href={page.link} target="_blank" rel="noopener">{page.link}</a></p></Notice></div>}
     <slot><Fragment set:html={page.html} /></slot>
     {!page.html && page.kind === 'section' && page.section !== 'docs' && <ul>{entries.map((item) => <li><a href={item.url}>{bookTitle(item)}</a></li>)}</ul>}
   </article>
-  {page.type === 'links' && page.redirect && page.link && <span hidden data-external-redirect={page.link} />}
 </>}
 {pagination && (isWeeklyList
   ? <WeeklyPagination current={pagination.current} urls={pagination.urls} />
