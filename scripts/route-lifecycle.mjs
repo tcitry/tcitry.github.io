@@ -38,7 +38,7 @@ export async function migrationRoutes(htmlRoutes, policy, output) {
 }
 
 // No private source names, titles or content revisions enter this public artifact.
-export function routeLifecycle(routes, aliases, policy, baseline) {
+export function routeLifecycle(routes, aliases, policy, baseline, drafts = new Set()) {
   validateHistory(baseline);
   assert.equal(policy.version, 1, 'Unsupported route migration policy');
   const canonical = new Set(routes.map(route => assetPathname(route.url)));
@@ -84,7 +84,17 @@ export function routeLifecycle(routes, aliases, policy, baseline) {
   const resolvedAliases = aliases.map(([from, to]) => [from, resolve(to)]);
   const known = new Set([...canonical, ...aliases.map(([from]) => assetPathname(from)), ...Object.keys(policy.redirects), ...Object.keys(policy.retired)]);
   const protectedKeys = new Set([...known].map(key));
-  const missing = baseline.paths.filter(url => !protectedKeys.has(key(url)));
+  // A draft is reversible. Keep the historical URL, but never add draft-only
+  // paths to public metadata or let a draft override a live route or migration.
+  const missing = [];
+  for (const url of baseline.paths) {
+    if (protectedKeys.has(key(url))) continue;
+    if (!drafts.has(url) || url === '/' || url === '/api' || url.startsWith('/api/')) {
+      missing.push(url);
+      continue;
+    }
+    retired[key(url)] = retired[key(url) + '/'] = 404;
+  }
   assert.deepEqual(missing, [], 'Previously published URLs disappeared; preserve the canonical URL, add an explicit migration, or declare retirement in scripts/route-migrations.json');
   return { aliases: resolvedAliases, migrations, retired,
     history: { version: 1, paths: [...new Set([...baseline.paths, ...known])].sort() } };

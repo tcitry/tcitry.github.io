@@ -8,6 +8,7 @@ import { assetPathname, defaultSocialImage, publicURL } from '../src/lib/public-
 import { buildDocsNavigation, scopeDocsNavigation } from '../src/lib/docs-navigation.mjs';
 import { displayDate, hasAuthoredHtml, sidebarLinkKeys } from '../src/components/book/helpers.ts';
 import { assertDocsSidebarScope } from './lib/docs-sidebar.mjs';
+import { readDraftRoutes } from './draft-routes.mjs';
 import { generateRouteRedirects } from './route-redirects.mjs';
 import { publishedRouteHistory, routeLifecycle, migrationRoutes } from './route-lifecycle.mjs';
 import { publicHtmlRoutes } from './canonical-links.mjs';
@@ -301,7 +302,7 @@ const allPublicRoutes = await publicHtmlRoutes(output);
 const history = environment === 'production' ? await publishedRouteHistory() : baseline.history;
 const shellRedirects = docsSectionRedirectPlan(content.pages);
 const lifecycleRoutes = await migrationRoutes(allPublicRoutes, policy, output);
-const lifecycle = routeLifecycle(lifecycleRoutes, [...content.pages.flatMap(page => page.aliases.map(alias => [alias, page.url])), ['/page/1/', '/'], ...collapsedListingAliases(history.paths, allPublicRoutes.map(route => route.url)), ...shellRedirects.aliases], policy, history);
+const lifecycle = routeLifecycle(lifecycleRoutes, [...content.pages.flatMap(page => page.aliases.map(alias => [alias, page.url])), ['/page/1/', '/'], ...collapsedListingAliases(history.paths, allPublicRoutes.map(route => route.url)), ...shellRedirects.aliases], policy, history, await readDraftRoutes());
 assert.deepEqual(JSON.parse(await readFile(path.join(output, 'route-history.json'), 'utf8')), lifecycle.history, 'Route history must retain every previously published URL');
 assert.deepEqual(JSON.parse(await readFile(path.join(output, 'route-retirements.json'), 'utf8')), lifecycle.retired, 'Retired HTTP statuses must match the reviewed policy');
 const expectedRedirects = generateRouteRedirects(lifecycleRoutes, lifecycle.aliases, [...lifecycle.migrations, ...shellRedirects.workerExtras], lifecycle.retired);
