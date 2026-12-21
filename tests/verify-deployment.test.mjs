@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
   assetReferences,
+  assertHtmlIndexing,
   assertNotFound,
   assertPublishedHtmlPage,
   caseVariantDirectoryConflicts,
@@ -274,4 +275,11 @@ test('caseVariantDirectoryConflicts reports route directories that differ only i
   assert.deepEqual(caseVariantDirectoryConflicts(['/docs/Cloudflare/capnweb-rpc/', '/docs/Cloudflare/workers/', '/docs/AI/Skills/cloudflare-security-audit-skill/']), []);
   assert.deepEqual(caseVariantDirectoryConflicts(['/docs/AI/Skills/', '/docs/AI/Skills/skills-overview/']), []);
   assert.deepEqual(caseVariantDirectoryConflicts([]), []);
+});
+
+test('preview allows references to PVUV but rejects loading the tracker', () => {
+  const meta = '<meta name="robots" content="noindex,nofollow">';
+  const url = 'https://www.pvuv.ai/f.js';
+  assertHtmlIndexing(meta + `<a href="${url}">Source</a>`, 'preview', '/docs/');
+  assert.throws(() => assertHtmlIndexing(meta + `<script defer src="${url}"></script>`, 'preview', '/docs/'), /Preview analytics/);
 });
