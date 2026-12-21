@@ -20,8 +20,10 @@ async function fixture(t) {
   for (const subdirectory of [content, site, 'site/scripts', 'site/scripts/lib', 'site/dist', 'site/.generated', 'site/node_modules/wrangler/bin', 'site/node_modules/convex/bin']) {
     await mkdir(path.isAbsolute(subdirectory) ? subdirectory : path.join(directory, subdirectory), { recursive: true });
   }
-  await symlink(path.resolve(path.dirname(fileURLToPath(import.meta.resolve('parse5'))), '..'), path.join(site, 'node_modules/parse5'), 'dir');
-  for (const file of ['release-manifest.mjs', 'verify-release.mjs', 'deploy-verified.mjs', 'theme-package.mjs', 'reader-config.mjs', 'reader-build.mjs', 'finalize-build.mjs', 'route-redirects.mjs', 'route-lifecycle.mjs', 'canonical-links.mjs', 'build-site.mjs', 'verify-convex-target.mjs', 'ci-branch.mjs', 'production-release-guard.mjs', 'docs-section-redirects.mjs']) {
+  for (const dependency of ['parse5', 'yaml']) {
+    await symlink(path.resolve(path.dirname(fileURLToPath(import.meta.resolve(dependency))), '..'), path.join(site, 'node_modules', dependency), 'dir');
+  }
+  for (const file of ['release-manifest.mjs', 'verify-release.mjs', 'deploy-verified.mjs', 'theme-package.mjs', 'reader-config.mjs', 'reader-build.mjs', 'finalize-build.mjs', 'draft-routes.mjs', 'legacy-content.mjs', 'route-redirects.mjs', 'route-lifecycle.mjs', 'canonical-links.mjs', 'build-site.mjs', 'verify-convex-target.mjs', 'ci-branch.mjs', 'production-release-guard.mjs', 'docs-section-redirects.mjs']) {
     await copyFile(new URL(`../scripts/${file}`, import.meta.url), path.join(site, 'scripts', file));
   }
   await mkdir(path.join(site, 'src/lib'), {recursive: true});
