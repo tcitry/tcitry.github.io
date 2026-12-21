@@ -534,10 +534,6 @@
     "/ghstar/": {
       "status": 410,
       "reason": "The standalone GitHub Star page was retired; public Star entries are published on the Timeline"
-    },
-    "/posts/life-in-2056/": {
-      "status": 404,
-      "reason": "The post was returned to draft and has no public replacement."
     }
   }
 }

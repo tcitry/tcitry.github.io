@@ -7,6 +7,7 @@ import { publicURL } from '../src/lib/public-url.mjs';
 import { emptyDocsSectionShellPaths } from '../src/lib/docs-section-shells.mjs';
 import { collapsedListingAliases, includeInSitemap } from '../src/lib/seo-indexing.mjs';
 import { docsSectionRedirectPlan } from './docs-section-redirects.mjs';
+import { readDraftRoutes } from './draft-routes.mjs';
 import { generateRouteRedirects } from './route-redirects.mjs';
 import { routeBaseline, routeLifecycle, migrationRoutes } from './route-lifecycle.mjs';
 import { canonicalizeOutputLinks, publicHtmlRoutes } from './canonical-links.mjs';
@@ -75,7 +76,7 @@ aliasEntries.push(...collapsedListingAliases(baseline.history.paths, publicRoute
 const shellRedirects = docsSectionRedirectPlan(content.pages);
 aliasEntries.push(...shellRedirects.aliases);
 const lifecycleRoutes = await migrationRoutes(publicRoutes, policy, output);
-const lifecycle = routeLifecycle(lifecycleRoutes, aliasEntries, policy, baseline.history);
+const lifecycle = routeLifecycle(lifecycleRoutes, aliasEntries, policy, baseline.history, await readDraftRoutes());
 const { staticRules, workerRules, preservedAliases, skippedCanonical } = generateRouteRedirects(lifecycleRoutes, lifecycle.aliases, [...lifecycle.migrations, ...shellRedirects.workerExtras], lifecycle.retired);
 await writeFile(path.join(root, '.generated/route-history-baseline.json'), JSON.stringify(baseline) + '\n');
 await put('/route-history.json', JSON.stringify(lifecycle.history, null, 2) + '\n');
