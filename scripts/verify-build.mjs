@@ -126,6 +126,10 @@ for (const route of routes) {
   }
   if (environment === 'production') {
     assert.ok(html.includes('https://www.googletagmanager.com/gtag/js?id=G-Q20952BPE6'), `Production analytics missing: ${route.url}`);
+    const pvuv = html.match(/<script\b[^>]*\bsrc="https:\/\/www\.pvuv\.ai\/f\.js"[^>]*>/gi) ?? [];
+    assert.equal(pvuv.length, 1, `Expected one PVUV script: ${route.url}`);
+    assert.match(pvuv[0], /\sdefer\b/);
+    assert.ok(pvuv[0].includes('data-site="GNSSDpVW"') && pvuv[0].includes('data-api="https://in.pvuv.ai"'), `Incorrect PVUV configuration: ${route.url}`);
     assert.ok(html.includes('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1305150098246428'), `Production AdSense missing: ${route.url}`);
   }
   const expectedComments = route.kind === 'page' && ['docs', 'posts', 'about', 'weekly', 'links'].includes(route.type);

@@ -166,7 +166,12 @@ test('metadata feature markers are read from the initialized page', async () => 
 test('production checks run after page is initialized', async () => {
   const page = section({ html: '<p>这一节介绍目录里的文档。</p>' });
   const analytics = 'https://www.googletagmanager.com/gtag/js?id=G-Q20952BPE6 https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1305150098246428';
-  const ready = createRun(() => `<html>${analytics}</html>`);
+  const pvuv = '<script defer src="https://www.pvuv.ai/f.js" data-site="GNSSDpVW" data-api="https://in.pvuv.ai"></script>';
+  const ready = createRun(() => `<html>${analytics}${pvuv}</html>`);
+  for (const scripts of ['', pvuv + pvuv, pvuv.replace('GNSSDpVW', 'wrong')]) {
+    const invalid = createRun(() => `<html>${analytics}${scripts}</html>`);
+    await assert.rejects(invalid([routeFor(page)], [page], 'production'), /PVUV/);
+  }
   await ready([routeFor(page)], [page, child()], 'production');
   const missing = createRun(() => '<html></html>');
   await assert.rejects(missing([routeFor(page)], [page], 'production'), /Production analytics missing: \/docs\/AI\//);

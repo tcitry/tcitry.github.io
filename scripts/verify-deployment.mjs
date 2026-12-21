@@ -131,7 +131,7 @@ export function expectedHeaderRobots(environment, label, context = {}) {
 export function assertHtmlIndexing(html, environment, label, context) {
   assert.ok(modes.includes(environment), `Unknown verification environment: ${environment}`);
   const robots = [...html.matchAll(/<meta\b[^>]*>/gi)].map(([tag]) => attributes(tag)).filter(tag => /^(robots|googlebot|bingbot)$/i.test(tag.name || ''));
-  if (environment !== 'production') assert.ok(!/googletagmanager\.com\/gtag\/js|pagead2\.googlesyndication\.com\/pagead\/js/.test(html), `Preview analytics/ads enabled: ${label}`);
+  if (environment !== 'production') assert.ok(!/googletagmanager\.com\/gtag\/js|pagead2\.googlesyndication\.com\/pagead\/js|<script\b[^>]*\ssrc\s*=\s*["']?https:\/\/www\.pvuv\.ai\/f\.js/i.test(html), `Preview analytics/ads enabled: ${label}`);
   if (!context) {
     if (environment === 'production') {
       for (const tag of robots) assert.ok(!directives(tag.content).some(value => ['noindex', 'none'].includes(value)), `Production HTML blocks indexing: ${label}`);
