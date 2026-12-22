@@ -32,6 +32,7 @@ async function fixture(t) {
   await copyFile(new URL('../src/lib/context7-ask.mjs', import.meta.url), path.join(site, 'src/lib/context7-ask.mjs'));
   await copyFile(new URL('../src/lib/markdown-routes.mjs', import.meta.url), path.join(site, 'src/lib/markdown-routes.mjs'));
   await copyFile(new URL('../src/lib/docs-section-shells.mjs', import.meta.url), path.join(site, 'src/lib/docs-section-shells.mjs'));
+  await copyFile(new URL('../scripts/lib/indexnow-pages.mjs', import.meta.url), path.join(site, 'scripts/lib/indexnow-pages.mjs'));
   await copyFile(new URL('../scripts/lib/agent-markdown.mjs', import.meta.url), path.join(site, 'scripts/lib/agent-markdown.mjs'));
   await copyFile(new URL('../scripts/lib/ai-search-corpus.mjs', import.meta.url), path.join(site, 'scripts/lib/ai-search-corpus.mjs'));
   await copyFile(new URL('../src/lib/seo-indexing.mjs', import.meta.url), path.join(site, 'src/lib/seo-indexing.mjs'));
