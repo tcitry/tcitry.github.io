@@ -4,6 +4,7 @@ import { createRemoteJWKSet, jwtVerify } from 'jose';
 const keySets = new Map();
 const invalidTokenCodes = new Set([
   'ERR_JOSE_ALG_NOT_ALLOWED',
+  'ERR_JOSE_NOT_SUPPORTED',
   'ERR_JWS_INVALID',
   'ERR_JWS_SIGNATURE_VERIFICATION_FAILED',
   'ERR_JWT_INVALID',
@@ -13,6 +14,9 @@ const invalidTokenCodes = new Set([
 ]);
 
 export async function verifyClerkOAuth(token, issuer, resourceUrl) {
+  // This Clerk instance issues RFC 9068 JWTs. Never accept an opaque token
+  // without resource-aware introspection.
+  if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/u.test(token)) return undefined;
   let keys = keySets.get(issuer);
   if (!keys) {
     keys = createRemoteJWKSet(new URL('/.well-known/jwks.json', issuer));
@@ -27,6 +31,8 @@ export async function verifyClerkOAuth(token, issuer, resourceUrl) {
       typ: 'at+jwt',
       requiredClaims: ['exp', 'sub', 'client_id'],
     });
+    // jose checks membership. This endpoint requires a single exact audience.
+    if (Array.isArray(payload.aud) && payload.aud.length !== 1) return undefined;
     if (typeof payload.sub !== 'string' || !payload.sub
       || typeof payload.client_id !== 'string' || !payload.client_id) return undefined;
 

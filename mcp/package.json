@@ -5,11 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy --env production"
+    "deploy": "wrangler deploy --env production",
+    "test": "node --test auth.test.mjs",
+    "verify": "node verify.mjs"
   },
   "dependencies": {
     "@clerk/backend": "3.37.0",
-    "@clerk/mcp-tools": "1.0.0",
+    "@clerk/mcp-tools": "1.2.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "hono": "4.13.24",
     "jose": "6.2.12",

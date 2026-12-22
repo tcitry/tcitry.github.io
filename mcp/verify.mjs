@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { markdownPathnames } from '../src/lib/markdown-routes.mjs';
+import { protectedResourceMetadataUrl } from './discovery.mjs';
+import { discoverClerk, signIn } from './verify-login.mjs';
 
 const endpoint = new URL(process.argv[2] ?? 'http://localhost:8795/mcp');
 const anonymousClient = new Client({ name: 'tcitry-blog-mcp-smoke', version: '1.0.0' });
@@ -26,12 +28,15 @@ try {
   assert.equal(anonymous.status, 401);
   const challenge = anonymous.headers.get('WWW-Authenticate');
   const metadataURL = challenge?.match(/resource_metadata="([^"]+)"/)?.[1];
-  assert.equal(metadataURL, new URL('/.well-known/oauth-protected-resource/mcp', endpoint).href);
+  assert.equal(metadataURL, protectedResourceMetadataUrl(endpoint).href);
   const metadata = await (await fetch(metadataURL, { signal: AbortSignal.timeout(15_000) })).json();
   assert.equal(metadata.resource, endpoint.href);
-  assert.equal(metadata.authorization_servers.length, 1);
-  const token = process.env.MCP_ACCESS_TOKEN;
-  assert.ok(token, 'Set MCP_ACCESS_TOKEN to a Clerk OAuth access token for this resource.');
+  const issuer = process.env.CLERK_OAUTH_ISSUER ?? (endpoint.href === 'https://mcp.yindongliang.com/mcp'
+    ? 'https://clerk.yindongliang.com' : undefined);
+  assert.ok(issuer, 'Set CLERK_OAUTH_ISSUER to the expected development instance.');
+  assert.deepEqual(metadata.authorization_servers, [issuer]);
+  const clerk = await discoverClerk(issuer);
+  const token = process.env.MCP_ACCESS_TOKEN || await signIn(clerk, endpoint, process.env.MCP_POC_CLIENT_ID);
   await client.connect(new StreamableHTTPClientTransport(endpoint, {
     requestInit: { headers: { Authorization: `Bearer ${token}` } },
   }));
