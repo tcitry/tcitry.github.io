@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { readFile, writeFile, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -121,15 +122,32 @@ try {
       throw error;
     }
     await run('Verifying the published AI Search corpus and chat API', ['scripts/verify-ai-search-deployment.mjs'], verificationEnv);
-    // Pass only sealed digests to the internal action. Never send the deploy
-    // credential, repository metadata or a caller-supplied URL to IndexNow.
+    // Read the dedicated signing secret without logging CLI output, even on
+    // failure. Neither this secret nor the deploy key crosses the HTTP hook.
+    let step = 'signing key';
     try {
-      const hashes = { marker: assets['blog-release.json'], pages: assets['indexnow-pages.json'] };
-      assert.ok(hashes.marker && hashes.pages, 'Missing sealed IndexNow inputs');
-      await run('Checking for IndexNow changes', [...convex, 'run', 'indexNow:publish',
-        JSON.stringify(hashes), '--env-file', convexEnvFile], convexEnv);
+      const { stdout } = await execute(process.execPath, [...convex, 'env', 'get', 'INDEXNOW_RELEASE_SECRET',
+        '--env-file', convexEnvFile], { cwd: root, env: convexEnv, timeout: 30_000 });
+      const secret = stdout.trim();
+      assert.ok(/^[a-f0-9]{64}$/.test(secret));
+      step = 'release digests';
+      const marker = assets['blog-release.json'], pages = assets['indexnow-pages.json'];
+      assert.ok(marker && pages, 'Missing sealed IndexNow inputs');
+      const signed = [Date.now(), marker, pages].join(':');
+      const signature = createHmac('sha256', secret).update(signed).digest('hex');
+      step = 'release hook';
+      const endpoint = reader.convexUrl.replace(/\.cloud$/, '.site') + '/indexnow/release';
+      const response = await fetch(endpoint, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(75_000),
+        headers: { 'x-indexnow-release': signed, 'x-indexnow-signature': signature },
+      });
+      step = 'release hook HTTP ' + response.status;
+      assert.equal(response.status, 200);
+      const result = await response.text();
+      assert.ok(result.startsWith('IndexNow: '));
+      console.log(result);
     } catch {
-      console.warn('WARNING: IndexNow sync incomplete. Check indexNow:status and retry after production verification.');
+      console.warn('WARNING: IndexNow sync incomplete (' + step + '). Check indexNow:status and retry after production verification.');
     }
     // Article sync is best-effort after a successful site/API verification.
     // Incomplete indexing, a newer production release, or API errors must not
