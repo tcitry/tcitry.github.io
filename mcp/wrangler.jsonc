@@ -17,6 +17,7 @@
   "env": {
     "production": {
       "name": "tcitry-blog-mcp",
+      "secrets": { "required": ["CLERK_SECRET_KEY"] },
       "account_id": "204c96c4c30f2f25afd657495d67fe4d",
       "workers_dev": false,
       "preview_urls": false,
