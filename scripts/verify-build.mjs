@@ -239,6 +239,14 @@ assertPostsIndexHtml(await readFile(htmlPath('/posts/'), 'utf8'), postsIndex?.en
 for (const url of ['/index.xml', '/posts/index.xml', '/weekly/index.xml', '/links/index.xml', '/sitemap.xml', '/robots.txt', '/404.html', '/favicon.ico', '/apple-touch-icon.png', '/icons/menu.svg', '/icons/chevron-right.svg', '/icons/favicon.ico', '/katex/katex.min.css', '/katex/katex.min.js', '/katex/fonts/KaTeX_Main-Regular.woff2', '/pagefind/pagefind.js', '/pagefind/pagefind-entry.json', '/pagefind/pagefind-worker.js', '/demos/2026/rounded-timeline/index.html', '/labs/index.html', '/labs/agent-replay/index.html']) await access(path.join(output, url));
 assertRobotsPolicy(await readFile(path.join(output, 'robots.txt'), 'utf8'), environment);
 const sitemap = await readFile(path.join(output, 'sitemap.xml'), 'utf8');
+if (environment === 'production') {
+  const pages = JSON.parse(await readFile(path.join(output, 'indexnow-pages.json'), 'utf8'));
+  assert.deepEqual(pages.map(([pathname]) => publicURL(pathname)), sitemapLocations(sitemap));
+  for (const row of pages) {
+    assert.equal(row.length, 2);
+    assert.match(row[1], /^[a-f0-9]{64}$/);
+  }
+} else await assert.rejects(access(path.join(output, 'indexnow-pages.json')), {code: 'ENOENT'});
 assert.match(sitemap, /<urlset\b/); assertXMLSiteURLs(sitemap, 'sitemap.xml');
 assert.equal(includeInSitemap('/llms.txt'), false);
 assert.equal(includeInSitemap('/llms-full.txt'), false);

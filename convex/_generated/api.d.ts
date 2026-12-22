@@ -9,6 +9,7 @@
  */
 
 import type * as articleLikes from "../articleLikes.js";
+import type * as articleStoragePath from "../articleStoragePath.js";
 import type * as assistant from "../assistant.js";
 import type * as assistantModel from "../assistantModel.js";
 import type * as assistantPublicSearch from "../assistantPublicSearch.js";
@@ -25,6 +26,7 @@ import type * as emailShared from "../emailShared.js";
 import type * as emailWebhook from "../emailWebhook.js";
 import type * as giscusImport from "../giscusImport.js";
 import type * as http from "../http.js";
+import type * as indexNow from "../indexNow.js";
 import type * as membership from "../membership.js";
 import type * as notifications from "../notifications.js";
 import type * as reader from "../reader.js";
@@ -37,6 +39,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   articleLikes: typeof articleLikes;
+  articleStoragePath: typeof articleStoragePath;
   assistant: typeof assistant;
   assistantModel: typeof assistantModel;
   assistantPublicSearch: typeof assistantPublicSearch;
@@ -53,6 +56,7 @@ declare const fullApi: ApiFromModules<{
   emailWebhook: typeof emailWebhook;
   giscusImport: typeof giscusImport;
   http: typeof http;
+  indexNow: typeof indexNow;
   membership: typeof membership;
   notifications: typeof notifications;
   reader: typeof reader;

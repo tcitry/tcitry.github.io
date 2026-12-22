@@ -8,6 +8,7 @@ import { siteOrigin } from '../src/lib/public-url.mjs';
 interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
   A7S_SECRET_KEY?: string;
+  PUBLIC_CONVEX_URL?: string;
 }
 interface WorkerContext {
   waitUntil(task: Promise<unknown>): void;
@@ -53,6 +54,20 @@ export default {
   async fetch(request: Request, env: Env, ctx: WorkerContext): Promise<Response> {
     const url = new URL(request.url);
     const { pathname } = url;
+    // A single root key file proves host ownership. Never reflect an arbitrary
+    // filename, forward visitor headers, or send verification requests to analytics.
+    const proof = /^\/indexnow-([a-f0-9]{32})\.txt$/.exec(pathname);
+    if (proof && url.origin === siteOrigin && (request.method === 'GET' || request.method === 'HEAD')
+      && env.PUBLIC_CONVEX_URL && /^https:\/\/[a-z0-9-]+\.convex\.cloud$/.test(env.PUBLIC_CONVEX_URL)) {
+      const endpoint = env.PUBLIC_CONVEX_URL.replace(/\.cloud$/, '.site') + '/indexnow/verify';
+      const check = await fetch(endpoint, {
+        method: 'POST', body: proof[1], redirect: 'error', signal: AbortSignal.timeout(5000),
+      }).catch(() => null);
+      if (check?.status !== 204) return new Response(null, {status: check?.status === 404 ? 404 : 503});
+      return new Response(request.method === 'HEAD' ? null : proof[1], {
+        headers: {'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex'},
+      });
+    }
     if (pathname.startsWith('/api/')) return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
     const redirect = routeRedirectResponse(request, redirects);
     if (redirect) return redirect;

@@ -15,6 +15,11 @@ const pageFields = {
 };
 
 export default defineSchema({
+  indexNow: defineTable({
+    host: v.string(), key: v.string(), snapshot: v.string(),
+    lease: v.string(), expires: v.number(),
+    status: v.string(), count: v.number(), updatedAt: v.number(),
+  }).index("by_host", ["host"]),
   consultationThreads: defineTable({
     owner: v.string(), title: v.string(),
     status: v.union(v.literal("waiting"), v.literal("replied"), v.literal("closed")),

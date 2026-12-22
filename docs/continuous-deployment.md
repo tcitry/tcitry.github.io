@@ -93,6 +93,18 @@ Workers Builds 在 `main` 上运行 `build:workers` / `deploy:verified`；其他
 
 `deploy:verified` 随后核验线上站点并尽力同步 AI Search。公开主题 CI 或 GitHub Actions 通知成功不等于这次 Workers Builds check 已经成功；check 变绿也不等于 AI Search 已索引完全部公开文章。日常不维护 `BLOG_CONTENT_COMMIT`；它只用于回滚、复现或一次静默回填。
 
+## IndexNow 增量通知
+
+生产构建从 Sitemap 的规范地址生成 `/indexnow-pages.json`。每条记录只有公开路径和 SHA-256 指纹。指纹覆盖标题、描述、正文、封面、外链、标签、分类、发布日期及列表条目的地址。单独修改文件时间、主题脚本或样式不会触发全站推送。纯组件内部变化没有对应的正文变动时，指纹也可能不变。预览不生成清单。
+
+`deploy:verified` 在站点和线上版本核验成功后调用 Convex 内部操作 `indexNow:publish`，传入已封存的版本标记和页面清单摘要。操作从生产域名读取并核对两者，首次建立基线，此后按上次已受理的清单比较增删改。地址迁移会同时通知旧地址和新地址。没有变化时不请求 IndexNow。
+
+Convex 首次运行生成本站专用验证值。Worker 只在生产域名的对应根目录文本路径返回匹配值。验证路径随 `keyLocation` 提交，勿将验证值或完整路径写入日志。公开的 Convex HTTP 接口只能核对候选值。发布凭据和文章内容不会送到搜索引擎。
+
+提交使用 [IndexNow 全球接口](https://www.indexnow.org/documentation)。HTTP 200 表示收到，202 表示已接收、等待密钥验证，收录情况由搜索引擎决定。提交失败保留原基线，下次成功发布时重新比较。同步失败只产生警告。重叠执行时只允许一个任务持有写入权，超时两分钟后释放。单次差异超过 10,000 条或清单超过 900,000 字节时停止并告警，扩容前请先拆分检查点和批次。
+
+在已配置生产权限的站点检出中用 `npx convex run indexNow:status --prod` 查看最后一次状态、变更数、基线页数和时间。若提示版本不一致，等待边缘节点切换，下一次发布会再次同步。必要时只对已通过线上核验且仍在线的同一版本，用 `npx convex run indexNow:publish --prod` 传入 JSON 参数，`marker` 和 `pages` 分别取封存文件 `.generated/release.json` 中 `assets["blog-release.json"]` 和 `assets["indexnow-pages.json"]`。不要修改基线或手工提交历史页面。
+
 ## 一次静默回填
 
 首次把约 800+ 篇公开文章补进 `tcitry-blog-search` 时，不要依赖一次会被取消的超长 Workers Builds 步骤。
