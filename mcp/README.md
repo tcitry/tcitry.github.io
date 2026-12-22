@@ -11,7 +11,7 @@
 
 - [资源元数据](https://mcp.yindongliang.com/.well-known/oauth-protected-resource/mcp) 公开提供资源地址、授权服务器和所需权限。客户端从 [Clerk 授权服务器元数据](https://clerk.yindongliang.com/.well-known/oauth-authorization-server) 取得授权与令牌端点。授权和换取令牌时都要传完整的 `resource`，包括 `/mcp` 路径。
 - 缺少令牌或令牌无效时，工具调用返回 `401`，`WWW-Authenticate` 会指向资源元数据。已授权但缺少 `profile` 时返回 `403 insufficient_scope`。
-- [Clerk 的 Hono 适配器](https://clerk.com/docs/hono/guides/ai/mcp/build-mcp-server) 通过 Worker 的 `waitUntil` 上报工具调用和鉴权失败。这里沿用自定义 JWT 校验，上报不附带 Clerk 用户和 OAuth 客户端身份。只保留文章工具。需要停用上报时，在该路由将 `reporting` 改为 `false`。
+- [Clerk 的 Hono 适配器](https://clerk.com/docs/hono/guides/ai/mcp/build-mcp-server) 通过 Worker 的 `waitUntil` 上报工具调用和鉴权失败。Worker 先按上述规则校验 JWT，再用同一实例的 `authenticateRequest` 验证 OAuth 令牌和资源受众。将 `toClerkAuthInfo` 的原始返回对象传给 MCP SDK，Clerk 才能把调用关联到授权用户和客户端。需要停用上报时，在该路由将 `reporting` 改为 `false`。
 
 ## Codex 登录
 
@@ -29,7 +29,7 @@ npm run verify -- http://localhost:8793/mcp
 
 脚本先匿名连接并列出工具，检查调用的 `401` 挑战和两份发现文档。按终端提示打开本机地址，在 Clerk 登录并同意授权。脚本通过 PKCE 换取令牌，调用 `search` 和 `fetch`，将 Durable Objects 文章与公开 Markdown 逐字比较，再检查未知 ID 被拒绝。若进程环境已有 `MCP_ACCESS_TOKEN`，脚本会直接使用它并跳过浏览器登录。
 
-生产验收使用对应的生产客户端和 `npm run verify -- https://mcp.yindongliang.com/mcp`。清除开发实例的环境变量，在 Clerk Dashboard 确认收到工具调用事件。
+生产验收使用对应的生产客户端和 `npm run verify -- https://mcp.yindongliang.com/mcp`。清除开发实例的环境变量，在 Clerk Dashboard 的 **Agents → MCP Analytics → Recent events** 检查新产生的两条 Tool call 记录。它们的 User ID 应与授权账号一致，未携带令牌的 `401` 记录应没有 User ID。
 
 ## Clerk 开发环境
 
@@ -46,6 +46,6 @@ claude mcp login tcitry-blog-dev
 
 ## 独立 Worker 发布
 
-在 Cloudflare 的 `tcitry-blog-mcp` Worker 上将对应生产实例的 `CLERK_SECRET_KEY` 配置为加密 Secret。生产配置声明了这个必需的绑定。密钥只供 Worker 端使用，不写入 Wrangler 明文变量、客户端或 Git。
+在 Cloudflare 的 `tcitry-blog-mcp` Worker 上配置同一生产实例的 `CLERK_SECRET_KEY` 和 `CLERK_PUBLISHABLE_KEY` 两个加密绑定。后者复用主站的 `PUBLIC_CLERK_PUBLISHABLE_KEY`。前者只供 Worker 端使用，不写入 Wrangler 明文变量、客户端或 Git。
 
 通过获得该域的 Workers Routes 写权限的 Cloudflare 账号，在本目录运行 `npm run deploy`。它只发布 `tcitry-blog-mcp`，使用 `mcp.yindongliang.com` 子域。
