@@ -104,10 +104,22 @@ test('Worker entry redirects before ASSETS, preserves API 404s and forwards othe
   const source = await readFile(new URL('../worker/index.ts', import.meta.url), 'utf8');
   const { workerRules } = generate([hit, grid]);
   const entry = ts.transpileModule(source.replace(/^import .*;\n/gm, ''), { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
-  const worker = Function('redirects', 'retirements', 'routeRedirectResponse', 'routeRetirementResponse', 'withContext7AskLink', 'withAgentAsset', entry.replace('export default', 'return'))(workerRules, { '/gone/': 410 }, routeRedirectResponse, routeRetirementResponse, withContext7AskLink, withAgentAsset);
+  const origin = 'https://yindongliang.com';
+  const key = 'a'.repeat(32);
+  const verify = async (url, options) => {
+    assert.equal(url, 'https://fixture.convex.site/indexnow/verify');
+    assert.equal(options.headers, undefined);
+    return new Response(null, {status: options.body === key ? 204 : 404});
+  };
+  const worker = Function('siteOrigin', 'fetch', 'redirects', 'retirements', 'routeRedirectResponse', 'routeRetirementResponse', 'withContext7AskLink', 'withAgentAsset', entry.replace('export default', 'return'))(origin, verify, workerRules, { '/gone/': 410 }, routeRedirectResponse, routeRetirementResponse, withContext7AskLink, withAgentAsset);
   const calls = [];
   const assetResponse = new Response('asset', { status: 200 });
   const env = { ASSETS: { async fetch(request) { calls.push(request); return assetResponse; } } };
+  const proofEnv = {...env, PUBLIC_CONVEX_URL: 'https://fixture.convex.cloud'};
+  const proof = await worker.fetch(new Request(origin + '/indexnow-' + key + '.txt', {headers:{cookie:'untrusted'}}), proofEnv);
+  assert.equal(proof.headers.get('content-type'), 'text/plain; charset=utf-8');
+  assert.equal(await proof.text(), key);
+  assert.equal((await worker.fetch(new Request(origin + '/indexnow-' + 'b'.repeat(32) + '.txt'), proofEnv)).status, 404);
   const redirect = await worker.fetch(new Request('https://example.com/docs/apple/swiftui/method/allowshittesting'), env);
   assert.equal(redirect.status, 301);
   assert.equal(redirect.headers.get('location'), hit);

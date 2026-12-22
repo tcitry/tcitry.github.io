@@ -121,6 +121,16 @@ try {
       throw error;
     }
     await run('Verifying the published AI Search corpus and chat API', ['scripts/verify-ai-search-deployment.mjs'], verificationEnv);
+    // Pass only sealed digests to the internal action. Never send the deploy
+    // credential, repository metadata or a caller-supplied URL to IndexNow.
+    try {
+      const hashes = { marker: assets['blog-release.json'], pages: assets['indexnow-pages.json'] };
+      assert.ok(hashes.marker && hashes.pages, 'Missing sealed IndexNow inputs');
+      await run('Checking for IndexNow changes', [...convex, 'run', 'indexNow:publish',
+        JSON.stringify(hashes), '--env-file', convexEnvFile], convexEnv);
+    } catch {
+      console.warn('WARNING: IndexNow sync incomplete. Check indexNow:status and retry after production verification.');
+    }
     // Article sync is best-effort after a successful site/API verification.
     // Incomplete indexing, a newer production release, or API errors must not
     // fail Workers Builds; finish with npm run ai-search:sync:published.

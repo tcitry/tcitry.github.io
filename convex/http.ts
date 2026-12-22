@@ -6,6 +6,16 @@ import {download, upload, uploadOptions} from "./commentImages";
 import {verifySvixSignature} from "./emailWebhook";
 
 const http = httpRouter();
+// This endpoint verifies a candidate only. It cannot return the stored key or submit URLs.
+http.route({
+  path: "/indexnow/verify",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const key = await request.text();
+    const valid = /^[a-f0-9]{32}$/.test(key) && await ctx.runQuery(internal.indexNow.matches, {key});
+    return new Response(null, {status: valid ? 204 : 404});
+  }),
+});
 http.route({path: "/comment-images/upload", method: "POST", handler: upload});
 http.route({path: "/comment-images/upload", method: "OPTIONS", handler: uploadOptions});
 http.route({path: "/comment-images/file", method: "GET", handler: download});

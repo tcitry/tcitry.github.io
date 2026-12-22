@@ -1,5 +1,6 @@
 import { mkdir, readFile, readdir, writeFile, access, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { assertBuiltReaderConfig } from './reader-build.mjs';
 import { previewBuildOutput } from './build-site.mjs';
@@ -56,12 +57,20 @@ for (const route of routes.filter(route => ['section', 'term', 'taxonomy'].inclu
 const publicRoutes = await publicHtmlRoutes(output);
 const routeByURL = new Map(routes.map(route => [absolute(route.url), route]));
 const emptyDocsSectionShells = emptyDocsSectionShellPaths(content.pages);
+// Use the same canonical allowlist as the sitemap. Ignore build hashes, sidebar
+// navigation and filesystem timestamps, which can change without an edit.
+const indexNowPages = [];
 const sitemap = publicRoutes.filter(route => includeInSitemap(route.url, { omit: emptyDocsSectionShells })).map(route => {
   const url = absolute(route.url);
-  const page = pageById.get(routeByURL.get(url)?.id);
+  const rendered = routeByURL.get(url);
+  const page = pageById.get(rendered?.id);
+  const contentFields = [page?.title, page?.description, page?.html, page?.image, page?.link,
+    page?.tags, page?.categories, page?.date, rendered?.entryIds?.map(id => pageById.get(id)?.url)];
+  indexNowPages.push([route.url, createHash('sha256').update(JSON.stringify(contentFields)).digest('hex')]);
   return `<url><loc>${escape(url)}</loc>${validDate(page?.lastmod) ? `<lastmod>${new Date(page.lastmod).toISOString()}</lastmod>` : ''}</url>`;
 });
 await put('/sitemap.xml', `<?xml version="1.0" encoding="utf-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${sitemap.join('\n')}</urlset>\n`);
+if (process.env.PUBLIC_SITE_ENV === 'production') await put('/indexnow-pages.json', JSON.stringify(indexNowPages));
 const agentDocuments = agentMarkdownDocuments(content.pages);
 for (const document of agentDocuments) await put(document.path, document.body);
 let aliasHtml = 0;

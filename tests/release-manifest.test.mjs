@@ -77,7 +77,12 @@ fs.appendFileSync('.generated/convex-env.jsonl', JSON.stringify({ args, deployTo
   developmentSelection: !!process.env.CONVEX_DEPLOYMENT,
   envFileMatches: fs.readFileSync(args[args.indexOf('--env-file') + 1], 'utf8') === 'CONVEX_DEPLOY_KEY=' + process.env.CONVEX_DEPLOY_KEY + '\\n',
   envFileMode: fs.statSync(args[args.indexOf('--env-file') + 1]).mode & 0o777 }) + '\\n');
-if (args[0] === 'env') {
+if (args[0] === 'run') {
+  if (args[1] !== 'indexNow:publish') process.exit(1);
+  fs.writeFileSync('.generated/indexnow-args.json', args[2]);
+  if (process.env.FIXTURE_INDEXNOW_FAIL) process.exit(1);
+  console.log('IndexNow checked');
+} else if (args[0] === 'env') {
   if (args[2] === 'AI_SEARCH_PUBLIC_URL') {
     if (process.env.FIXTURE_CONVEX_FAIL === 'search-command') {
       console.error('fixture-upstream-private-value', process.env.CONVEX_DEPLOY_KEY);
@@ -135,6 +140,8 @@ async function sealWithAISearch(context) {
   await copyFile(new URL('../scripts/lib/ai-search-corpus.mjs', import.meta.url), path.join(context.site, 'scripts/lib/ai-search-corpus.mjs'));
   await writeFile(path.join(context.site, 'wrangler.jsonc'), JSON.stringify({ name: 'test-worker', main: 'worker/index.ts', assets: { directory: './dist' } }));
   await writeFile(path.join(context.site, 'worker/index.ts'), 'export default {};\n');
+  await writeFile(path.join(context.site, 'dist/indexnow-pages.json'), '[]');
+  await writeFile(path.join(context.site, 'dist/blog-release.json'), '{}');
   await writeFile(path.join(context.site, 'dist/posts/one/index.html'), '<html>Published fixture content.</html>');
   await writeFile(path.join(context.site, 'scripts/sync-ai-search.mjs'), `
 import fs from 'node:fs';
@@ -421,6 +428,7 @@ test('AI Search dry-run and online API verification remain hard failures', async
   const api = await fixture(t);
   await sealWithAISearch(api);
   const rejectedApi = await api.run('deploy-verified.mjs', { ...account, FIXTURE_VERIFY_AI_SEARCH_FAIL: '1' });
+  await assert.rejects(readFile(path.join(api.site, '.generated/indexnow-args.json')), {code: 'ENOENT'});
   assert.equal(rejectedApi.code, 1, rejectedApi.stdout + rejectedApi.stderr);
   assert.match(rejectedApi.stdout + rejectedApi.stderr, /Verifying the published AI Search corpus and chat API failed/);
   JSON.parse(await readFile(path.join(api.site, '.generated/deploy-env.json'), 'utf8'));
@@ -441,9 +449,16 @@ test('AI Search article sync is best-effort after a verified Worker deploy', asy
   await readFile(path.join(failed.site, '.generated/convex-deployed'));
 
   const succeeded = await fixture(t);
-  await sealWithAISearch(succeeded);
+  const manifest = await sealWithAISearch(succeeded);
   const complete = await succeeded.run('deploy-verified.mjs', account);
   assert.equal(complete.code, 0, complete.stdout + complete.stderr);
+  assert.deepEqual(JSON.parse(await readFile(path.join(succeeded.site, '.generated/indexnow-args.json'), 'utf8')), {
+    marker: manifest.assets['blog-release.json'], pages: manifest.assets['indexnow-pages.json'],
+  });
+  const unavailable = await succeeded.run('deploy-verified.mjs', {...account, FIXTURE_INDEXNOW_FAIL: '1'});
+  assert.equal(unavailable.code, 0);
+  assert.match(unavailable.stderr, /WARNING: IndexNow sync incomplete/);
+  assert.match(unavailable.stdout, /AI Search sync completed/);
   assert.doesNotMatch(complete.stdout + complete.stderr, /WARNING: AI Search article sync did not finish/);
   assert.deepEqual(JSON.parse(await readFile(path.join(succeeded.site, '.generated/sync-args.json'), 'utf8')), ['--apply', '--best-effort']);
 });
