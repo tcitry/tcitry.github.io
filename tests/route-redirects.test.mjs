@@ -123,8 +123,24 @@ test('Worker entry redirects before ASSETS, preserves API 404s and forwards othe
     assert.equal(await worker.fetch(request, env), assetResponse);
     assert.equal(calls.at(-1), request);
   }
-  const config = JSON.parse(await readFile(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
-  assert.equal(config.assets.run_worker_first, true, 'Redirect lookup must precede asset HTML slash/encoding redirects');
+});
+
+test('Worker runs before HTML normalization except for dedicated static assets', async () => {
+  const { assets } = JSON.parse(await readFile(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
+  const rules = assets.run_worker_first;
+  assert.ok(rules.includes('/*'), 'New page routes must default to Worker-first');
+  // Limit exceptions to asset directories and exact root filenames. A global
+  // extension glob could preempt a migration or a document named like a file.
+  const exceptions = rules.filter(rule => rule.startsWith('!'));
+  for (const rule of exceptions) {
+    assert.match(rule, /^!\/(?:(?:_astro|pagefind|katex|book-icons|icons)\/\*|[a-z0-9-]+\.(?:gif|ico|jpg|png|svg))$/);
+  }
+  for (const path of ['/_astro/app.js', '/_astro/app.css', '/pagefind/index/en.pf_index',
+    '/katex/fonts/KaTeX_Main-Regular.woff2', '/book-icons/menu.svg', '/icons/favicon.ico',
+    '/apple-touch-icon.png', '/favicon.ico', '/favicon.png', '/llms.svg', '/logo.gif', '/rss.svg', '/social-card.jpg']) {
+    assert.ok(exceptions.some(rule => rule.endsWith('*')
+      ? path.startsWith(rule.slice(1, -1)) : path === rule.slice(1)), path);
+  }
 });
 
 test('sitemap may list only canonical targets, never a Worker redirect source', () => {

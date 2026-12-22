@@ -11,6 +11,12 @@
 
 只有一个生产 Worker（`tcitry-blog`）承接 `yindongliang.com` 流量。`PUBLIC_SITE_ENV=production` 控制产物收录策略，不代表第二个 Cloudflare 环境。非 `main` 分支通过 `wrangler versions upload` 发布 **不承接生产流量** 的预览版本；配置与手动步骤见 [Workers Builds 预览部署](workers-preview-builds.md)。`www.yindongliang.com` 的 301 跳转由 Cloudflare Redirect Rule 维护，不需要额外 Worker。
 
+### 静态资源路由
+
+`wrangler.jsonc` 的 `assets.run_worker_first` 默认让 Worker 先处理请求，保证历史 URL 的 301、退役状态和 Markdown 响应头优先于静态资源处理。命中 `/_astro/`、`/pagefind/`、`/katex/`、`/book-icons/`、`/icons/` 下的静态文件及配置中逐个列出的根目录图片时，由 Workers Static Assets 直接响应。缓存和 CORS 仍由 `_headers` 控制。
+
+仅把专用资源目录或确切文件名加入例外。不要在这些目录中放置文章或依赖 Worker 的路由。新增例外时同步更新 `tests/route-redirects.test.mjs`，并核对发布后的资源响应头和旧链接跳转。
+
 ## 配置位置
 
 | 位置 | 配置 | 用途 |
