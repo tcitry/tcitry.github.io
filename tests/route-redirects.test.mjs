@@ -109,6 +109,8 @@ test('Worker entry redirects before ASSETS, preserves API 404s and forwards othe
   const verify = async (url, options) => {
     assert.equal(url, 'https://fixture.convex.site/indexnow/verify');
     assert.equal(options.headers, undefined);
+    assert.equal(options.redirect, 'manual');
+    if (options.body === 'c'.repeat(32)) return Response.redirect('https://example.com/', 302);
     return new Response(null, {status: options.body === key ? 204 : 404});
   };
   const worker = Function('siteOrigin', 'fetch', 'redirects', 'retirements', 'routeRedirectResponse', 'routeRetirementResponse', 'withContext7AskLink', 'withAgentAsset', entry.replace('export default', 'return'))(origin, verify, workerRules, { '/gone/': 410 }, routeRedirectResponse, routeRetirementResponse, withContext7AskLink, withAgentAsset);
@@ -120,6 +122,9 @@ test('Worker entry redirects before ASSETS, preserves API 404s and forwards othe
   assert.equal(proof.headers.get('content-type'), 'text/plain; charset=utf-8');
   assert.equal(await proof.text(), key);
   assert.equal((await worker.fetch(new Request(origin + '/indexnow-' + 'b'.repeat(32) + '.txt'), proofEnv)).status, 404);
+  const redirected = await worker.fetch(new Request(origin + '/indexnow-' + 'c'.repeat(32) + '.txt'), proofEnv);
+  assert.equal(redirected.status, 503);
+  assert.equal(await redirected.text(), '');
   const redirect = await worker.fetch(new Request('https://example.com/docs/apple/swiftui/method/allowshittesting'), env);
   assert.equal(redirect.status, 301);
   assert.equal(redirect.headers.get('location'), hit);

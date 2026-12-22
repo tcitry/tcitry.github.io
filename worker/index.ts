@@ -61,7 +61,9 @@ export default {
       && env.PUBLIC_CONVEX_URL && /^https:\/\/[a-z0-9-]+\.convex\.cloud$/.test(env.PUBLIC_CONVEX_URL)) {
       const endpoint = env.PUBLIC_CONVEX_URL.replace(/\.cloud$/, '.site') + '/indexnow/verify';
       const check = await fetch(endpoint, {
-        method: 'POST', body: proof[1], redirect: 'error', signal: AbortSignal.timeout(5000),
+        // The pinned Workers compatibility date predates redirect: 'error'.
+        // Do not follow redirects. Only the exact 204 below can verify a key.
+        method: 'POST', body: proof[1], redirect: 'manual', signal: AbortSignal.timeout(5000),
       }).catch(() => null);
       if (check?.status !== 204) return new Response(null, {status: check?.status === 404 ? 404 : 503});
       return new Response(request.method === 'HEAD' ? null : proof[1], {
