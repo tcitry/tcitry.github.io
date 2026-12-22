@@ -18,6 +18,13 @@ test('article fallback preserves terminal comments, tabs, blank lines and final 
   assert.doesNotMatch(html, /expressive-code|<button|<script|astro-island/);
 });
 
+test('Markdown with raw HTML preserves leading blank lines through both HTML passes', async () => {
+  const render = await createLegacyMarkdownRenderer();
+  const source = '\n\n  const x = 1;\n';
+  const {html} = await render('<div>Intro</div>\n\n~~~js\n' + source + '~~~');
+  assert.equal(codeText(html), source);
+});
+
 test('raw pre and unknown languages remain readable while islands and Mermaid are excluded', async () => {
   const render = await createLegacyMarkdownRenderer();
   const {html} = await render('```future-language\nunknown()\n```\n\n<pre><code>\t&lt;raw&gt;  \n</code></pre>\n\n<div data-demo="own"><pre><code>Own renderer</code></pre></div>\n\n```mermaid\ngraph TD\n A-->B\n```');

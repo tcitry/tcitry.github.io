@@ -8,7 +8,7 @@ const visit = (node, callback) => { callback(node); if (node.children) for (cons
 /** CommonMark's code handler appends a newline even to an unclosed EOF fence.
  * Preserve the author's semantic code (dedented by Markdown) and actual final line ending.
  */
-export function remarkBlogCodeSource() {
+export function remarkBlogCodeSource({ leadingLineGuard = '' } = {}) {
   return (tree, file) => visit(tree, (node) => {
     if (node.type !== 'code' || !node.position) return;
     const markdown = String(file.value);
@@ -23,7 +23,9 @@ export function remarkBlogCodeSource() {
     } else {
       finalNewline = raw.endsWith('\n') || /[\r\n]/.test(markdown[node.position.end.offset] ?? '');
     }
-    node.data = {...node.data, hChildren: [{type: 'text', value: node.value + (finalNewline ? '\n' : '')}]};
+    const source = node.value + (finalNewline ? '\n' : '');
+    const value = source.startsWith('\n') ? leadingLineGuard + source : source;
+    node.data = {...node.data, hChildren: [{type: 'text', value}]};
   });
 }
 
@@ -150,10 +152,13 @@ export function createReferenceResolver(pages) {
   };
 }
 export async function createLegacyMarkdownRenderer() {
-  const renderer = await createBookProcessor({ code: false, remarkPlugins: [remarkLegacyBlocks, remarkBlogCodeSource], rehypePlugins: [rehypeBlogSectionHeadings, rehypeBlogCodeBlocks] }).createRenderer({ syntaxHighlight: false });
+  // hast-util-raw can consume the first LF of <pre><code> on each HTML pass.
+  // Guard only Markdown code text until Astro finishes serializing it.
+  const leadingLineGuard = crypto.randomUUID();
+  const renderer = await createBookProcessor({ code: false, remarkPlugins: [remarkLegacyBlocks, [remarkBlogCodeSource, { leadingLineGuard }]], rehypePlugins: [rehypeBlogSectionHeadings, rehypeBlogCodeBlocks] }).createRenderer({ syntaxHighlight: false });
   return async (markdown, fileURL) => {
     const result = await renderer.render(markdown, { fileURL });
-    return { html: result.code, headings: result.metadata.headings };
+    return { html: result.code.replaceAll(leadingLineGuard, ''), headings: result.metadata.headings };
   };
 }
 export function plainText(html) {
