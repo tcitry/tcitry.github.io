@@ -78,13 +78,10 @@ fs.appendFileSync('.generated/convex-env.jsonl', JSON.stringify({ args, deployTo
   developmentSelection: !!process.env.CONVEX_DEPLOYMENT,
   envFileMatches: fs.readFileSync(args[args.indexOf('--env-file') + 1], 'utf8') === 'CONVEX_DEPLOY_KEY=' + process.env.CONVEX_DEPLOY_KEY + '\\n',
   envFileMode: fs.statSync(args[args.indexOf('--env-file') + 1]).mode & 0o777 }) + '\\n');
-if (args[0] === 'run') {
-  if (args[1] !== 'indexNow:publish') process.exit(1);
-  fs.writeFileSync('.generated/indexnow-args.json', args[2]);
-  if (process.env.FIXTURE_INDEXNOW_FAIL) process.exit(1);
-  console.log('IndexNow checked');
-} else if (args[0] === 'env') {
-  if (args[2] === 'AI_SEARCH_PUBLIC_URL') {
+if (args[0] === 'env') {
+  if (args[2] === 'INDEXNOW_RELEASE_SECRET') {
+    console.log('b'.repeat(64));
+  } else if (args[2] === 'AI_SEARCH_PUBLIC_URL') {
     if (process.env.FIXTURE_CONVEX_FAIL === 'search-command') {
       console.error('fixture-upstream-private-value', process.env.CONVEX_DEPLOY_KEY);
       process.exit(1);
@@ -109,6 +106,21 @@ if (args[0] === 'run') {
   fs.writeFileSync('.generated/convex-deployed', '');
 }
 `);
+  await writeFile(path.join(site, 'mock-indexnow.mjs'), `
+import { createHmac } from 'node:crypto';
+import fs from 'node:fs';
+globalThis.fetch = async (endpoint, {method, redirect, headers}) => {
+  const signed = headers['x-indexnow-release'];
+  const signature = createHmac('sha256', 'b'.repeat(64)).update(signed).digest('hex');
+  if (endpoint !== 'https://production-fixture-123.convex.site/indexnow/release' ||
+    method !== 'POST' || redirect !== 'error' || headers['x-indexnow-signature'] !== signature ||
+    Object.keys(headers).length !== 2) throw Error('Invalid hook');
+  const [time, marker, pages] = signed.split(':');
+  if (Math.abs(Date.now() - Number(time)) > 60000) throw Error('Expired');
+  fs.writeFileSync('.generated/indexnow-args.json', JSON.stringify({marker, pages}));
+  return process.env.FIXTURE_INDEXNOW_FAIL ? new Response(null,{status:403}) : new Response('IndexNow: unchanged');
+};
+`);
   const git = (cwd, args) => execute('git', ['-C', cwd, '-c', 'user.name=Release Fixture', '-c', 'user.email=release@example.invalid', '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', ...args]);
   for (const checkout of [site, content]) {
     await git(checkout, ['init', '--quiet']);
@@ -126,7 +138,7 @@ if (args[0] === 'run') {
     WORKERS_CI: '1', WORKERS_CI_BRANCH: 'main' };
   return { directory, site, content, contentCommit, git,
     async run(script, overrides = {}) {
-      try { return { ...await execute(process.execPath, [path.join(site, 'scripts', script)], { cwd: site, env: { ...env, ...overrides } }), code: 0 }; }
+      try { return { ...await execute(process.execPath, ['--import', './mock-indexnow.mjs', path.join(site, 'scripts', script)], { cwd: site, env: { ...env, ...overrides } }), code: 0 }; }
       catch (error) { return { stdout: error.stdout, stderr: error.stderr, code: error.code }; }
     },
     async manifest() { return JSON.parse(await readFile(path.join(site, '.generated/release.json'), 'utf8')); },
@@ -453,6 +465,8 @@ test('AI Search article sync is best-effort after a verified Worker deploy', asy
   const manifest = await sealWithAISearch(succeeded);
   const complete = await succeeded.run('deploy-verified.mjs', account);
   assert.equal(complete.code, 0, complete.stdout + complete.stderr);
+  assert.match(complete.stdout, /IndexNow: unchanged/);
+  assert.ok(!(complete.stdout + complete.stderr).includes('b'.repeat(64)));
   assert.deepEqual(JSON.parse(await readFile(path.join(succeeded.site, '.generated/indexnow-args.json'), 'utf8')), {
     marker: manifest.assets['blog-release.json'], pages: manifest.assets['indexnow-pages.json'],
   });

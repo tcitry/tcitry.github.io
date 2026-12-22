@@ -6,6 +6,30 @@ import {download, upload, uploadOptions} from "./commentImages";
 import {verifySvixSignature} from "./emailWebhook";
 
 const http = httpRouter();
+// The build credential can deploy but cannot run arbitrary internal actions.
+// Authorize only this pair of sealed digests for a short time. The action
+// independently verifies both files against the live production domain.
+http.route({
+  path: "/indexnow/release",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const secret = env.INDEXNOW_RELEASE_SECRET;
+    const deny = () => new Response(null, {status: 403});
+    const signed = request.headers.get("x-indexnow-release") ?? "";
+    const signature = request.headers.get("x-indexnow-signature") ?? "";
+    if (!secret || !/^[a-f0-9]{64}$/.test(secret) || !/^[a-f0-9]{64}$/.test(signature) ||
+      !/^[0-9]{13}:[a-f0-9]{64}:[a-f0-9]{64}$/.test(signed)) return deny();
+    const [time, marker, pages] = signed.split(":");
+    if (Math.abs(Date.now() - Number(time)) > 60_000) return deny();
+    const encoder = new TextEncoder();
+    const key = await crypto.subtle.importKey("raw", encoder.encode(secret), {name:"HMAC", hash:"SHA-256"}, false, ["verify"]);
+    const bytes = Uint8Array.from(signature.match(/../g)!, pair => parseInt(pair, 16));
+    if (!await crypto.subtle.verify("HMAC", key, bytes, encoder.encode(signed))) return deny();
+    const result = await ctx.runAction(internal.indexNow.publish, {marker, pages});
+    return new Response(result, {headers: {"cache-control": "no-store"}});
+  }),
+});
+
 // This endpoint verifies a candidate only. It cannot return the stored key or submit URLs.
 http.route({
   path: "/indexnow/verify",

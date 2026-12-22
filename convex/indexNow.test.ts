@@ -86,3 +86,35 @@ test.each([200,202])("first run is quiet, failed batch retries on next publish, 
   expect(await publish()).toContain("unchanged");
   expect(deliveries).toEqual([expected,expected]);
 });
+
+test("release hook binds fresh signatures to both digests and never accepts caller URLs", async () => {
+  const t = convexTest(schema, modules);
+  const marker = JSON.stringify({environment:"production"});
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", encoder.encode(a), {name:"HMAC", hash:"SHA-256"}, false, ["sign"]);
+  const release = async (time: number, tamper = false) => {
+    const signed = [time, await hash(marker), await hash(original)].join(":");
+    const bytes = await crypto.subtle.sign("HMAC", key, encoder.encode(signed));
+    const signature = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, "0")).join("");
+    return t.fetch("/indexnow/release", {method:"POST", headers:{
+      "x-indexnow-release": tamper ? signed.replace(await hash(original), b) : signed,
+      "x-indexnow-signature": signature,
+    }});
+  };
+  vi.stubEnv("CONVEX_CLOUD_URL", "https://hushed-mallard-700.convex.cloud");
+  vi.stubEnv("INDEXNOW_RELEASE_SECRET", "");
+  expect((await release(Date.now())).status).toBe(403);
+  vi.stubEnv("INDEXNOW_RELEASE_SECRET", a);
+  expect((await release(Date.now() - 120_000)).status).toBe(403);
+  expect((await release(Date.now(), true)).status).toBe(403);
+  expect((await t.fetch("/indexnow/release", {method:"POST", body:"https://example.org/"})).status).toBe(403);
+  expect(await t.query(api.status, {})).toBeNull();
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.startsWith(host+"/blog-release.json?")) return new Response(marker);
+    if (url.startsWith(host+"/indexnow-pages.json?")) return new Response(original);
+    return new Response(url.match(/indexnow-([a-f0-9]{32})\.txt$/)![1]);
+  });
+  const response = await release(Date.now());
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain("IndexNow: baseline");
+});
