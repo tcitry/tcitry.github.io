@@ -1,3 +1,5 @@
+import { context7AskLinkValue } from './context7-ask.mjs';
+
 /**
  * Indexing policy for canonical pages, tag hubs, date archives, categories,
  * and pagination. Layout robots, sitemap selection, `_headers`, and the
@@ -147,12 +149,14 @@ export function renderAggregationHeaders() {
 /** Full Cloudflare `_headers` document. Preview keeps the sitewide noindex header and adds no aggregation rules. */
 export function renderAssetHeaders({ production = false } = {}) {
   const base = `/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n${production ? '' : '  X-Robots-Tag: noindex, nofollow\n'}\n/_astro/*\n  Cache-Control: public, max-age=31536000, immutable\n  Access-Control-Allow-Origin: *\n\n/search/recent.json\n  Cache-Control: no-cache\n`;
+  // HTML routes use force-trailing-slash. Keep search off scripts, feeds and Markdown.
+  const pages = ['/', '/*/'].map(route => `\n${route}\n  Link: ${context7AskLinkValue()}\n`).join('');
   const indexes = `\n/llms.txt\n  Content-Type: text/plain; charset=utf-8\n\n/llms-full.txt\n  Content-Type: text/plain; charset=utf-8\n`;
-  if (!production) return `${base}${indexes}`;
+  if (!production) return `${base}${pages}${indexes}`;
   // Preview already noindex/nofollows `/*`. Production names Markdown mirrors here;
   // the Worker still sets each file's canonical Link header.
   const markdown = `\n/*.md\n  Content-Type: text/markdown; charset=utf-8\n  X-Robots-Tag: ${NOINDEX_FOLLOW}\n\n/index.md\n  Content-Type: text/markdown; charset=utf-8\n  X-Robots-Tag: ${NOINDEX_FOLLOW}\n`;
-  return `${base}\n${renderAggregationHeaders()}${markdown}${indexes}`;
+  return `${base}${pages}\n${renderAggregationHeaders()}${markdown}${indexes}`;
 }
 
 /** Robots directives from the `_headers` rules that match a request path. Mirrors scripts/verify-build.mjs. */

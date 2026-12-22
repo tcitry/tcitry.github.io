@@ -142,22 +142,59 @@ test('Worker entry redirects before ASSETS, preserves API 404s and forwards othe
   }
 });
 
-test('Worker runs before HTML normalization except for dedicated static assets', async () => {
+test('canonical HTML and pure assets use asset-first routing, misses fall back to the Worker', async () => {
   const { assets } = JSON.parse(await readFile(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
-  const rules = assets.run_worker_first;
-  assert.ok(rules.includes('/*'), 'New page routes must default to Worker-first');
-  // Limit exceptions to asset directories and exact root filenames. A global
-  // extension glob could preempt a migration or a document named like a file.
-  const exceptions = rules.filter(rule => rule.startsWith('!'));
-  for (const rule of exceptions) {
-    assert.match(rule, /^!\/(?:(?:_astro|pagefind|katex|book-icons|icons)\/\*|[a-z0-9-]+\.(?:gif|ico|jpg|png|svg))$/);
-  }
-  for (const path of ['/_astro/app.js', '/_astro/app.css', '/pagefind/index/en.pf_index',
-    '/katex/fonts/KaTeX_Main-Regular.woff2', '/book-icons/menu.svg', '/icons/favicon.ico',
-    '/apple-touch-icon.png', '/favicon.ico', '/favicon.png', '/llms.svg', '/logo.gif', '/rss.svg', '/social-card.jpg']) {
-    assert.ok(exceptions.some(rule => rule.endsWith('*')
-      ? path.startsWith(rule.slice(1, -1)) : path === rule.slice(1)), path);
-  }
+  assert.deepEqual(assets.run_worker_first, ['/api/*', '/*.md', '/_a7s/*', '/404/']);
+  assert.equal(assets.not_found_handling ?? 'none', 'none', 'Browser navigation misses must reach the Worker');
+  assert.equal(assets.html_handling, 'force-trailing-slash');
+});
+
+test('rewritten crawler visits use the same canonical page and send one sanitized background event', async () => {
+  const source = await readFile(new URL('../worker/index.ts', import.meta.url), 'utf8');
+  const entry = ts.transpileModule(source.replace(/^import .*;\n/gm, ''), {compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText;
+  const origin = 'https://yindongliang.com';
+  const events = [], assets = [], background = [];
+  const collect = async (url, options) => {
+    events.push({url, options});
+    return Response.json({accepted:1, dropped:0}, {status:202});
+  };
+  const worker = Function('siteOrigin', 'fetch', 'redirects', 'retirements', 'routeRedirectResponse', 'routeRetirementResponse', 'withContext7AskLink', 'withAgentAsset', entry.replace('export default','return'))(origin, collect, generate([hit]).workerRules, {}, routeRedirectResponse, routeRetirementResponse, withContext7AskLink, withAgentAsset);
+  const env = {A7S_SECRET_KEY:'fixture', ASSETS:{async fetch(request) {
+    const url = new URL(request.url);
+    assets.push(url.pathname + url.search);
+    if (url.pathname === '/missing/') return new Response(null, {status:404});
+    return new Response(url.pathname === '/404/' ? 'custom missing' : 'article', {headers:{'content-type':'text/html'}});
+  }}};
+  const fetchPage = (path, ua = 'GPTBot', extra = {}, target = env) => worker.fetch(new Request(origin + path, {headers:{
+    'user-agent':ua, 'cf-connecting-ip':'192.0.2.1', cookie:'private', referer:'https://example.com/path?private', ...extra,
+  }}), target, {waitUntil(work) {background.push(work);}});
+  const page = await fetchPage('/_a7s' + hit + '?private=1');
+  assert.equal(await page.text(), 'article');
+  assert.equal(page.headers.get('x-blog-route'), 'crawler');
+  assert.deepEqual(assets, [hit + '?private=1']);
+  assert.equal(background.length, 1);
+  await Promise.all(background);
+  assert.equal(events.length, 1);
+  const [{url,options}] = events;
+  assert.equal(url, 'https://a7s.ai/api/collect');
+  assert.equal(options.redirect, 'manual');
+  assert.deepEqual(options.headers, {Authorization:'Bearer fixture', 'Content-Type':'application/json'});
+  const [event] = JSON.parse(options.body).events;
+  assert.deepEqual(event, {t:event.t, u:origin+hit, ua:'GPTBot', ip:'192.0.2.1', r:'https://example.com', st:200});
+  assert.equal((await fetchPage('/_a7s'+hit, 'Mozilla/5.0')).status, 404);
+  assert.equal((await fetchPage('/_a7s/_a7s/')).status, 404);
+  assert.equal((await fetchPage('/_a7s//example.org/')).status, 404);
+  assert.equal((await fetchPage('/_a7s'+hit.toLowerCase()+'?q=1')).headers.get('location'), hit+'?q=1');
+  const missing = await fetchPage('/_a7s/missing/');
+  assert.equal(missing.status, 404);
+  assert.equal(await missing.text(), 'custom missing');
+  for (const path of ['/email/unsubscribe/', '/api/missing', '/favicon.ico']) await fetchPage('/_a7s'+path);
+  assert.equal((await fetchPage('/_a7s'+hit, 'GPTBot', {}, {ASSETS:env.ASSETS})).status, 200);
+  assert.equal(events.length, 1);
+  await fetchPage('/_a7s/', 'Mozilla/5.0', {'signature-agent':'"https://example.com"'});
+  await Promise.all(background);
+  assert.equal(events.length, 2);
+  assert.equal(JSON.parse(events[1].options.body).events[0].sa, '"https://example.com"');
 });
 
 test('sitemap may list only canonical targets, never a Worker redirect source', () => {

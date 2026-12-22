@@ -32,23 +32,8 @@
   "ai_search": [{ "binding": "BLOG_SEARCH", "instance_name": "tcitry-blog-search", "remote": true }],
   "assets": {
     "binding": "ASSETS",
-    "run_worker_first": [
-      "/*",
-      "!/_astro/*",
-      "!/pagefind/*",
-      "!/katex/*",
-      "!/book-icons/*",
-      "!/icons/*",
-      "!/apple-touch-icon.png",
-      "!/favicon.ico",
-      "!/favicon.png",
-      "!/llms.svg",
-      "!/logo.gif",
-      "!/rss.svg",
-      "!/social-card.jpg"
-    ],
+    "run_worker_first": ["/api/*", "/*.md", "/_a7s/*", "/404/"],
     "directory": "./dist",
-    "html_handling": "force-trailing-slash",
-    "not_found_handling": "404-page"
+    "html_handling": "force-trailing-slash"
   }
 }

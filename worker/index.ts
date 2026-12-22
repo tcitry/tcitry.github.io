@@ -29,10 +29,14 @@ function referrerOrigin(value: string | null) {
   }
 }
 
+function crawlerRequest(request: Request) {
+  return automated.test(request.headers.get('user-agent') ?? '') ||
+    /"https?:\/\/[^"]+"/i.test((request.headers.get('signature-agent') ?? '').slice(0, 256));
+}
+
 function reportCrawler(request: Request, url: URL, status: number, key: string, ctx: WorkerContext) {
   const ua = request.headers.get('user-agent') ?? '';
   const sa = (request.headers.get('signature-agent') ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 256);
-  if (!automated.test(ua) && !/"https?:\/\/[^"]+"/i.test(sa)) return;
   const ip = request.headers.get('cf-connecting-ip')?.trim();
   if (!ip || /[,\s]/.test(ip) || asset.test(url.pathname) || skipPath.test(decodeURIComponent(url.pathname))) return;
 
@@ -46,13 +50,32 @@ function reportCrawler(request: Request, url: URL, status: number, key: string, 
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
     body: JSON.stringify({ events: [event] }),
     signal: AbortSignal.timeout(5000),
-    redirect: 'error',
-  }).catch(() => {}));
+    redirect: 'manual',
+  }).then(async result => {
+    if (result.status !== 202) {
+      console.warn('A7S collection status', result.status);
+      return;
+    }
+    const { accepted, dropped } = await result.json() as { accepted: number; dropped: number };
+    if (accepted !== 1 || dropped) console.warn('A7S event not accepted');
+  }).catch(() => console.warn('A7S collection failed')));
 }
 
 export default {
   async fetch(request: Request, env: Env, ctx: WorkerContext): Promise<Response> {
     const url = new URL(request.url);
+    // The zone URL rewrite runs only for crawler candidates. Restore the
+    // original path before redirects, asset lookup and analytics.
+    const crawlerRoute = url.pathname.startsWith('/_a7s/');
+    if (crawlerRoute) {
+      url.pathname = url.pathname.slice('/_a7s'.length);
+      if (url.origin !== siteOrigin || (!crawlerRequest(request) && !request.headers.has('signature-agent'))
+        || !['GET', 'HEAD'].includes(request.method)
+        || url.pathname.startsWith('//') || url.pathname.startsWith('/_a7s/')) {
+        return new Response('Not found', {status: 404, headers: {'cache-control': 'no-store'}});
+      }
+      request = new Request(url, request);
+    }
     const { pathname } = url;
     // A single root key file proves host ownership. Never reflect an arbitrary
     // filename, forward visitor headers, or send verification requests to analytics.
@@ -75,11 +98,27 @@ export default {
     if (redirect) return redirect;
     const retired = routeRetirementResponse(request, retirements);
     if (retired) return retired;
-    const response = withContext7AskLink(withAgentAsset(await env.ASSETS.fetch(request), request));
+    const assetResponse = await env.ASSETS.fetch(request);
+    // The platform 404-page navigation fallback would intercept case aliases,
+    // retirements and the IndexNow proof before this script could run.
+    if ((assetResponse.status === 404 || pathname === '/404/') && !pathname.endsWith('.md')
+      && (request.method === 'GET' || request.method === 'HEAD')) {
+      const page = pathname === '/404/' ? assetResponse :
+        await env.ASSETS.fetch(new Request(new URL('/404/', url), {method: request.method}));
+      const headers = new Headers(page.headers);
+      headers.set('cache-control', 'no-store');
+      return withContext7AskLink(new Response(page.body, {status: 404, headers}));
+    }
+    const response = withContext7AskLink(withAgentAsset(assetResponse, request));
     // Only resolved public assets have known paths. A missing URL can contain arbitrary private data.
-    if (env.A7S_SECRET_KEY && response.ok && url.origin === siteOrigin &&
+    if (env.A7S_SECRET_KEY && response.ok && url.origin === siteOrigin && crawlerRequest(request) &&
         (request.method === 'GET' || request.method === 'HEAD')) {
       reportCrawler(request, url, response.status, env.A7S_SECRET_KEY, ctx);
+    }
+    if (crawlerRoute && response.ok) {
+      const routed = new Response(response.body, response);
+      routed.headers.set('x-blog-route', 'crawler');
+      return routed;
     }
     return response;
   },
