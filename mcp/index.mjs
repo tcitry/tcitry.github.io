@@ -79,7 +79,7 @@ app.all('/mcp', requestLimit, bodyLimit({ maxSize: 16 * 1024 }), (context) => {
   return clerkInstrumentHandler(handler, {
     resourceUrl: resource,
     requiredScopes: scopes_supported,
-    verifyToken: (token) => verifyClerkOAuth(token, issuer, resource),
+    verifyToken: (token) => verifyClerkOAuth(token, issuer, resource, context.env),
     // The Hono adapter schedules reports with the Worker's executionCtx.waitUntil.
     reporting: { secretKey: context.env.CLERK_SECRET_KEY },
   })(context);

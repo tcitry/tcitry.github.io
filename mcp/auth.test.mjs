@@ -8,8 +8,13 @@ import { authorizationServerMetadataUrl, protectedResourceMetadataUrl } from './
 import app from './index.mjs';
 import { discoverClerk, signIn } from './verify-login.mjs';
 
+// Clerk reads the mocked fetch at request time in test mode.
+process.env.NODE_ENV = 'test';
+
 const production = JSON.parse(readFileSync(new URL('wrangler.jsonc', import.meta.url))).env.production;
 const { CLERK_OAUTH_ISSUER: issuer, MCP_RESOURCE_URL: resource } = production.vars;
+const firstUser = 'user_' + 'a'.repeat(27);
+const secondUser = 'user_' + 'b'.repeat(27);
 const metadataUrl = protectedResourceMetadataUrl(resource);
 
 test('the resource and Clerk issuer have distinct public discovery URLs', async () => {
@@ -47,6 +52,7 @@ test('Clerk OAuth for stateless article tools', async t => {
   let challenge;
   const env = {
     ...production.vars,
+    CLERK_PUBLISHABLE_KEY: 'pk_test_' + btoa(new URL(issuer).host + '$'),
     // Disposable random input for the mocked reporting endpoint. No Clerk credentials.
     CLERK_SECRET_KEY: crypto.randomUUID(),
     MCP_REQUEST_LIMIT: { limit: async ({ key }) => {
@@ -61,7 +67,7 @@ test('Clerk OAuth for stateless article tools', async t => {
 
   function token(claims = {}, typ = 'at+jwt', key = privateKey) {
     return new SignJWT({
-      iss: issuer, aud: resource, sub: 'user_test', client_id: 'test-client',
+      iss: issuer, aud: resource, sub: firstUser, client_id: 'test-client', jti: 'oat_' + 'c'.repeat(27),
       scope: 'profile', exp: Math.floor(Date.now() / 1000) + 120, ...claims,
     }).setProtectedHeader({ alg: 'RS256', typ, kid: 'test-key' }).setIssuedAt().sign(key);
   }
@@ -84,6 +90,9 @@ test('Clerk OAuth for stateless article tools', async t => {
         assert.equal(createHash('sha256').update(form.get('code_verifier')).digest('base64url'), challenge);
         return Response.json({ access_token: await token(), token_type: 'Bearer', expires_in: 120 });
       }
+      case 'https://api.clerk.com/v1/jwks':
+        assert.ok(req.headers.get('authorization') === 'Bearer ' + env.CLERK_SECRET_KEY);
+        return Response.json({ keys: [{ ...jwk, kid: 'test-key', alg: 'RS256' }] });
       case issuer + '/.well-known/jwks.json':
         jwksRequests++;
         return Response.json({ keys: [{ ...jwk, kid: 'test-key', alg: 'RS256' }] });
@@ -152,12 +161,14 @@ test('Clerk OAuth for stateless article tools', async t => {
   await t.test('rejects invalid OAuth credentials before any tool runs', async () => {
     const other = (await generateKeyPair('RS256')).privateKey;
     for (const invalid of [
+      await token({ sub: undefined }), await token({ client_id: undefined }),
       await token({ exp: 1 }), await token({ exp: undefined }), await token({ iss: issuer + '/other' }),
       await token({ aud: undefined }), await token({ aud: resource + '/' }), await token({ aud: resource + '-other' }),
       await token({ aud: [resource, resource + '/other'] }), await token({ sid: 'session' }, 'JWT'),
       await token({}, 'at+jwt', other), 'opaque-token', 'malformed.jwt.token',
     ]) checkChallenge(await request('tools/call', fetchArticle, invalid), 'invalid_token');
     checkChallenge(await request('tools/call', fetchArticle, await token({ scope: 'email' })), 'insufficient_scope');
+    checkChallenge(await request('tools/call', fetchArticle, await token({ scope: 'email', scp: ['profile'] })), 'insufficient_scope');
     assert.equal(articleCalls, 0);
   });
 
@@ -200,18 +211,31 @@ test('Clerk OAuth for stateless article tools', async t => {
     const accessToken = await token({ aud: [resource] });
     await fetchWithToken(accessToken);
     await fetchWithToken(accessToken);
+    const secondToken = await token({ sub: secondUser, jti: 'oat_' + 'd'.repeat(27) });
     await Promise.all([
-      ...Array.from({ length: 5 }, () => fetchWithToken(accessToken)),
+      ...Array.from({ length: 5 }, (_, index) => fetchWithToken(index % 2 ? secondToken : accessToken)),
       request('tools/call', fetchArticle).then(response => checkChallenge(response)),
     ]);
   });
 
-  await t.test('waitUntil flushes tool and challenge events without access tokens or article inputs', async () => {
+  await t.test('waitUntil attributes calls to verified users without reporting credentials or article inputs', async () => {
     assert.ok(pending.length >= 9);
     await Promise.all(pending);
     assert.equal(reports.filter(event => event.type === 'tool_call' && event.tool_name === 'fetch').length, 8);
     assert.ok(reports.some(event => event.type === 'auth_failure' && event.reason === 'invalid_token'));
     assert.ok(reports.some(event => event.type === 'tool_call' && event.tool_name === 'search'));
+    const calls = reports.filter(event => event.type === 'tool_call');
+    assert.deepEqual(calls.map(event => event.user_id).sort(), [
+      ...Array(7).fill(firstUser), secondUser, secondUser,
+    ]);
+    assert.equal(calls.find(event => event.tool_name === 'search').user_id, firstUser);
+    for (const event of calls) {
+      assert.equal(event.client_id, 'test-client');
+      assert.equal(event.oauth_access_token_id, 'oat_' + (event.user_id === firstUser ? 'c' : 'd').repeat(27));
+    }
+    for (const event of reports.filter(event => event.http_status === 401)) {
+      assert.equal(event.user_id, undefined);
+    }
     assert.ok(!JSON.stringify(reports).includes(env.CLERK_SECRET_KEY));
     assert.doesNotMatch(JSON.stringify(reports), /eyJ[\w-]+\.[\w-]+\.[\w-]+/);
     assert.ok(!JSON.stringify(reports).includes(article.title));
