@@ -100,6 +100,9 @@ const site = {
       <script is:inline async src="https://www.googletagmanager.com/gtag/js?id=G-Q20952BPE6"></script>
       <script is:inline>window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', 'G-Q20952BPE6');</script>
       <script is:inline defer src="https://www.pvuv.ai/f.js" data-site="GNSSDpVW" data-api="https://in.pvuv.ai"></script>
+      {!notFound && page.type !== 'reader' && (
+        <script is:inline defer data-site="s_vpggx86f" data-scroll-depth data-outbound-links data-url-privacy="standard" referrerpolicy="no-referrer" src="https://a7s.ai/js/a7s-privacy.js"></script>
+      )}
       <script is:inline async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-1305150098246428" crossorigin="anonymous"></script>
     </>}
     <slot name="head" />
