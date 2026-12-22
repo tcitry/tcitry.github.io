@@ -13,9 +13,21 @@
 
 ### 静态资源路由
 
-`wrangler.jsonc` 的 `assets.run_worker_first` 默认让 Worker 先处理请求，保证历史 URL 的 301、退役状态和 Markdown 响应头优先于静态资源处理。命中 `/_astro/`、`/pagefind/`、`/katex/`、`/book-icons/`、`/icons/` 下的静态文件及配置中逐个列出的根目录图片时，由 Workers Static Assets 直接响应。缓存和 CORS 仍由 `_headers` 控制。
+正常 HTML、脚本、样式和图片优先由 Workers Static Assets 直接返回。构建生成的 `_headers` 给首页和以斜杠结尾的页面加上 Context7 搜索链接。只有 Markdown、`/api/*`、`/404/` 和内部爬虫路径优先执行 Worker。IndexNow 验证文件没有同名静态文件，自动进入 Worker。
 
-仅把专用资源目录或确切文件名加入例外。不要在这些目录中放置文章或依赖 Worker 的路由。新增例外时同步更新 `tests/route-redirects.test.mjs`，并核对发布后的资源响应头和旧链接跳转。
+保留 `_redirects` 的 301 和 Worker 的完整旧地址表。不要为旧地址生成占位 HTML，否则没有末尾斜杠的地址会先收到 307。不要开启 `not_found_handling: "404-page"`，它可能先于 Worker 回答浏览器导航。未命中的请求由 Worker 先检查大小写和迁移映射、退役状态，再按需读取 `/404/` 模板并返回 HTTP 404。
+
+#### A7S 服务端统计
+
+浏览器统计脚本仍随文章加载。爬虫统计需要生产 Worker 的加密运行时变量 `A7S_SECRET_KEY` 和域名下的一条 URL Rewrite Rule。密钥来自本站 [A7S 服务端设置](https://a7s.ai/docs/server-side.md)，不要放入构建变量或仓库。先发布支持 `/_a7s/` 的 Worker，再启用以下规则。回滚到旧 Worker 前先禁用规则。
+
+- 在 Cloudflare 的 Rules → Overview → URL Rewrite Rules 中使用下方自定义筛选表达式。路径选择 Dynamic，填入 `concat("/_a7s", http.request.uri.path)`，查询字符串保持原样。修改爬虫匹配范围时同步检查 `worker/index.ts`。
+- 用普通浏览器和 `curl -A GPTBot` 分别读取相同的公开文章。两者都应返回相同 HTML，只有后者包含 `X-Blog-Route: crawler`。再检查 A7S 统计和 Worker 的上报失败日志。路由头仅证明经过分流。
+- Worker 只将命中公开资源的爬虫候选请求异步发送给 A7S，字段包括时间、路径、User-Agent、客户端 IP、来源站点、状态码及可选的 Signature-Agent。过滤 Cookie、查询参数和来源路径。A7S 不可用不会阻塞页面加载。
+
+```text
+(http.host eq "yindongliang.com" and http.request.method in {"GET" "HEAD"} and (ends_with(http.request.uri.path, "/") or ends_with(http.request.uri.path, ".xml") or http.request.uri.path in {"/llms.txt" "/llms-full.txt" "/robots.txt"} or starts_with(http.request.uri.path, "/_a7s/")) and not starts_with(http.request.uri.path, "/cdn-cgi/") and (lower(http.user_agent) contains "bot" or lower(http.user_agent) contains "crawl" or lower(http.user_agent) contains "spider" or lower(http.user_agent) contains "slurp" or lower(http.user_agent) contains "scrap" or lower(http.user_agent) contains "fetch" or lower(http.user_agent) contains "preview" or lower(http.user_agent) contains "headless" or lower(http.user_agent) contains "python" or lower(http.user_agent) contains "curl" or lower(http.user_agent) contains "wget" or lower(http.user_agent) contains "http-client" or lower(http.user_agent) contains "httpclient" or lower(http.user_agent) contains "okhttp" or lower(http.user_agent) contains "axios" or lower(http.user_agent) contains "undici" or lower(http.user_agent) contains "go-http" or lower(http.user_agent) contains "java/" or lower(http.user_agent) contains "chatgpt" or lower(http.user_agent) contains "openai" or lower(http.user_agent) contains "claude" or lower(http.user_agent) contains "anthropic" or lower(http.user_agent) contains "perplexity" or lower(http.user_agent) contains "googleother" or lower(http.user_agent) contains "meta-external" or lower(http.user_agent) contains "mistral" or lower(http.user_agent) contains "cohere" or lower(http.user_agent) contains "deepseek" or any(http.request.headers["signature-agent"][*] ne "")))
+```
 
 ## 配置位置
 

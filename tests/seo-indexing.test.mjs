@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { context7AskLinkValue } from '../src/lib/context7-ask.mjs';
 import {
   NOINDEX_FOLLOW,
   NOINDEX_NOFOLLOW,
@@ -131,6 +132,9 @@ test('production headers match HTML robots on aggregations and content paginatio
   }
   assert.equal(headerRobotsValue(production, '/posts/page/2/'), '');
   assert.doesNotMatch(production.split('/_astro/')[0], /X-Robots-Tag/);
+  for (const headers of [production, preview]) {
+    for (const pattern of ['/', '/*/']) assert.ok(headers.includes(`\n${pattern}\n  Link: ${context7AskLinkValue()}\n`));
+  }
   assert.match(preview, /X-Robots-Tag: noindex, nofollow/);
   assert.doesNotMatch(preview, /noindex, follow/);
   assert.match(production, /\/_astro\/\*/);

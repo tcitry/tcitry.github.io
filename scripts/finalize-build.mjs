@@ -77,10 +77,6 @@ await put('/sitemap.xml', `<?xml version="1.0" encoding="utf-8"?>\n<urlset xmlns
 if (process.env.PUBLIC_SITE_ENV === 'production') await put('/indexnow-pages.json', JSON.stringify(indexNowPages));
 const agentDocuments = agentMarkdownDocuments(content.pages);
 for (const document of agentDocuments) await put(document.path, document.body);
-let aliasHtml = 0;
-// macOS commonly uses a case-insensitive filesystem. Keep aliases that only differ
-// in case in the host redirect manifest instead of overwriting a real HTML page.
-const outputKeys = new Set(routes.map(route => decodeURIComponent(route.url).toLowerCase()));
 const aliasEntries = content.pages.flatMap(page => page.aliases.map(alias => [alias, page.url]));
 aliasEntries.push(['/page/1/', '/']);
 const baseline = await routeBaseline(root, process.env.PUBLIC_SITE_ENV);
@@ -94,29 +90,22 @@ const { staticRules, workerRules, preservedAliases, skippedCanonical } = generat
 await writeFile(path.join(root, '.generated/route-history-baseline.json'), JSON.stringify(baseline) + '\n');
 await put('/route-history.json', JSON.stringify(lifecycle.history, null, 2) + '\n');
 await put('/route-retirements.json', JSON.stringify(lifecycle.retired, null, 2) + '\n');
-for (const { from: alias, to: url } of staticRules) {
-  const key = decodeURIComponent(alias).toLowerCase();
-  if (outputKeys.has(key)) continue;
-  outputKeys.add(key);
-  const target = alias.endsWith('/') ? alias + 'index.html' : alias;
-  const canonical = absolute(url);
-  await put(target, `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="robots" content="noindex"><link rel="canonical" href="${escape(canonical)}"><meta http-equiv="refresh" content="0; url=${escape(url)}"><title>页面已迁移</title></head><body><a href="${escape(url)}">继续阅读</a></body></html>`);
-  aliasHtml++;
-}
+// Alias index.html files would turn slashless legacy requests into a 307
+// before the Worker can return the canonical 301. Keep only redirect rules.
 await put('/_redirects', staticRules.map(({ from, to }) => `${from} ${to} 301`).join('\n') + '\n');
 // Import from dist so the existing release seal covers exactly the JSON bytes
 // bundled into the Worker. This contains only already-public route pathnames.
 await put('/route-redirects.json', JSON.stringify(workerRules, null, 2) + '\n');
 const redirects = Object.keys(workerRules).length;
 const canonicalLinks = await canonicalizeOutputLinks(output, publicRoutes, workerRules);
-await writeFile(path.join(root, '.generated/build-summary.json'), JSON.stringify({ routes: routes.length, feeds: feedCount, redirects, staticRedirects: staticRules.length, aliasHtml, canonicalLinks, preservedAliases, skippedCanonical, generatedAt: new Date().toISOString() }, null, 2));
+await writeFile(path.join(root, '.generated/build-summary.json'), JSON.stringify({ routes: routes.length, feeds: feedCount, redirects, staticRedirects: staticRules.length, canonicalLinks, preservedAliases, skippedCanonical, generatedAt: new Date().toISOString() }, null, 2));
 const corpus = JSON.parse(await readFile(path.join(root, '.generated/ai-search/manifest.json'), 'utf8'));
 await put('/blog-release.json', JSON.stringify({ version: 1, routeHistoryVersion: 1, ...corpus.revision, corpusHash: corpus.corpusHash, environment: corpus.environment }) + '\n');
 if (process.env.PUBLIC_SITE_ENV === 'production') await assertBuiltReaderConfig(root);
 await injectContext7AskPages(output);
-console.log(`Finalized ${routes.length} content routes, ${feedCount} feeds, sitemap, ${agentDocuments.length} agent Markdown files and ${redirects} Worker redirects (${staticRules.length} static aliases; ${aliasHtml} alias HTML pages).`);
+console.log(`Finalized ${routes.length} content routes, ${feedCount} feeds, sitemap, ${agentDocuments.length} agent Markdown files and ${redirects} Worker redirects (${staticRules.length} static aliases).`);
 
-/** The theme owns `<body>`, so published HTML is normalized after every page and alias is written. */
+/** The theme owns `<body>`, so published HTML is normalized after every page is written. */
 async function injectContext7AskPages(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     if (entry.isSymbolicLink()) continue;
