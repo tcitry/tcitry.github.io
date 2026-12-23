@@ -123,7 +123,7 @@
   outline-offset: 2px;
   flex: none;
   transition:
-    background 0.2s,
+    background-color 0.2s,
     transform 0.2s;
 }
 .stage button:focus-visible,
@@ -218,13 +218,14 @@
 .stage .begin {
   font-weight: 600;
   font-size: clamp(14px, 1.8cqw, 19px);
-  background: linear-gradient(#fff, #ddd);
+  /* Keep the gradient in place while its opaque base fades to white. */
+  background: linear-gradient(#fff, #fff0) #ddd;
   color: #101010;
   width: clamp(130px, 21cqw, 230px);
   height: clamp(37px, 6.9cqh, 50px);
 }
 .stage .begin:hover {
-  background: white;
+  background-color: white;
   transform: scale(1.04);
 }
 .nav {
