@@ -52,12 +52,19 @@
   min-width: 0;
 }
 
-.timeline-agenda__event-label {
+/* One short topic per day can use the free lines in its month cell. */
+.timeline-agenda .agenda__month-event {
+  height: auto;
+  padding-inline: .125rem;
+  white-space: normal;
+}
+
+.timeline-agenda .timeline-agenda__event-label {
   display: block;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .timeline-agenda__preview {
