@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {Button} from '@heroui/react';
 import {useMutation, useQuery} from 'convex/react';
 import {api} from '../../../convex/_generated/api';
@@ -24,12 +24,17 @@ function UnsubscribeView({token}: {token: string}) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [category, setCategory] = useState<string | null>(null);
+  const handled = useRef<string | null>(null);
   useEffect(() => {
     setCategory(new URLSearchParams(window.location.search).get('category'));
   }, []);
   useEffect(() => {
     if (!category || preferences === undefined || preferences === null || pending) return;
     if (category === 'commentReply' || category === 'likes' || category === 'newComment' || category === 'newsletter') {
+      // Convex updates preferences after the mutation. Consume the link only once.
+      const request = `${token}:${category}`;
+      if (handled.current === request) return;
+      handled.current = request;
       void (async () => {
         setPending(true);
         try {

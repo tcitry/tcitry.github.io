@@ -229,6 +229,9 @@ function queryValue(client: ConvexReactClient, name: string, args: Record<string
     return commentImages.find(image => image.id === args.imageId && (image.owner === userId || image.attached))?.url ?? null;
   }
   if (name === 'membership:getConsultationRole') return {isAdmin: isAuthor(userId), ready: consultationsReady};
+  if (name === 'emailPreferences:getByToken') {
+    return args.token === 'test-reader' ? emailPreferencesView('fixture-a') : null;
+  }
   if (name === 'emailPreferences:getMine') {
     if (!userId) throw new Error('Services fixture: anonymous email preferences');
     return emailPreferencesView(userId);
@@ -349,6 +352,11 @@ function useRequest(reference: Parameters<typeof getFunctionName>[0]) {
   return useCallback(async (args: Record<string, unknown> = {}) => {
     const userId = client.record.userId;
     writes.push({name, userId, args});
+    if (name === 'emailPreferences:unsubscribeByToken' && args.token === 'test-reader' && args.category === 'commentReply') {
+      emailPreferences.set('fixture-a', {...emailPreferencesView('fixture-a'), commentReply: false});
+      publish();
+      return emailPreferencesView('fixture-a');
+    }
     if (!userId) throw new ConvexError({code: 'UNAUTHENTICATED', message: '请先登录。'});
     if (name === 'reader:setBookmark') {
       if (rejectNextBookmark) {rejectNextBookmark = false; throw new Error('Fixture bookmark save failed');}

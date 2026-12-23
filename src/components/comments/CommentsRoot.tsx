@@ -18,6 +18,13 @@ import ReadingMarkControl from '../reader/ReadingMarkControl';
 
 interface CommentsProps {pathname: string; title?: string; bookmarkable?: boolean}
 
+// The guest prompt can appear below the fold after Clerk and Convex settle.
+function revealLinkedSignIn(node: HTMLDivElement | null) {
+  if (!node || !/^#comment-[a-zA-Z0-9_-]{1,80}$/.test(window.location.hash)) return;
+  const frame = requestAnimationFrame(() => node.scrollIntoView({block: 'nearest'}));
+  return () => cancelAnimationFrame(frame);
+}
+
 class CommentsBoundary extends Component<{children: ReactNode; onRetry: () => void}, {failed: boolean}> {
   state = {failed: false};
   static getDerivedStateFromError() { return {failed: true}; }
@@ -73,7 +80,7 @@ function CommentsView({pathname, title, bookmarkable, onRetrySession}: CommentsP
       </div>
     </div>
     {error && <p className="blog-comments__error" role="alert">{error}</p>}
-    {authState === 'anonymous' ? <div className="blog-comments__signin">
+    {authState === 'anonymous' ? <div ref={revealLinkedSignIn} className="blog-comments__signin">
       <p className="blog-comments__hint">登录后发表评论</p>
       <ClerkSignInButton><Button size="sm" variant="primary">登录 / 注册</Button></ClerkSignInButton>
     </div> : authState === 'connecting' ? <AuthLoading label="正在连接登录状态…" />
