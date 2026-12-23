@@ -1280,7 +1280,8 @@ try {
       if (await panel.evaluate(element => element.open)) await close.click();
       const writesBeforeLogin = (await state(page)).writes.filter(write => !backgroundWrite(write)).length;
       await bookmark.click();
-      await footer.getByRole('textbox', {name: '你的评论', exact: true}).waitFor();
+      await footer.getByText('登录后可见的初始评论正文', {exact: true}).waitFor();
+      await footer.locator('.blog-comments__editor [contenteditable="true"]').waitFor();
       assert.equal(await footer.getByRole('button', {name: '登录 / 注册', exact: true}).count(), 0, 'The anonymous bookmark uses the existing Clerk sign-in entry');
       assert.equal((await state(page)).writes.filter(write => !backgroundWrite(write)).length, writesBeforeLogin, 'Clicking an anonymous bookmark signs in without an implicit save');
       const articleActions = footer.locator('.blog-comments__article-actions');
