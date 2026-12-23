@@ -96,6 +96,10 @@ try {
   assert.notEqual(replyOn?.controlBackground, 'rgba(0, 0, 0, 0)', 'checked track has a background color');
   await page.screenshot({path: join(artifacts, 'email-settings-on.png'), fullPage: true});
 
+  await page.getByText('邮件发送已暂停。你仍可修改订阅偏好或退订。').waitFor();
+  await page.evaluate(() => window.__services.setEmailPreferences('fixture-a', {commentReplyDeliveryEnabled: true}));
+  await page.getByText('目前仅发送评论回复邮件，其他选项只保存偏好。').waitFor();
+  assert.equal(await page.getByText(/邮件发送已暂停/).count(), 0);
   await page.evaluate(() => window.__services.setEmailPreferences('fixture-a', {emailDisabled: true}));
   await page.getByRole('alert').filter({hasText: '邮件通知已暂停'}).waitFor();
   const disabled = await page.locator('[data-slot="switch"]').filter({hasText: '评论回复'}).evaluate(node => node.getAttribute('data-disabled') === 'true' || node.matches(':disabled'));

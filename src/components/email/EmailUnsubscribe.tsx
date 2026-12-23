@@ -60,7 +60,9 @@ function UnsubscribeView({token}: {token: string}) {
   const visibleCategories = categories.filter(item => !('adminOnly' in item && item.adminOnly) || preferences.isAdmin);
   return <div className={surface.surface} data-book-island>
     <h1 className="text-xl font-semibold">邮件通知</h1>
-    <p className="mt-2 text-sm">邮件发送已暂停。你仍可修改订阅偏好或退订。</p>
+    <p className="mt-2 text-sm">{preferences.commentReplyDeliveryEnabled
+      ? '目前仅发送评论回复邮件，其他选项只保存偏好。'
+      : '邮件发送已暂停。你仍可修改订阅偏好或退订。'}</p>
     {preferences.emailDisabled && <p className="mt-2 text-sm text-danger" role="alert">该邮箱此前退信或被标记为投诉，邮件通知已暂停。</p>}
     {message && <p className="mt-2 text-sm text-success" role="status">{message}</p>}
     {error && <p className="mt-2 text-sm text-danger" role="alert">{error}</p>}

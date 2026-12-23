@@ -3,6 +3,7 @@ import type {UserIdentity} from "convex/server";
 import type {Doc} from "./_generated/dataModel";
 import {env, internalMutation, mutation, query, type MutationCtx, type QueryCtx} from "./_generated/server";
 import {invalid, requireCommentIdentity} from "./commentShared";
+import {getEmailProvider} from "./emailProvider";
 import {isConsultationAuthor} from "./membership";
 import {
   defaultEmailFlags, newUnsubscribeToken, type EmailCategory, verifiedEmail,
@@ -23,6 +24,7 @@ const preferencesView = v.object({
   newsletter: v.boolean(),
   cachedEmail: v.union(v.string(), v.null()),
   emailDisabled: v.boolean(),
+  commentReplyDeliveryEnabled: v.boolean(),
   isAdmin: v.boolean(),
 });
 
@@ -39,6 +41,7 @@ function viewFromDoc(doc: Doc<"emailPreferences">) {
     newComment: doc.newComment,
     newsletter: doc.newsletter,
     cachedEmail: doc.cachedEmail ?? null,
+    commentReplyDeliveryEnabled: getEmailProvider() !== null,
     emailDisabled: doc.emailDisabledAt !== undefined,
     isAdmin: isPreferencesAdmin(doc.owner),
   };
@@ -87,6 +90,7 @@ export const getMine = query({
       return {
         ...defaults,
         cachedEmail: email,
+        commentReplyDeliveryEnabled: getEmailProvider() !== null,
         emailDisabled: false,
         isAdmin: isConsultationAuthor(identity),
       };

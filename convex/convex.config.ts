@@ -12,6 +12,10 @@ const app = defineApp({ env: {
   ASSISTANT_CHAT_GATEWAY: v.optional(v.string()),
   CLOUDFLARE_ACCOUNT_ID: v.optional(v.string()),
   CLOUDFLARE_API_TOKEN: v.optional(v.string()),
+  CLOUDFLARE_EMAIL_ENABLED: v.optional(v.string()),
+  CLOUDFLARE_EMAIL_ACCOUNT_ID: v.optional(v.string()),
+  CLOUDFLARE_EMAIL_API_TOKEN: v.optional(v.string()),
+  CLOUDFLARE_EMAIL_FROM: v.optional(v.string()),
   INDEXNOW_RELEASE_SECRET: v.optional(v.string()),
   SITE_URL: v.optional(v.string()),
 } });

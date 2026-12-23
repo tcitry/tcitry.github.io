@@ -17,7 +17,7 @@
    ├─ Clerk（publishable key，modal / Google OAuth popup / One Tap）→ session JWT（aud=convex）
    ├─ Convex（`PUBLIC_CONVEX_URL`）：queries / mutations / actions + httpActions（convex/http.ts）
    │     ├─ Convex Agent → AI Search /search → Workers AI，经 Gateway tcitry-blog-chat
-   │     └─ 邮件偏好与退订（未启用外发）
+   │     └─ 邮件偏好与退订，评论回复可经 Cloudflare 外发（默认关闭）
    └─ AI Search 公开端点（匿名搜索）
 构建：Workers Builds（main），GitHub Actions content-update.yml → CLOUDFLARE_DEPLOY_HOOK
 ```
@@ -49,7 +49,7 @@
 - 读者账户数据：评论正文、附件、收藏、喜欢、阅读标记与进度、通知、邮件地址（`cachedEmail`）与邮件偏好。
 - 作者权限：收件箱、全部评论与喜欢的管理视图；冒充作者回复。
 - AI 对话历史，以及 Workers AI / Gateway / AI Search 的用量与成本（`CLOUDFLARE_API_TOKEN`）。
-- 邮件发送日志、退订 token。
+- 邮件发送日志、退订 token 和 Convex 专用发信凭据。启用后，内部 action 会把收件地址、评论摘要和退订链接交给 Cloudflare Email Sending。客户端只能看到发信开关状态，不能指定发件人、收件人或调用发信接口。
 - 生产发布链路与 secrets（`CONVEX_DEPLOY_KEY`、`CLOUDFLARE_DEPLOY_HOOK`、Cloudflare token）。
 - 站点完整性：生产域名上的 XSS 可窃取 Clerk session，从而访问以上所有资产。
 

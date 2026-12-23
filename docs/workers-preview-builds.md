@@ -44,7 +44,7 @@ Workers Builds 通过 `WORKERS_CI_BRANCH` 识别分支（见 [Cloudflare 文档]
 - `CONSULTATION_ADMIN_TOKEN_IDENTIFIER` — development 咨询作者 identity（若需验收咨询）
 - `AI_SEARCH_PUBLIC_URL` — 与 `PREVIEW_AI_SEARCH_PUBLIC_URL` 相同的 AI Search public endpoint（origin 或 `/search`）
 - `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` — Workers AI（助手对话），若 staging 需要真实生成
-- 邮件通知仅保存偏好，预览环境不配置发信凭据。
+- 邮件通知仅保存偏好。预览环境不配置 `CLOUDFLARE_EMAIL_*`，保持外发关闭。
 
 `deploy:preview` 会校验 `CLERK_FRONTEND_API_URL` 与 `AI_SEARCH_PUBLIC_URL` 是否与构建侧封存配置一致；不会自动写入这些变量。
 
