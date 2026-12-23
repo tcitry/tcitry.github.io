@@ -8,4 +8,4 @@ export interface PortfolioItem extends SiteLink {
   detailsHTML?: string[];
 }
 export interface WeeklyCardItem extends SiteLink { description?: string; image: { src: string; alt: string }; dateLabel?: string; }
-export interface SidebarRow extends SiteLink { dateLabel?: string; active?: boolean; }
+export interface SidebarRow extends SiteLink { summary?: string; dateLabel?: string; active?: boolean; }

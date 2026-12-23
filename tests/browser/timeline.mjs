@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {chromium} from 'playwright';
+import {canonicalizeHtmlLinks} from '../../scripts/canonical-links.mjs';
 
 const base = process.env.BLOG_TEST_URL ?? 'http://127.0.0.1:4321';
 const screenshots = process.env.BLOG_SCREENSHOT_DIR;
 const content = JSON.parse(await readFile('.generated/content.json', 'utf8'));
+const routes = new Set(content.pages.map((page) => page.url));
+const redirects = JSON.parse(await readFile('dist/route-redirects.json', 'utf8'));
 const years = content.pages
   .filter((page) => page.kind === 'page' && page.type === 'timeline' && /^timeline\//.test(page.source) && page.date >= '2000')
   .sort((a, b) => b.date.localeCompare(a.date));
@@ -139,13 +142,34 @@ try {
         code: [...node.querySelectorAll('pre code')].map((code) => code.textContent),
       });
       return {expected: snapshot(sourceDocument.body), actual: snapshot(rendered), ids, renderedIds: [...root.querySelectorAll('.timeline > .timeline__item')].map((item) => item.id)};
-    }, year.html);
+    }, canonicalizeHtmlLinks(year.html, year.url, routes, redirects).html);
     assert.deepEqual(fidelity.actual, fidelity.expected, `${year.url}: authored text, links, media and exact code survive the Timeline layout`);
     assert.deepEqual(fidelity.renderedIds, fidelity.ids, `${year.url}: original ordering, Top entry and date IDs survive`);
-    assert.equal(await collection.locator('select').count(), 1, 'Only one year selector is shown');
-    assert.equal(await collection.locator('select').getAttribute('aria-label'), '时间线年份', 'The year selector keeps its accessible name');
-    assert.equal(await collection.getByText('时间线年份', {exact: true}).count(), 0, 'The redundant visible year label is removed');
-    assert.equal(await collection.getByText('浏览所有年份', {exact: true}).count(), 0, 'The duplicate year disclosure is removed');
+    const toc = staticPage.locator('.book-toc [data-timeline-toc]');
+    const rows = await toc.locator('a').evaluateAll((links) => links.map((link) => ({
+      id: link.getAttribute('href').slice(1),
+      date: link.querySelector('time')?.dateTime,
+      summary: link.querySelector('span')?.textContent,
+    })));
+    assert.deepEqual(rows.map(({id}) => id), fidelity.ids, 'The TOC keeps every original anchor in order');
+    for (const {id, date, summary} of rows) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(id)) {
+        assert.equal(summary, undefined);
+        continue;
+      }
+      assert.equal(date, id);
+      assert.ok(summary?.trim() && [...new Intl.Segmenter('zh').segment(summary)].length <= 10, id);
+      if (year.params.summaries?.[id]) assert.equal(summary, year.params.summaries[id]);
+    }
+    const topic = toc.locator('a span').first();
+    const destination = await topic.evaluate((span) => span.parentElement.hash);
+    await topic.click();
+    assert.equal(new URL(staticPage.url()).hash, destination, 'The summary works without JavaScript');
+    const article = staticPage.locator('article:has([data-content-collection="timeline"])');
+    assert.equal(await article.locator('select').count(), 1, 'Only one year selector is shown');
+    assert.equal(await article.locator('select').getAttribute('aria-label'), '时间线年份', 'The year selector keeps its accessible name');
+    assert.equal(await article.getByText('时间线年份', {exact: true}).count(), 0, 'The redundant visible year label is removed');
+    assert.equal(await article.getByText('浏览所有年份', {exact: true}).count(), 0, 'The duplicate year disclosure is removed');
     const events = await collection.locator('.timeline > .timeline__item').evaluateAll((items) => items.map((item) => {
       const body = item.querySelector('[data-timeline-body]');
       const entry = body?.querySelector('[data-timeline-entry]');
@@ -211,7 +235,10 @@ try {
       await page.emulateMedia({colorScheme});
       await page.goto(new URL(years[0].url, base).href);
       await assertGeometry(page, width);
-      await page.locator('[data-timeline-year-select]').focus();
+      // Agenda controls now sit between the year picker and the record list.
+      const firstDate = page.locator('[data-content-collection="timeline"] h2 a').first();
+      await firstDate.focus();
+      await page.keyboard.press('Shift+Tab');
       await page.keyboard.press('Tab');
       assert.ok(await page.locator('[data-content-collection="timeline"] h2 a:focus-visible').count() > 0, 'Date links have keyboard focus');
       if (screenshots) {

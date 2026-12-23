@@ -3,4 +3,34 @@ import type { SidebarRow } from './special-pages';
 interface Props { items: SidebarRow[]; dateLinks?: boolean; }
 const { items, dateLinks = false } = Astro.props;
 ---
-<div class="my-4">{items.map((item) => <div class="flex py-[.3rem]">{dateLinks ? <time class="text-[dimgray] [font-size:small]"><a href={item.href}>{item.label}</a></time> : <><time class="text-[dimgray] [font-size:small]">{item.dateLabel}</time>&nbsp;»&nbsp;<a href={item.href} class:list={{ 'text-[#8250df]!': item.active }} aria-current={item.active ? 'page' : undefined}>{item.label}</a></>}</div>)}</div>
+<div class="my-4">
+  {items.map((item) => dateLinks ? (
+    <a class="timeline-row" href={item.href}>
+      {item.summary ? <>
+        <time datetime={item.label}>{item.label}</time>
+        <span>{item.summary}</span>
+      </> : item.label}
+    </a>
+  ) : (
+    <div class="flex py-[.3rem]">
+      <time class="text-[dimgray] [font-size:small]">{item.dateLabel}</time>&nbsp;»&nbsp;<a href={item.href} class:list={{ 'text-[#8250df]!': item.active }} aria-current={item.active ? 'page' : undefined}>{item.label}</a>
+    </div>
+  ))}
+</div>
+
+<style>
+  .timeline-row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.85em;
+    padding-block: .3rem;
+    font-size: small;
+    font-variant-numeric: tabular-nums;
+  }
+  .timeline-row time { flex: none; }
+  .timeline-row span {
+    color: color-mix(in srgb, var(--body-font-color) 76%, transparent);
+    overflow-wrap: anywhere;
+  }
+  .timeline-row:is(:hover, :focus-visible, [aria-current]) span { color: inherit; }
+</style>
