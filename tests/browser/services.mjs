@@ -44,6 +44,13 @@ const switchSession = (page, userId, sessionId) => page.evaluate(({userId, sessi
 const tab = (page, name) => page.locator('.assistant-workspace__switcher').getByRole('radio', {name, exact: true});
 const notificationBell = page => page.locator('[data-workspace-notifications]');
 const myTab = (page, name) => page.getByRole('radiogroup', {name: '我的内容分类', exact: true}).getByRole('radio', {name, exact: true});
+function activeSessionClients({clients, clientLifecycle}) {
+  // React can discard a render after constructing a client. Only mounted
+  // providers run setAuth. Keep every such client in scope until it closes.
+  const mounted = new Set(clientLifecycle.filter(event => event.event === 'setAuth').map(event => event.clientId));
+  return clients.filter(client => mounted.has(client.id) && !client.closed);
+}
+
 async function assertClientCleanup(page) {
   const {clients, clientLifecycle} = await state(page);
   for (const client of clients.filter(item => item.closed)) {
@@ -400,8 +407,10 @@ try {
       assert.equal((await state(page)).messages.at(-1).imageIds.length, 1);
       assert.equal(await consultation.getByRole('button', {name: '移除图片 1', exact: true}).count(), 0);
       await page.getByRole('textbox', {name: '继续咨询'}).fill('账号 A 的未保存草稿');
-      const initialClients = (await state(page)).clients;
-      const activeClientIds = initialClients.filter(client => !client.closed).map(client => client.id);
+      const beforeSwitch = await state(page);
+      const previousClients = activeSessionClients(beforeSwitch);
+      assert.equal(previousClients.length, 2, 'Workspace and My each have a mounted client');
+      assert.ok(previousClients.every(client => client.userId === 'fixture-a' && client.sessionId === 'session-a-membership'));
       await switchSession(page, 'fixture-b', 'session-b');
       await page.getByText('还没有私人咨询。可以从一个具体问题开始。', {exact: true}).waitFor();
       await consultation.getByText('私人咨询仅 Pro 会员可用。已有记录始终可查看。', {exact: true}).waitFor();
@@ -418,10 +427,13 @@ try {
       await upgradeProfile.waitFor({state: 'hidden'});
       assert.equal(await page.getByText('第一条私人咨询', {exact: true}).count(), 0);
       assert.equal(await page.getByRole('textbox', {name: '继续咨询'}).count(), 0, 'A different account cannot inherit selected thread or draft');
-      let snapshots = (await state(page)).clients;
-      assert.equal(snapshots.length, initialClients.length + activeClientIds.length, 'Every mounted private client is replaced on account change');
-      assert.ok(activeClientIds.every(id => snapshots.find(client => client.id === id)?.closed), 'Both the workspace and previously opened My client discard the old account cache');
-      assert.ok(snapshots.filter(client => !client.closed).every(client => client.userId === 'fixture-b'));
+      const afterSwitch = await state(page);
+      const replacements = activeSessionClients(afterSwitch);
+      assert.equal(replacements.length, previousClients.length, 'Every mounted private client is replaced on account change');
+      assert.ok(previousClients.every(old => afterSwitch.clients.find(client => client.id === old.id)?.closed),
+        'Both the workspace and previously opened My client discard the old account cache');
+      assert.ok(replacements.every(client => client.id > beforeSwitch.clients.length &&
+        client.userId === 'fixture-b' && client.sessionId === 'session-b'), 'Only fresh clients for the new session remain active');
       await assertClientCleanup(page);
       await switchSession(page, 'fixture-a', 'session-a-new');
       await page.getByRole('button', {name: /第一条私人咨询/}).click();
