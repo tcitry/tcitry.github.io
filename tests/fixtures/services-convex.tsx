@@ -323,6 +323,10 @@ export function usePaginatedQuery(reference: Parameters<typeof getFunctionName>[
       if (!userId) throw new Error('Services fixture: anonymous bookmark list');
       rows = bookmarks.filter(item => item.owner === userId).sort((a, b) => b.updatedAt - a.updatedAt).map(({owner: _owner, ...item}) => item);
     }
+    else if (name === 'reader:listTextAnnotations') {
+      if (!userId) throw new Error('Services fixture: anonymous annotation list');
+      rows = [];
+    }
     else if (name === 'reader:listReadingMarks') {
       if (!userId) throw new Error('Services fixture: anonymous reading list');
       rows = readingMarks.filter(item => item.owner === userId && (args.status === undefined || item.status === args.status))

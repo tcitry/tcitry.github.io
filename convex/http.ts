@@ -3,7 +3,6 @@ import {httpAction} from "./_generated/server";
 import {internal} from "./_generated/api";
 import {env} from "./_generated/server";
 import {download, upload, uploadOptions} from "./commentImages";
-import {verifySvixSignature} from "./emailWebhook";
 
 const http = httpRouter();
 // The build credential can deploy but cannot run arbitrary internal actions.
@@ -66,52 +65,6 @@ http.route({
     } catch {
       return new Response("Invalid token", {status: 404});
     }
-  }),
-});
-
-http.route({
-  path: "/resend/webhook",
-  method: "POST",
-  handler: httpAction(async (ctx, request) => {
-    const secret = env.RESEND_WEBHOOK_SECRET?.trim();
-    if (!secret) return new Response("Webhook not configured", {status: 503});
-    const payload = await request.text();
-    const id = request.headers.get("svix-id") ?? "";
-    const timestamp = request.headers.get("svix-timestamp") ?? "";
-    const signature = request.headers.get("svix-signature") ?? "";
-    if (!id || !timestamp || !signature) return new Response("Missing signature headers", {status: 400});
-    const valid = await verifySvixSignature(secret, payload, {id, timestamp, signature});
-    if (!valid) return new Response("Invalid signature", {status: 401});
-    let event: unknown;
-    try { event = JSON.parse(payload); } catch { return new Response("Invalid JSON", {status: 400}); }
-    if (!event || typeof event !== "object") return new Response("Invalid event", {status: 400});
-    const record = event as {type?: unknown; data?: unknown};
-    if (typeof record.type !== "string") return new Response("Missing type", {status: 400});
-    const data = record.data;
-    const contact = data && typeof data === "object" ? data as {
-      to?: unknown;
-      email?: unknown;
-      id?: unknown;
-      unsubscribed?: unknown;
-      audience_id?: unknown;
-    } : null;
-    const email = contact && Array.isArray(contact.to)
-      ? String(contact.to[0] ?? "")
-      : contact && typeof contact.email === "string"
-        ? contact.email
-        : "";
-    const contactId = contact && typeof contact.id === "string" ? contact.id : undefined;
-    const unsubscribed = contact && typeof contact.unsubscribed === "boolean" ? contact.unsubscribed : undefined;
-    const audienceId = contact && typeof contact.audience_id === "string" ? contact.audience_id : undefined;
-    await ctx.runMutation(internal.emailWebhook.handleResendEvent, {
-      type: record.type,
-      email: email || undefined,
-      createdAt: Date.now(),
-      contactId,
-      unsubscribed,
-      audienceId,
-    });
-    return new Response(null, {status: 204});
   }),
 });
 

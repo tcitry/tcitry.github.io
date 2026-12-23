@@ -189,7 +189,7 @@ try {
       assert.ok(bellBox && bellBox.x + bellBox.width <= accountBox.x);
       assert.equal(accountBox.width, 32); assert.equal(accountBox.height, 32);
       assert.equal(bellBox.width, 32); assert.equal(bellBox.height, 32);
-      for (const name of ['阅读', 'AI 对话', '咨询', '我的', '管理']) {
+      for (const name of ['阅读', '笔记', 'AI 对话', '咨询', '我的', '管理']) {
         await tab(page, name).click();
         const itemBox = await tab(page, name).boundingBox();
         assert.ok(itemBox && itemBox.x >= navigationBox.x && itemBox.x + itemBox.width <= bellBox.x + 1,
@@ -198,7 +198,7 @@ try {
         const nextAccountBox = await navigation.locator('.cl-userButtonTrigger').boundingBox();
         assert.ok(nextAccountBox && Math.abs(nextAccountBox.x - accountBox.x) <= 1, 'Scrolling between tabs keeps the account avatar fixed');
       }
-      assert.equal(await navigation.getByRole('radio').count(), 5);
+      assert.equal(await navigation.getByRole('radio').count(), 6);
       assert.equal(await tab(page, '消息').count(), 0, 'Notifications are a separate bell, not a top-level tab');
       assert.equal(await navigation.locator('.assistant-workspace__tabs').evaluate(element => getComputedStyle(element).overflowX), 'auto');
       await notificationBell(page).focus();
@@ -271,7 +271,7 @@ try {
       await page.evaluate(() => window.__services.markAllNotificationsRead('fixture-a'));
       await page.locator('[data-notification-unread]').waitFor({state: 'hidden'});
       assert.equal(await notificationBell(page).getAttribute('aria-label'), '消息');
-      console.log(`Author header ${width}px: five 14px tabs, keyboard-accessible bell and fixed 32px avatar; both tooltips are visible.`);
+      console.log(`Author header ${width}px: six 14px tabs, keyboard-accessible bell and fixed 32px avatar; both tooltips are visible.`);
     } finally {await context.close();}
   }
   }
@@ -528,6 +528,11 @@ try {
       await page.locator('[data-reader-library]').waitFor();
       assert.equal(await myTab(page, '收藏').getAttribute('aria-checked'), 'true');
       assert.equal(await page.getByRole('radiogroup', {name: '我的内容分类', exact: true}).getByRole('radio').count(), 4);
+      await myTab(page, '邮件通知').click();
+      const emailSettings = page.getByRole('region', {name: '邮件通知设置'});
+      await emailSettings.getByText('邮件发送已暂停。你仍可修改订阅偏好或退订。').waitFor();
+      await emailSettings.getByRole('button', {name: '全部关闭'}).click();
+      await emailSettings.getByText('已保存邮件通知设置。').waitFor();
       await myTab(page, '喜欢').click();
       const likes = page.getByRole('region', {name: '喜欢的文章', exact: true});
       await likes.getByRole('link', {name: /账号 A 喜欢的文章/}).waitFor();

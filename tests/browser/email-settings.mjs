@@ -11,7 +11,7 @@ import {chromium} from 'playwright';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (name) => fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url));
-const artifacts = '/opt/cursor/artifacts';
+const artifacts = process.env.BLOG_SCREENSHOT_DIR ?? join(tmpdir(), 'blog-email-settings');
 const cacheDir = await mkdtemp(join(tmpdir(), 'email-settings-vite-'));
 await mkdir(artifacts, {recursive: true});
 const server = await createServer({
@@ -21,7 +21,7 @@ const server = await createServer({
   resolve: {alias: [
     {find: /^convex\/react$/, replacement: fixture('services-convex.tsx')},
     {find: /^convex\/react-clerk$/, replacement: fixture('services-convex.tsx')},
-    {find: /^@clerk\/react$/, replacement: fixture('reader-clerk.tsx')},
+    {find: /^@clerk\/react$/, replacement: fixture('services-clerk.tsx')},
     {find: /^@convex-dev\/agent\/react$/, replacement: fixture('services-agent.tsx')},
   ]},
   define: {
@@ -73,6 +73,7 @@ try {
   await page.goto(new URL('/tests/fixtures/services-ui.html', base).href);
   await page.locator('.assistant-workspace__switcher').getByRole('radio', {name: '我的', exact: true}).waitFor();
   await myTab(page, '邮件通知').click();
+  await page.getByText('邮件发送已暂停。你仍可修改订阅偏好或退订。').waitFor();
   await page.locator('[data-slot="switch"]').filter({hasText: '启用邮件通知'}).waitFor();
 
   const masterOff = await switchMetrics(page, '启用邮件通知');

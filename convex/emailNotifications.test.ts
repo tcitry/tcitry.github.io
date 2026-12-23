@@ -2,7 +2,7 @@
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import {convexTest} from "convex-test";
 import {afterEach, beforeEach, describe, expect, test, vi} from "vitest";
-import process from "node:process";
+import * as providers from "./emailProvider";
 import {api, internal} from "./_generated/api";
 import schema from "./schema";
 
@@ -26,7 +26,7 @@ const mockReferences = vi.hoisted(() => {
 vi.mock("../.generated/ai-search/references.json", () => ({default: {documents: [mockReferences.ref]}}));
 const pathname = mockReferences.pathname;
 const paginationOpts = {numItems: 20, cursor: null};
-const webhookSecret = "whsec_dGVzdC13ZWJob29rLXNlY3JldA==";
+const send = vi.fn<providers.EmailProvider["send"]>();
 const aliceIdentity = {
   issuer, subject: "alice", preferredUsername: "Alice", email: "alice@example.test", emailVerified: true,
 };
@@ -66,26 +66,21 @@ async function sendReplyEmail(t: ReturnType<typeof setup>["t"], targetPathname: 
     });
   });
   await t.action(internal.emailNotifications.sendCommentReplyEmail, {notificationId});
-  const request = vi.mocked(fetch).mock.calls[0]?.[1] as RequestInit;
-  return JSON.parse(String(request.body)) as {subject: string; text: string; html: string};
+  return send.mock.calls[0][0];
 }
 
 beforeEach(() => {
-  process.env.CONSULTATION_ADMIN_TOKEN_IDENTIFIER = `${issuer}|author`;
-  process.env.SITE_URL = "https://yindongliang.com";
-  process.env.RESEND_API_KEY = "re_test_key";
-  process.env.RESEND_WEBHOOK_SECRET = webhookSecret;
-  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({id: "email_123"}), {status: 200})));
+  vi.stubEnv("CONSULTATION_ADMIN_TOKEN_IDENTIFIER", `${issuer}|author`);
+  vi.stubEnv("SITE_URL", "https://yindongliang.com");
+  vi.stubEnv("CONVEX_SITE_URL", "https://example.convex.site");
+  send.mockReset().mockResolvedValue({status: "sent", messageId: "email_123"});
+  vi.spyOn(providers, "getEmailProvider").mockReturnValue({send});
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
   vi.useRealTimers();
-  delete process.env.RESEND_API_KEY;
-  delete process.env.RESEND_WEBHOOK_SECRET;
-  delete process.env.SITE_URL;
-  delete process.env.CONSULTATION_ADMIN_TOKEN_IDENTIFIER;
 });
 
 describe("email preferences", () => {
@@ -149,11 +144,13 @@ describe("comment reply emails", () => {
     const logs = await t.run(ctx => ctx.db.query("emailSendLog").collect());
     expect(logs.filter(row => row.status === "sent")).toHaveLength(1);
     expect(logs[0]).toMatchObject({recipient: `${issuer}|alice`, email: "alice@example.test"});
-    const fetchMock = vi.mocked(fetch);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const request = fetchMock.mock.calls[0]?.[1] as RequestInit;
-    expect(request.headers).toMatchObject({"Idempotency-Key": `comment-reply:${notificationId}`});
-    const payload = JSON.parse(String(request.body));
+    expect(logs[0].providerMessageId).toBe("email_123");
+    expect(send).toHaveBeenCalledTimes(1);
+    const payload = send.mock.calls[0][0];
+    expect(payload.idempotencyKey).toBe(`comment-reply:${notificationId}`);
+    expect(payload.to).toBe("alice@example.test");
+    expect(payload.headers["List-Unsubscribe"]).toBe("<https://example.convex.site/email/unsubscribe?token=token-alice&category=commentReply>");
+    expect(payload.html).toContain("https://yindongliang.com/email/unsubscribe/?token=token-alice");
     expect(payload.subject).toContain("可信文章标题");
     expect(payload.text).toContain("Thanks friend");
     expect(payload.headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
@@ -196,7 +193,7 @@ describe("comment reply emails", () => {
     const logs = await t.run(ctx => ctx.db.query("emailSendLog").collect());
     expect(logs.filter(row => row.status === "sent")).toHaveLength(1);
     expect(logs.find(row => row.status === "skipped")?.reason).toBe("throttled");
-    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   test("opt-out preferences skip sending without breaking comments", async () => {
@@ -207,7 +204,7 @@ describe("comment reply emails", () => {
     await bob.mutation(api.comments.add, {pathname, body: "Reply", parentId});
     const notificationId = await latestReplyNotificationId(t);
     await t.action(internal.emailNotifications.sendCommentReplyEmail, {notificationId});
-    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
     expect((await alice.query(api.notifications.list, {paginationOpts})).page.some(row => row.kind === "comment_reply")).toBe(true);
     expect((await t.run(ctx => ctx.db.query("emailSendLog").collect())).some(row => row.reason === "preferences_disabled")).toBe(true);
   });
@@ -218,25 +215,50 @@ describe("comment reply emails", () => {
     await bob.mutation(api.comments.add, {pathname, body: "Reply", parentId});
     const notificationId = await latestReplyNotificationId(t);
     await t.action(internal.emailNotifications.sendCommentReplyEmail, {notificationId});
-    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
     expect((await t.run(ctx => ctx.db.query("emailSendLog").collect())).some(row => row.reason === "preferences_disabled")).toBe(true);
   });
 
-  test("missing resend config logs and skips without failing comments", async () => {
+  test("disabled provider keeps notifications without scheduling mail or syncing contacts", async () => {
+    vi.restoreAllMocks();
+    expect(providers.getEmailProvider()).toBeNull();
     const {alice, bob, t} = setup();
-    await alice.mutation(api.emailPreferences.updateMine, {enabled: true, commentReply: true});
+    await alice.mutation(api.emailPreferences.updateMine, {enabled: true, commentReply: true, newsletter: true});
     const parentId = await alice.mutation(api.comments.add, {pathname, body: "Parent"});
     await bob.mutation(api.comments.add, {pathname, body: "Reply", parentId});
     const notificationId = await latestReplyNotificationId(t);
-    delete process.env.RESEND_API_KEY;
+    expect(await t.run(ctx => ctx.db.system.query("_scheduled_functions").take(1))).toHaveLength(0);
     await t.action(internal.emailNotifications.sendCommentReplyEmail, {notificationId});
-    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
-    expect((await t.run(ctx => ctx.db.query("emailSendLog").collect())).some(row => row.reason === "resend_not_configured")).toBe(true);
+    expect(await t.run(ctx => ctx.db.query("emailSendLog").take(1))).toHaveLength(0);
+    expect(await alice.query(api.emailPreferences.getMine, {})).toMatchObject({enabled: true, newsletter: true});
+    expect((await alice.query(api.notifications.list, {paginationOpts})).page.some(row => row.kind === "comment_reply")).toBe(true);
   });
 
+  test("queued delivery has a distinct status and starts the throttle", async () => {
+    send.mockResolvedValueOnce({status: "queued", messageId: "queued-1"});
+    const {t} = setup();
+    await sendReplyEmail(t, pathname, "Example");
+    expect(await t.run(ctx => ctx.db.query("emailSendLog").unique())).toMatchObject({status: "queued", providerMessageId: "queued-1"});
+    expect(await t.run(ctx => ctx.db.query("emailThreadThrottle").unique())).not.toBeNull();
+  });
+
+  test("exceptions are sanitized and never count as sent", async () => {
+    send.mockRejectedValueOnce(new Error("private failure detail"));
+    const {t} = setup();
+    await sendReplyEmail(t, pathname, "Example");
+    expect(await t.run(ctx => ctx.db.query("emailSendLog").unique())).toMatchObject({status: "failed", reason: "unavailable"});
+    expect(await t.run(ctx => ctx.db.query("emailThreadThrottle").unique())).toBeNull();
+  });
+
+  test.each(["permanent_bounce", "complaint", "suppressed"] as const)("%s pauses the recipient", async reason => {
+    send.mockResolvedValueOnce({status: "failed", reason});
+    const {t, alice} = setup();
+    await sendReplyEmail(t, pathname, "Example");
+    expect(await alice.query(api.emailPreferences.getMine, {})).toMatchObject({enabled: false, emailDisabled: true});
+  });
 });
 
-describe("unsubscribe token and webhook", () => {
+describe("unsubscribe token", () => {
   test("token unsubscribe disables one category or all", async () => {
     const {alice, t} = setup();
     await alice.mutation(api.comments.add, {pathname, body: "Hello"});
@@ -251,7 +273,7 @@ describe("unsubscribe token and webhook", () => {
 
   test("one-click POST endpoint unsubscribes with token", async () => {
     const {alice, t} = setup();
-    await alice.mutation(api.comments.add, {pathname, body: "Hello"});
+    await alice.mutation(api.emailPreferences.updateMine, {enabled: true, commentReply: true, newsletter: true});
     const token = (await t.run(async ctx => (await ctx.db.query("emailPreferences").unique())?.unsubscribeToken))!;
     const response = await t.fetch(`/email/unsubscribe?token=${encodeURIComponent(token)}&category=commentReply`, {
       method: "POST",
@@ -259,26 +281,13 @@ describe("unsubscribe token and webhook", () => {
       body: "List-Unsubscribe=One-Click",
     });
     expect(response.status).toBe(204);
-    expect(await t.query(api.emailPreferences.getByToken, {token})).toMatchObject({commentReply: false});
+    expect(await t.query(api.emailPreferences.getByToken, {token})).toMatchObject({enabled: true, commentReply: false, newsletter: true});
   });
 
-  test("resend hard bounce disables email for the cached address", async () => {
+  test("invalid tokens cannot modify preferences", async () => {
     const {alice, t} = setup();
-    await alice.mutation(api.comments.add, {pathname, body: "Hello"});
-    const payload = JSON.stringify({type: "email.bounced", data: {to: ["alice@example.test"]}});
-    const timestamp = String(Math.floor(Date.now() / 1000));
-    const id = "msg_test";
-    const key = webhookSecret.startsWith("whsec_") ? webhookSecret.slice(6) : webhookSecret;
-    const keyBytes = Uint8Array.from(atob(key), char => char.charCodeAt(0));
-    const cryptoKey = await crypto.subtle.importKey("raw", keyBytes, {name: "HMAC", hash: "SHA-256"}, false, ["sign"]);
-    const digest = await crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(`${id}.${timestamp}.${payload}`));
-    const signature = `v1,${btoa(String.fromCharCode(...new Uint8Array(digest)))}`;
-    const response = await t.fetch("/resend/webhook", {
-      method: "POST",
-      headers: {"Content-Type": "application/json", "svix-id": id, "svix-timestamp": timestamp, "svix-signature": signature},
-      body: payload,
-    });
-    expect(response.status).toBe(204);
-    expect(await alice.query(api.emailPreferences.getMine, {})).toMatchObject({enabled: false, emailDisabled: true});
+    await alice.mutation(api.emailPreferences.updateMine, {enabled: true, newsletter: true});
+    expect((await t.fetch("/email/unsubscribe?token=bad", {method: "POST"})).status).toBe(404);
+    expect(await alice.query(api.emailPreferences.getMine, {})).toMatchObject({enabled: true, newsletter: true});
   });
 });

@@ -1,21 +1,19 @@
-import {v} from "convex/values";
-import type {Doc, Id} from "./_generated/dataModel";
+import {v, type Infer} from "convex/values";
+import type {Doc} from "./_generated/dataModel";
 import {internal} from "./_generated/api";
 import {env, internalAction, internalMutation, type MutationCtx} from "./_generated/server";
 import {
-  EMAIL_THROTTLE_MS, articleTitleFromPath, commentThreadKey, emailFrom, markdownExcerpt,
-  resendConfigured, siteUrl,
+  EMAIL_THROTTLE_MS, articleTitleFromPath, commentThreadKey, markdownExcerpt, siteUrl,
 } from "./emailShared";
+import {getEmailProvider, type EmailResult} from "./emailProvider";
 import {categoryEnabled} from "./emailPreferences";
 import {publicArticleTitle} from "./assistantPublicSearch";
 
 const sendPayload = v.union(
+  v.null(),
   v.object({
-    kind: v.literal("send"),
-    notificationId: v.id("notifications"),
-    recipient: v.string(),
+    logId: v.id("emailSendLog"),
     email: v.string(),
-    unsubscribeToken: v.string(),
     subject: v.string(),
     text: v.string(),
     html: v.string(),
@@ -23,7 +21,6 @@ const sendPayload = v.union(
     idempotencyKey: v.string(),
     threadKey: v.string(),
   }),
-  v.object({kind: v.literal("skip"), notificationId: v.id("notifications"), recipient: v.string(), reason: v.string()}),
 );
 
 async function commentRootId(ctx: Pick<MutationCtx, "db">, comment: Doc<"comments">) {
@@ -42,40 +39,46 @@ export const prepareCommentReplyEmail = internalMutation({
   handler: async (ctx, {notificationId, now}) => {
     const notification = await ctx.db.get("notifications", notificationId);
     const existingLog = await ctx.db.query("emailSendLog").withIndex("by_notificationId", q => q.eq("notificationId", notificationId)).unique();
-    if (existingLog?.status === "sent") {
-      return {kind: "skip" as const, notificationId, recipient: notification?.recipient ?? "", reason: "already_logged"};
+    if (existingLog) return null;
+    async function skip(reason: string) {
+      await ctx.db.insert("emailSendLog", {
+        notificationId, recipient: notification?.recipient ?? "", email: "", status: "skipped", reason, createdAt: now,
+      });
+      return null;
     }
     if (!notification || notification.kind !== "comment_reply" || !notification.commentId) {
-      return {kind: "skip" as const, notificationId, recipient: notification?.recipient ?? "", reason: "invalid_notification"};
+      return skip("invalid_notification");
     }
     const reply = await ctx.db.get("comments", notification.commentId);
     if (!reply || reply.deletedAt !== undefined || !reply.parentId) {
-      return {kind: "skip" as const, notificationId, recipient: notification.recipient, reason: "comment_unavailable"};
+      return skip("comment_unavailable");
     }
     const parent = await ctx.db.get("comments", reply.parentId);
     if (!parent || parent.deletedAt !== undefined || parent.owner !== notification.recipient || parent.owner === reply.owner) {
-      return {kind: "skip" as const, notificationId, recipient: notification.recipient, reason: "self_or_invalid_reply"};
+      return skip("self_or_invalid_reply");
     }
     const prefs = await ctx.db.query("emailPreferences").withIndex("by_owner", q => q.eq("owner", notification.recipient)).unique();
     if (!prefs || !categoryEnabled(prefs, "commentReply")) {
-      return {kind: "skip" as const, notificationId, recipient: notification.recipient, reason: "preferences_disabled"};
+      return skip("preferences_disabled");
     }
     const email = prefs.cachedEmail;
     if (!email) {
-      return {kind: "skip" as const, notificationId, recipient: notification.recipient, reason: "no_verified_email"};
+      return skip("no_verified_email");
     }
     const rootId = await commentRootId(ctx, reply);
     const threadKey = commentThreadKey(reply.pathname, reply.parentId, rootId);
     const throttle = await ctx.db.query("emailThreadThrottle").withIndex("by_recipient_and_threadKey", q => q.eq("recipient", notification.recipient).eq("threadKey", threadKey)).unique();
     if (throttle && now - throttle.lastSentAt < EMAIL_THROTTLE_MS) {
-      return {kind: "skip" as const, notificationId, recipient: notification.recipient, reason: "throttled"};
+      return skip("throttled");
     }
     const title = publicArticleTitle(reply.pathname) ?? articleTitleFromPath(reply.pathname);
     const excerpt = markdownExcerpt(reply.body);
     const origin = siteUrl();
     const commentUrl = `${origin}${reply.pathname}#comment-${reply._id}`;
     const unsubscribeUrl = `${origin}/email/unsubscribe/?token=${encodeURIComponent(prefs.unsubscribeToken)}`;
-    const settingsUrl = `${origin}/email/unsubscribe/?token=${encodeURIComponent(prefs.unsubscribeToken)}`;
+    const oneClick = new URL("/email/unsubscribe", env.CONVEX_SITE_URL);
+    oneClick.searchParams.set("token", prefs.unsubscribeToken);
+    oneClick.searchParams.set("category", "commentReply");
     const subject = `「${title}」收到新回复`;
     const text = [
       `${reply.authorName} 回复了你的评论：`,
@@ -84,7 +87,7 @@ export const prepareCommentReplyEmail = internalMutation({
       "",
       `查看回复：${commentUrl}`,
       "",
-      `管理邮件通知：${settingsUrl}`,
+      `管理邮件通知：${unsubscribeUrl}`,
       `退订评论回复邮件：${unsubscribeUrl}&category=commentReply`,
     ].join("\n");
     const html = `<!DOCTYPE html><html lang="zh-CN"><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;line-height:1.6;color:#111;">
@@ -93,55 +96,48 @@ export const prepareCommentReplyEmail = internalMutation({
 <p><a href="${escapeHtml(commentUrl)}">查看回复</a></p>
 <hr style="border:none;border-top:1px solid #eee;margin:1.5em 0;">
 <p style="font-size:12px;color:#666;">
-<a href="${escapeHtml(settingsUrl)}">管理邮件通知</a> ·
+<a href="${escapeHtml(unsubscribeUrl)}">管理邮件通知</a> ·
 <a href="${escapeHtml(`${unsubscribeUrl}&category=commentReply`)}">退订评论回复</a>
 </p>
 </body></html>`;
-    return {
-      kind: "send" as const,
-      notificationId,
-      recipient: notification.recipient,
-      email,
-      unsubscribeToken: prefs.unsubscribeToken,
-      subject,
-      text,
-      html,
-      listUnsubscribe: `<${unsubscribeUrl}>`,
-      idempotencyKey: `comment-reply:${notificationId}`,
-      threadKey,
-    };
+    // Reserve this notification in the same transaction as the duplicate check.
+    // A crash after the external call must not cause an automatic duplicate.
+    const idempotencyKey = `comment-reply:${notificationId}`;
+    const logId = await ctx.db.insert("emailSendLog", {
+      notificationId, recipient: notification.recipient, email, status: "pending", idempotencyKey, createdAt: now,
+    });
+    return {logId, email, subject, text, html, listUnsubscribe: `<${oneClick.href}>`, idempotencyKey, threadKey};
   },
 });
 
-export const markThreadThrottle = internalMutation({
-  args: {recipient: v.string(), threadKey: v.string(), sentAt: v.number()},
-  returns: v.null(),
-  handler: async (ctx, {recipient, threadKey, sentAt}) => {
-    const throttle = await ctx.db.query("emailThreadThrottle").withIndex("by_recipient_and_threadKey", q => q.eq("recipient", recipient).eq("threadKey", threadKey)).unique();
-    if (throttle) await ctx.db.patch("emailThreadThrottle", throttle._id, {lastSentAt: sentAt});
-    else await ctx.db.insert("emailThreadThrottle", {recipient, threadKey, lastSentAt: sentAt});
-    return null;
-  },
-});
-
-export const recordEmailSend = internalMutation({
+export const finishEmailSend = internalMutation({
   args: {
-    notificationId: v.optional(v.id("notifications")),
-    recipient: v.string(),
-    email: v.string(),
-    status: v.union(v.literal("sent"), v.literal("skipped"), v.literal("failed")),
-    resendId: v.optional(v.string()),
+    logId: v.id("emailSendLog"),
+    threadKey: v.string(),
+    status: v.union(v.literal("sent"), v.literal("queued"), v.literal("failed")),
     reason: v.optional(v.string()),
-    idempotencyKey: v.optional(v.string()),
-    createdAt: v.number(),
+    providerMessageId: v.optional(v.string()),
   },
   returns: v.null(),
-  handler: async (ctx, args) => {
-    if (args.notificationId) {
-      const existing = await ctx.db.query("emailSendLog").withIndex("by_notificationId", q => q.eq("notificationId", args.notificationId)).unique();
-      if (existing) return null;
+  handler: async (ctx, {logId, threadKey, status, reason, providerMessageId}) => {
+    const log = await ctx.db.get("emailSendLog", logId);
+    if (!log || log.status !== "pending") return null;
+    await ctx.db.patch("emailSendLog", logId, {status, reason, providerMessageId});
+    const now = Date.now();
+    if (status === "failed") {
+      if (reason === "permanent_bounce" || reason === "complaint" || reason === "suppressed") {
+        const prefs = await ctx.db.query("emailPreferences").withIndex("by_owner", q => q.eq("owner", log.recipient)).unique();
+        // Never disable a replacement address on a delayed response.
+        if (prefs && prefs.cachedEmail === log.email && prefs.emailDisabledAt === undefined) {
+          await ctx.db.patch("emailPreferences", prefs._id, {enabled: false, emailDisabledAt: now, updatedAt: now});
+        }
+      }
+      return null;
     }
-    await ctx.db.insert("emailSendLog", args);
+    const recipient = log.recipient;
+    const throttle = await ctx.db.query("emailThreadThrottle").withIndex("by_recipient_and_threadKey", q => q.eq("recipient", recipient).eq("threadKey", threadKey)).unique();
+    if (throttle) await ctx.db.patch("emailThreadThrottle", throttle._id, {lastSentAt: now});
+    else await ctx.db.insert("emailThreadThrottle", {recipient, threadKey, lastSentAt: now});
     return null;
   },
 });
@@ -150,106 +146,27 @@ export const sendCommentReplyEmail = internalAction({
   args: {notificationId: v.id("notifications")},
   returns: v.null(),
   handler: async (ctx, {notificationId}) => {
-    const now = Date.now();
-    const prepared: {
-      kind: "send" | "skip";
-      notificationId: Id<"notifications">;
-      recipient: string;
-      email?: string;
-      reason?: string;
-      subject?: string;
-      text?: string;
-      html?: string;
-      listUnsubscribe?: string;
-      idempotencyKey?: string;
-      threadKey?: string;
-    } = await ctx.runMutation(internal.emailNotifications.prepareCommentReplyEmail, {notificationId, now});
-    if (prepared.kind === "skip") {
-      if (prepared.reason !== "already_logged") {
-        await ctx.runMutation(internal.emailNotifications.recordEmailSend, {
-          notificationId,
-          recipient: prepared.recipient,
-          email: "",
-          status: "skipped",
-          reason: prepared.reason,
-          createdAt: now,
-        });
-      }
-      return null;
-    }
-    if (!resendConfigured()) {
-      console.info("email_send_skipped", {notificationId, reason: "resend_not_configured"});
-      await ctx.runMutation(internal.emailNotifications.recordEmailSend, {
-        notificationId,
-        recipient: prepared.recipient,
-        email: prepared.email!,
-        status: "skipped",
-        reason: "resend_not_configured",
-        idempotencyKey: prepared.idempotencyKey,
-        createdAt: now,
-      });
-      return null;
-    }
+    const provider = getEmailProvider();
+    if (!provider) return null;
+    const prepared: Infer<typeof sendPayload> = await ctx.runMutation(
+      internal.emailNotifications.prepareCommentReplyEmail, {notificationId, now: Date.now()},
+    );
+    if (!prepared) return null;
+    const {logId, email, subject, text, html, listUnsubscribe, idempotencyKey, threadKey} = prepared;
+    let result: EmailResult;
     try {
-      const response = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${env.RESEND_API_KEY!.trim()}`,
-          "Content-Type": "application/json",
-          "Idempotency-Key": prepared.idempotencyKey!,
-        },
-        body: JSON.stringify({
-          from: emailFrom(),
-          to: [prepared.email],
-          subject: prepared.subject,
-          text: prepared.text,
-          html: prepared.html,
-          headers: {
-            "List-Unsubscribe": prepared.listUnsubscribe,
-            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-          },
-        }),
-      });
-      const body = await response.json().catch(() => ({})) as {id?: string; message?: string};
-      if (!response.ok) {
-        console.info("email_send_failed", {notificationId, status: response.status});
-        await ctx.runMutation(internal.emailNotifications.recordEmailSend, {
-          notificationId,
-          recipient: prepared.recipient,
-          email: prepared.email!,
-          status: "failed",
-          reason: typeof body.message === "string" ? body.message.slice(0, 200) : `http_${response.status}`,
-          idempotencyKey: prepared.idempotencyKey,
-          createdAt: now,
-        });
-        return null;
-      }
-      await ctx.runMutation(internal.emailNotifications.recordEmailSend, {
-        notificationId,
-        recipient: prepared.recipient,
-        email: prepared.email!,
-        status: "sent",
-        resendId: typeof body.id === "string" ? body.id : undefined,
-        idempotencyKey: prepared.idempotencyKey,
-        createdAt: now,
-      });
-      await ctx.runMutation(internal.emailNotifications.markThreadThrottle, {
-        recipient: prepared.recipient,
-        threadKey: prepared.threadKey!,
-        sentAt: now,
+      result = await provider.send({
+        to: email, subject, text, html, idempotencyKey,
+        headers: {"List-Unsubscribe": listUnsubscribe, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"},
       });
     } catch {
-      console.info("email_send_failed", {notificationId, reason: "network_error"});
-      await ctx.runMutation(internal.emailNotifications.recordEmailSend, {
-        notificationId,
-        recipient: prepared.recipient,
-        email: prepared.email!,
-        status: "failed",
-        reason: "network_error",
-        idempotencyKey: prepared.idempotencyKey,
-        createdAt: now,
-      });
+      // Provider exceptions may contain recipient addresses or credentials.
+      result = {status: "failed", reason: "unavailable"};
     }
+    await ctx.runMutation(internal.emailNotifications.finishEmailSend, {
+      logId, threadKey, status: result.status, providerMessageId: result.messageId,
+      reason: result.status === "failed" ? result.reason : undefined,
+    });
     return null;
   },
 });
