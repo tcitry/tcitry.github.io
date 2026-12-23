@@ -79,6 +79,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.useRealTimers();
 });
@@ -221,6 +222,7 @@ describe("comment reply emails", () => {
 
   test("disabled provider keeps notifications without scheduling mail or syncing contacts", async () => {
     vi.restoreAllMocks();
+    vi.stubEnv("CLOUDFLARE_EMAIL_ENABLED", "false");
     expect(providers.getEmailProvider()).toBeNull();
     const {alice, bob, t} = setup();
     await alice.mutation(api.emailPreferences.updateMine, {enabled: true, commentReply: true, newsletter: true});
@@ -230,8 +232,32 @@ describe("comment reply emails", () => {
     expect(await t.run(ctx => ctx.db.system.query("_scheduled_functions").take(1))).toHaveLength(0);
     await t.action(internal.emailNotifications.sendCommentReplyEmail, {notificationId});
     expect(await t.run(ctx => ctx.db.query("emailSendLog").take(1))).toHaveLength(0);
-    expect(await alice.query(api.emailPreferences.getMine, {})).toMatchObject({enabled: true, newsletter: true});
+    expect(await alice.query(api.emailPreferences.getMine, {})).toMatchObject({enabled: true, newsletter: true, commentReplyDeliveryEnabled: false});
     expect((await alice.query(api.notifications.list, {paginationOpts})).page.some(row => row.kind === "comment_reply")).toBe(true);
+  });
+
+  test("Cloudflare only accepts an opted-in reply once and records its queued status", async () => {
+    vi.restoreAllMocks();
+    vi.stubEnv("CLOUDFLARE_EMAIL_ENABLED", "true");
+    vi.stubEnv("CLOUDFLARE_EMAIL_ACCOUNT_ID", "a".repeat(32));
+    vi.stubEnv("CLOUDFLARE_EMAIL_API_TOKEN", "test-token");
+    vi.stubEnv("CLOUDFLARE_EMAIL_FROM", "notify@example.test");
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({
+      success: true, result: {message_id: "<queued@example.test>", queued: [aliceIdentity.email]},
+    }));
+    vi.stubGlobal("fetch", request);
+    const {alice, bob, t} = setup();
+    expect(await alice.query(api.emailPreferences.getMine, {})).toMatchObject({commentReplyDeliveryEnabled: true, enabled: false});
+    await alice.mutation(api.emailPreferences.updateMine, {enabled: true, commentReply: true});
+    const parentId = await alice.mutation(api.comments.add, {pathname, body: "Parent"});
+    await bob.mutation(api.comments.add, {pathname, body: "Reply", parentId});
+    const notificationId = await latestReplyNotificationId(t);
+    await t.action(internal.emailNotifications.sendCommentReplyEmail, {notificationId});
+    await t.action(internal.emailNotifications.sendCommentReplyEmail, {notificationId});
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(await t.run(ctx => ctx.db.query("emailSendLog").unique())).toMatchObject({
+      status: "queued", providerMessageId: "<queued@example.test>", email: aliceIdentity.email,
+    });
   });
 
   test("queued delivery has a distinct status and starts the throttle", async () => {

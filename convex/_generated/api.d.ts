@@ -19,6 +19,7 @@ import type * as commentImages from "../commentImages.js";
 import type * as commentShared from "../commentShared.js";
 import type * as comments from "../comments.js";
 import type * as consultations from "../consultations.js";
+import type * as emailCloudflare from "../emailCloudflare.js";
 import type * as emailNotifications from "../emailNotifications.js";
 import type * as emailPreferences from "../emailPreferences.js";
 import type * as emailProvider from "../emailProvider.js";
@@ -48,6 +49,7 @@ declare const fullApi: ApiFromModules<{
   commentShared: typeof commentShared;
   comments: typeof comments;
   consultations: typeof consultations;
+  emailCloudflare: typeof emailCloudflare;
   emailNotifications: typeof emailNotifications;
   emailPreferences: typeof emailPreferences;
   emailProvider: typeof emailProvider;

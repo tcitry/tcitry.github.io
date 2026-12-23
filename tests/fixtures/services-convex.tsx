@@ -55,12 +55,13 @@ type EmailPreferences = {
   newsletter: boolean;
   cachedEmail: string | null;
   emailDisabled: boolean;
+  commentReplyDeliveryEnabled: boolean;
 };
 const emailPreferences = new Map<string, EmailPreferences>();
 function emailPreferencesView(owner: string) {
   const prefs = emailPreferences.get(owner) ?? {
     enabled: false, commentReply: false, likes: false, newComment: false, newsletter: false,
-    cachedEmail: 'fixture@example.test', emailDisabled: false,
+    cachedEmail: 'fixture@example.test', emailDisabled: false, commentReplyDeliveryEnabled: false,
   };
   return {...prefs, isAdmin: isAuthor(owner)};
 }
@@ -537,6 +538,7 @@ function useRequest(reference: Parameters<typeof getFunctionName>[0]) {
         newsletter: next.newsletter,
         cachedEmail: next.cachedEmail,
         emailDisabled: next.emailDisabled,
+        commentReplyDeliveryEnabled: next.commentReplyDeliveryEnabled,
       });
       publish();
       return emailPreferencesView(userId);
