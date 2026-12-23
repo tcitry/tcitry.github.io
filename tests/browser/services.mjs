@@ -37,7 +37,7 @@ const server = await createServer({
 let browser;
 const errors = [];
 const scope = process.env.SERVICES_TEST_SCOPE ?? 'all';
-assert.ok(['all', 'workspace', 'comments', 'images', 'navigation', 'admin'].includes(scope), 'SERVICES_TEST_SCOPE must be all, workspace, comments, images, navigation or admin');
+assert.ok(['all', 'workspace', 'callback', 'comments', 'images', 'navigation', 'admin'].includes(scope), 'SERVICES_TEST_SCOPE must be all, workspace, callback, comments, images, navigation or admin');
 const state = (page) => page.evaluate(() => window.__services.getState());
 const backgroundWrite = write => ['membership:getMyMembership', 'comments:syncMyAuthorImage'].includes(write.name);
 const switchSession = (page, userId, sessionId) => page.evaluate(({userId, sessionId}) => window.__readerAuth.switchSession(userId, sessionId), {userId, sessionId});
@@ -163,7 +163,7 @@ try {
       assert.equal(await adminLikes.getByText('fixture-reader', {exact: true}).count(), 0);
       console.log('Admin lists: author-only tabs, imported comments, reply labels, moderator deletion, article links and masked reader identity.');
     } finally {await context.close();}
-  } else if (!['comments', 'navigation'].includes(scope)) {
+  } else if (['all', 'workspace', 'images'].includes(scope)) {
   if (scope !== 'images') {
   for (const width of [1016, 916, 757, 640, 375, 320]) {
     const context = await browser.newContext({viewport: {width, height: 998}, reducedMotion: 'reduce', serviceWorkers: 'block'});
@@ -465,7 +465,7 @@ try {
       await page.getByRole('textbox', {name: '回复会员'}).fill('这是博主本人给出的回复。');
       await inbox.getByLabel('选择咨询图片', {exact: true}).setInputFiles(imageFile('author.png', 'portrait'));
       await page.getByRole('button', {name: '发送回复', exact: true}).click();
-      await page.getByText('这是博主本人给出的回复。', {exact: true}).waitFor();
+      await inbox.getByLabel('私人咨询消息', {exact: true}).getByText('这是博主本人给出的回复。', {exact: true}).waitFor();
       assert.equal(await inbox.locator('article strong').last().innerText(), '你');
       assert.equal((await state(page)).messages.at(-1).imageIds.length, 1, 'Author replies persist their own image attachment');
       assert.ok(imageNetwork.uploadRequests.every(request => request.purpose === 'consultation' && request.authorization === 'Bearer fixture-session-token'), 'Consultation uploads explicitly use their private purpose and session token');
@@ -898,6 +898,8 @@ try {
   } finally {await aiContext.close();}
 
   }
+  }
+  if (['all', 'workspace', 'images', 'callback'].includes(scope)) {
   const widgetContext = await browser.newContext({viewport: {width: 375, height: 900}, reducedMotion: 'reduce', serviceWorkers: 'block'});
   await widgetContext.route('**/*', route => new URL(route.request().url()).origin === base.origin ? route.continue() : route.abort());
   const widgetPage = await widgetContext.newPage();
@@ -916,8 +918,12 @@ try {
     assert.equal(await notificationBell(widgetPage).count(), 1);
     assert.equal(await widgetPage.locator('[data-notification-unread]').count(), 0);
     assert.equal(await tab(widgetPage, '管理').count(), 0);
-    assert.equal((await state(widgetPage)).requests.filter(request => ['comments:listMine', 'comments:listLikedArticles', 'notifications:list', 'notifications:hasUnread', 'notifications:unreadCount'].includes(request.name)).length, 0,
-      'Anonymous personal views never request comments, likes or notifications');
+    const privateQueries = new Set([
+      'reader:listPageTextAnnotations', 'reader:listLibrary', 'comments:listMine', 'comments:listLikedArticles',
+      'notifications:list', 'notifications:hasUnread', 'notifications:unreadCount',
+    ]);
+    assert.deepEqual((await state(widgetPage)).requests.filter(request => privateQueries.has(request.name)), [],
+      'Anonymous personal views never request private reader data or notifications');
     assert.equal((await state(widgetPage)).writes.filter(write => write.name === 'membership:getMyMembership').length, 0,
       'The account menu never queries membership before authentication');
     assert.deepEqual(await widgetPage.evaluate(() => JSON.parse(sessionStorage.getItem('blog-assistant-ui'))), {pathname: '/tests/fixtures/services-ui.html', view: 'my'});
@@ -925,6 +931,11 @@ try {
     await widgetPage.goto('about:blank');
     await widgetPage.goto(widgetURL);
     await widgetPage.locator('[data-reader-library]').waitFor();
+    const restoredRequests = (await state(widgetPage)).requests;
+    const annotationReads = restoredRequests.filter(request => request.name === 'reader:listPageTextAnnotations');
+    assert.ok(annotationReads.length > 0, 'The signed-in launcher queries annotations on return');
+    assert.ok(annotationReads.every(({userId, args}) => userId === 'fixture-a' && args.pathname === '/docs/services-fixture/'),
+      'Only the returning account and current article are used to load annotations');
     assert.equal(await launcher.getAttribute('aria-expanded'), 'true');
     assert.equal(await tab(widgetPage, '我的').getAttribute('aria-checked'), 'true');
     for (const width of [1000, 375]) {
@@ -1269,7 +1280,8 @@ try {
       if (await panel.evaluate(element => element.open)) await close.click();
       const writesBeforeLogin = (await state(page)).writes.filter(write => !backgroundWrite(write)).length;
       await bookmark.click();
-      await footer.getByRole('textbox', {name: '你的评论', exact: true}).waitFor();
+      await footer.getByText('登录后可见的初始评论正文', {exact: true}).waitFor();
+      await footer.locator('.blog-comments__editor [contenteditable="true"]').waitFor();
       assert.equal(await footer.getByRole('button', {name: '登录 / 注册', exact: true}).count(), 0, 'The anonymous bookmark uses the existing Clerk sign-in entry');
       assert.equal((await state(page)).writes.filter(write => !backgroundWrite(write)).length, writesBeforeLogin, 'Clicking an anonymous bookmark signs in without an implicit save');
       const articleActions = footer.locator('.blog-comments__article-actions');
@@ -1290,7 +1302,7 @@ try {
     } finally {await context.close();}
   }
   }
-  if (!['workspace', 'navigation', 'admin'].includes(scope)) {
+  if (['all', 'comments', 'images'].includes(scope)) {
   for (const waiting of ['summary', 'list']) {
     const pendingContext = await browser.newContext({viewport: {width: 375, height: 900}, reducedMotion: 'reduce', serviceWorkers: 'block'});
     await pendingContext.route('**/*', route => new URL(route.request().url()).origin === base.origin ? route.continue() : route.abort());

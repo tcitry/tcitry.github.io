@@ -239,6 +239,10 @@ function queryValue(client: ConvexReactClient, name: string, args: Record<string
     if (readState === 'error') throw new Error('Fixture consultation read failed');
     return publicThread(thread);
   }
+  if (name === 'reader:listPageTextAnnotations') {
+    if (!userId) throw new Error('Services fixture: anonymous page annotations');
+    return [];
+  }
   if (name === 'reader:getPage') {
     if (!userId) throw new Error('Services fixture: anonymous bookmark query');
     return {bookmarked: bookmarks.some(item => item.owner === userId && item.pathname === args.pathname)};
