@@ -189,7 +189,7 @@ try {
       assert.ok(bellBox && bellBox.x + bellBox.width <= accountBox.x);
       assert.equal(accountBox.width, 32); assert.equal(accountBox.height, 32);
       assert.equal(bellBox.width, 32); assert.equal(bellBox.height, 32);
-      for (const name of ['阅读', 'AI 对话', '咨询', '我的', '管理']) {
+      for (const name of ['阅读', '笔记', 'AI 对话', '咨询', '我的', '管理']) {
         await tab(page, name).click();
         const itemBox = await tab(page, name).boundingBox();
         assert.ok(itemBox && itemBox.x >= navigationBox.x && itemBox.x + itemBox.width <= bellBox.x + 1,
@@ -198,7 +198,7 @@ try {
         const nextAccountBox = await navigation.locator('.cl-userButtonTrigger').boundingBox();
         assert.ok(nextAccountBox && Math.abs(nextAccountBox.x - accountBox.x) <= 1, 'Scrolling between tabs keeps the account avatar fixed');
       }
-      assert.equal(await navigation.getByRole('radio').count(), 5);
+      assert.equal(await navigation.getByRole('radio').count(), 6);
       assert.equal(await tab(page, '消息').count(), 0, 'Notifications are a separate bell, not a top-level tab');
       assert.equal(await navigation.locator('.assistant-workspace__tabs').evaluate(element => getComputedStyle(element).overflowX), 'auto');
       await notificationBell(page).focus();
@@ -271,7 +271,7 @@ try {
       await page.evaluate(() => window.__services.markAllNotificationsRead('fixture-a'));
       await page.locator('[data-notification-unread]').waitFor({state: 'hidden'});
       assert.equal(await notificationBell(page).getAttribute('aria-label'), '消息');
-      console.log(`Author header ${width}px: five 14px tabs, keyboard-accessible bell and fixed 32px avatar; both tooltips are visible.`);
+      console.log(`Author header ${width}px: six 14px tabs, keyboard-accessible bell and fixed 32px avatar; both tooltips are visible.`);
     } finally {await context.close();}
   }
   }
@@ -528,6 +528,11 @@ try {
       await page.locator('[data-reader-library]').waitFor();
       assert.equal(await myTab(page, '收藏').getAttribute('aria-checked'), 'true');
       assert.equal(await page.getByRole('radiogroup', {name: '我的内容分类', exact: true}).getByRole('radio').count(), 4);
+      await myTab(page, '邮件通知').click();
+      const emailSettings = page.getByRole('region', {name: '邮件通知设置'});
+      await emailSettings.getByText('邮件发送已暂停。你仍可修改订阅偏好或退订。').waitFor();
+      await emailSettings.getByRole('button', {name: '全部关闭'}).click();
+      await emailSettings.getByText('已保存邮件通知设置。').waitFor();
       await myTab(page, '喜欢').click();
       const likes = page.getByRole('region', {name: '喜欢的文章', exact: true});
       await likes.getByRole('link', {name: /账号 A 喜欢的文章/}).waitFor();
@@ -597,7 +602,10 @@ try {
       assert.equal(notificationReads.at(-1), 'notification-comment', 'Comment notifications are marked read before navigation');
       await page.waitForFunction(() => document.activeElement?.id === 'comment-comment_initial');
       console.log(`Services workspace ${width}px: private consultation images, author management, personal lists, notification routing and comment deep links.`);
-    } finally {await context.close();}
+    } finally {
+      await context.unrouteAll({behavior: 'wait'});
+      await context.close();
+    }
   }
 
   for (const userId of ['fixture-a', 'fixture-author']) {
@@ -871,6 +879,8 @@ try {
     const overflow = await aiPage.evaluate(() => ({window: innerWidth, document: document.documentElement.scrollWidth}));
     assert.ok(overflow.document <= overflow.window, 'AI history and citations fit the 375px viewport');
     await aiPage.screenshot({path: join(tmpdir(), 'services-ai-375.png'), fullPage: true});
+    await aiPage.evaluate(() => window.__services.completeAi());
+    await ai.getByRole('button', {name: '停止生成', exact: true}).waitFor({state: 'hidden'});
     await composer.fill('账号 A 的 AI 私人草稿');
     await switchSession(aiPage, 'fixture-b', 'session-b');
     await ai.getByText('仅账号 B 的历史回答。', {exact: true}).waitFor();
@@ -902,7 +912,7 @@ try {
     await launcher.click();
     await tab(widgetPage, '我的').click();
     await widgetPage.getByRole('heading', {name: '登录后继续'}).waitFor();
-    assert.equal(await widgetPage.locator('.assistant-workspace__switcher').getByRole('radio').count(), 4, 'Anonymous navigation has four tabs plus the notification bell');
+    assert.equal(await widgetPage.locator('.assistant-workspace__switcher').getByRole('radio').count(), 5, 'Anonymous navigation has five tabs plus the notification bell');
     assert.equal(await notificationBell(widgetPage).count(), 1);
     assert.equal(await widgetPage.locator('[data-notification-unread]').count(), 0);
     assert.equal(await tab(widgetPage, '管理').count(), 0);

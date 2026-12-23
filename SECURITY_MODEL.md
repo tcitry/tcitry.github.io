@@ -17,12 +17,12 @@
    ├─ Clerk（publishable key，modal / Google OAuth popup / One Tap）→ session JWT（aud=convex）
    ├─ Convex（`PUBLIC_CONVEX_URL`）：queries / mutations / actions + httpActions（convex/http.ts）
    │     ├─ Convex Agent → AI Search /search → Workers AI，经 Gateway tcitry-blog-chat
-   │     └─ Resend（发邮件、newsletter audience、Svix 签名的 webhook）
+   │     └─ 邮件偏好与退订（未启用外发）
    └─ AI Search 公开端点（匿名搜索）
 构建：Workers Builds（main），GitHub Actions content-update.yml → CLOUDFLARE_DEPLOY_HOOK
 ```
 
-信任边界：浏览器 ↔ Convex 公开函数，以及 HTTP 路由；Convex ↔ Clerk JWT（`convex/auth.config.ts`，issuer 为 `CLERK_FRONTEND_API_URL`）；Convex ↔ 第三方（Cloudflare API token、Resend）；CI/构建 ↔ 内容仓库 `tcitry/Blog`（作者控制的 MDX 在构建时执行）。
+信任边界：浏览器 ↔ Convex 公开函数，以及 HTTP 路由；Convex ↔ Clerk JWT（`convex/auth.config.ts`，issuer 为 `CLERK_FRONTEND_API_URL`）；Convex ↔ 第三方（Cloudflare API token）；CI/构建 ↔ 内容仓库 `tcitry/Blog`（作者控制的 MDX 在构建时执行）。
 
 ## 组件
 
@@ -32,15 +32,15 @@
 | **Auth & Membership** | `convex/auth.config.ts`、`convex/membership.ts`、`convex/commentShared.ts`、`src/components/auth/**`、`src/components/membership/**` |
 | **Reader Services** | `convex/comments.ts`、`convex/articleLikes.ts`、`convex/reader.ts`、`convex/notifications.ts`、`convex/commentImages.ts`、`convex/consultations.ts`、`convex/schema.ts`、`convex/http.ts`（comment-images 路由）、`src/components/{comments,reader,consultations,chat/AdminPanel*,chat/Notifications*}` |
 | **AI Assistant** | `convex/assistant*.ts`、`src/components/chat/**`（除 Admin/Notifications 以外）、`src/pages/search/*.json.ts`、`src/lib/search-ai-client.ts`、`src/lib/ai-search-*` |
-| **Email** | `convex/email*.ts`、`convex/http.ts`（`/email/unsubscribe`、`/resend/webhook`）、`src/pages/email/**`、`src/components/email/**` |
+| **Email** | `convex/email*.ts`、`convex/http.ts`（`/email/unsubscribe`）、`src/pages/email/**`、`src/components/email/**` |
 | **Build & Release** | `scripts/**`、`.github/workflows/**`、`package.json`、`convex/giscusImport.ts`、`tests/**` |
 
 ## 入口与可达方
 
-- **匿名**：所有静态页面；Convex 公开 query/mutation（任何人拿到 `PUBLIC_CONVEX_URL` 都能直接调用，不经过 UI）；`comments.getSummary`；`emailPreferences.getByToken` / `unsubscribeByToken` / `updateByToken`（只凭 token）；`POST /email/unsubscribe`；`POST /resend/webhook`（Svix HMAC）；AI Search 公开端点。
+- **匿名**：所有静态页面；Convex 公开 query/mutation（任何人拿到 `PUBLIC_CONVEX_URL` 都能直接调用，不经过 UI）；`comments.getSummary`；`emailPreferences.getByToken` / `unsubscribeByToken` / `updateByToken`（只凭 token）；`POST /email/unsubscribe`；AI Search 公开端点。
 - **已登录读者**（任何 Clerk 账户，可自助注册）：评论的增删、点赞、收藏、阅读标记与进度、通知、本人邮件偏好、AI 对话（免费，有限流）、图片上传与下载（`/comment-images/*`，校验 Origin，鉴权用 Bearer JWT）。
 - **Pro 会员**：新建或继续咨询（`consultations.start` / `send`；从 JWT `pla` claim 判断）。
-- **作者 / 管理员**：`tokenIdentifier === CONSULTATION_ADMIN_TOKEN_IDENTIFIER`，可用咨询收件箱与回复、`comments.listAdmin`、`articleLikes.listAdmin`，以及 `newComment` 邮件。
+- **作者 / 管理员**：`tokenIdentifier === CONSULTATION_ADMIN_TOKEN_IDENTIFIER`，可用咨询收件箱与回复、`comments.listAdmin`、`articleLikes.listAdmin`，以及 `newComment` 邮件偏好。
 - **构建 / CI**：推送到 `main`、Blog 内容仓库通知、Workers Builds secrets（`CONVEX_DEPLOY_KEY`、AI Search 同步 token）。
 
 ## 资产（同等重要）
@@ -49,7 +49,7 @@
 - 读者账户数据：评论正文、附件、收藏、喜欢、阅读标记与进度、通知、邮件地址（`cachedEmail`）与邮件偏好。
 - 作者权限：收件箱、全部评论与喜欢的管理视图；冒充作者回复。
 - AI 对话历史，以及 Workers AI / Gateway / AI Search 的用量与成本（`CLOUDFLARE_API_TOKEN`）。
-- 邮件发送信誉与 Resend audience（`RESEND_API_KEY`），退订 token。
+- 邮件发送日志、退订 token。
 - 生产发布链路与 secrets（`CONVEX_DEPLOY_KEY`、`CLOUDFLARE_DEPLOY_HOOK`、Cloudflare token）。
 - 站点完整性：生产域名上的 XSS 可窃取 Clerk session，从而访问以上所有资产。
 
@@ -68,7 +68,6 @@
 - 附件：用途、归属与绑定检查（`accessibleImage`），Origin 白名单，类型加 magic bytes 校验，5 MB 上限，返回 `private, no-store` 和 `nosniff`，上传有限流。
 - 限流：`@convex-dev/rate-limiter`，覆盖评论写入、喜欢、头像同步、AI 对话、上传。
 - AI：工具预算（`TOOL_BUDGET`），只引用通过 `validatePublicChunk` / `references.json` 校验的公开文章，浏览器不能指定模型、Gateway 或系统提示。
-- Resend webhook：Svix 签名校验（`verifySvixSignature`）。
 - Worker 对 `/api/*` 一律返回 404；`check:public` 防止 secrets 进入 Git；生产构建在独立检出中进行（`production-release-guard`）。
 
 ## 范围 / 接受的风险

@@ -2,6 +2,7 @@ import {paginationOptsValidator, paginationResultValidator, type PaginationOptio
 import {ConvexError, v} from "convex/values";
 import type {Doc, Id} from "./_generated/dataModel";
 import {env, mutation, query, type MutationCtx, type QueryCtx} from "./_generated/server";
+import {getEmailProvider} from "./emailProvider";
 import {internal} from "./_generated/api";
 import {invalid, requireCommentIdentity} from "./commentShared";
 
@@ -25,6 +26,7 @@ export async function notifyCommentReply(ctx: MutationCtx, commentId: Id<"commen
   const parent = await ctx.db.get("comments", parentId);
   if (!reply || !parent || reply.parentId !== parentId || reply.pathname !== parent.pathname || parent.owner === reply.owner) return;
   const notificationId = await ctx.db.insert("notifications", {recipient: parent.owner, kind: "comment_reply", commentId, createdAt: reply.createdAt});
+  if (!getEmailProvider()) return;
   await ctx.scheduler.runAfter(0, internal.emailNotifications.sendCommentReplyEmail, {notificationId});
 }
 

@@ -148,19 +148,15 @@ export default defineSchema({
     unsubscribeToken: v.string(),
     cachedEmail: v.optional(v.string()),
     emailDisabledAt: v.optional(v.number()),
-    resendContactId: v.optional(v.string()),
-    resendLastSyncedAt: v.optional(v.number()),
-    resendOutboundSyncAt: v.optional(v.number()),
     updatedAt: v.number(),
   }).index("by_owner", ["owner"])
-    .index("by_unsubscribeToken", ["unsubscribeToken"])
-    .index("by_cachedEmail", ["cachedEmail"]),
+    .index("by_unsubscribeToken", ["unsubscribeToken"]),
   emailSendLog: defineTable({
     notificationId: v.optional(v.id("notifications")),
     recipient: v.string(),
     email: v.string(),
-    status: v.union(v.literal("sent"), v.literal("skipped"), v.literal("failed")),
-    resendId: v.optional(v.string()),
+    status: v.union(v.literal("pending"), v.literal("queued"), v.literal("sent"), v.literal("skipped"), v.literal("failed")),
+    providerMessageId: v.optional(v.string()),
     reason: v.optional(v.string()),
     idempotencyKey: v.optional(v.string()),
     createdAt: v.number(),

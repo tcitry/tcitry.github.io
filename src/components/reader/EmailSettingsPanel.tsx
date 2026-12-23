@@ -8,10 +8,10 @@ import styles from './MyPanel.module.css';
 import './reader.css';
 
 const categories = [
-  {key: 'commentReply' as const, label: '评论回复', description: '有人回复你的评论时发送邮件。'},
-  {key: 'likes' as const, label: '点赞', description: '你的评论或文章收到点赞时发送邮件（即将推出）。'},
-  {key: 'newComment' as const, label: '新评论', description: '文章收到新评论时发送邮件。', adminOnly: true},
-  {key: 'newsletter' as const, label: 'Newsletter', description: '不定期发送站点更新。'},
+  {key: 'commentReply' as const, label: '评论回复', description: '有人回复你的评论。'},
+  {key: 'likes' as const, label: '点赞', description: '你的评论或文章收到点赞。'},
+  {key: 'newComment' as const, label: '新评论', description: '文章收到新评论。', adminOnly: true},
+  {key: 'newsletter' as const, label: 'Newsletter', description: '不定期的站点更新。'},
 ];
 
 export default function EmailSettingsPanel() {
@@ -35,6 +35,7 @@ export default function EmailSettingsPanel() {
   const masterDisabled = !preferences.enabled || preferences.emailDisabled;
   const visibleCategories = categories.filter(item => !item.adminOnly || preferences.isAdmin);
   return <section className={styles.panel} aria-label="邮件通知设置">
+    <p className="mt-2 text-sm">邮件发送已暂停。你仍可修改订阅偏好或退订。</p>
     {preferences.emailDisabled && <p className="text-sm text-danger" role="alert">该邮箱此前退信或被标记为投诉，邮件通知已暂停。如需恢复，请联系站长或重新验证邮箱后开启总开关。</p>}
     {error && <p className="text-sm text-danger" role="alert">{error}</p>}
     {notice && <p className="text-sm text-success" role="status">{notice}</p>}
