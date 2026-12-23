@@ -306,3 +306,43 @@ export function buildTimelineAgenda(items) {
     focus: latest ? {year: Number(latest.date.slice(0, 4)), month: Number(latest.date.slice(5, 7)), day: Number(latest.date.slice(8, 10))} : null,
   };
 }
+
+const graphemes = new Intl.Segmenter('zh', {granularity: 'grapheme'});
+
+function compactTopic(value) {
+  const topic = value.replace(/\s+/g, ' ').trim();
+  const chars = [];
+  for (const {segment} of graphemes.segment(topic)) {
+    chars.push(segment);
+    if (chars.length > 10) break;
+  }
+  if (chars.length <= 10) return topic;
+  const phrase = topic.split(/[：:，。！？、｜]| [—·-] /, 1)[0];
+  if (phrase.length >= 3 && phrase.length <= 10) return phrase;
+  return chars.slice(0, 9).join('').trimEnd() + '…';
+}
+
+/** One subject per date. Authored summaries can disambiguate long or mixed entries. */
+export function timelineTocSummary({title, html}, summaries) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(title)) return '';
+  const authored = summaries?.[title];
+  if (typeof authored === 'string' && authored.trim()) return compactTopic(authored);
+
+  for (const {nodes} of sections(html)) {
+    for (const node of nodes) {
+      if (caption(node) === '关联阅读') break;
+      if (['blockquote', 'pre', 'script', 'style'].includes(node.tagName)) continue;
+      const anchor = firstAnchor(node);
+      const href = hrefOf(anchor);
+      const line = usefulProse(caption(node))
+        .split(/https?:\/\//i)[0]
+        .replace(/^@\w+(?:（[^）]*）)?[：:\s]*/, '').trim();
+      if (line && !/^\d{1,2}:\d{2}$/.test(line)) return compactTopic(line);
+      if (xAuthor(href)) continue; // The following paragraph describes the post.
+      const repo = githubRepo(href);
+      const subject = repo ? repo.split('/')[1] : hostLabel(href);
+      if (subject) return compactTopic(subject);
+    }
+  }
+  return compactTopic(getTimelinePresentation({label: title, html}).label);
+}
