@@ -61,6 +61,29 @@ try {
     await waitForCleanUrl();
   };
 
+  await page.goto(new URL('/timeline/', base).href);
+  const labels = page.locator('[data-timeline-agenda] [data-date] .timeline-agenda__event-label');
+  await labels.first().waitFor();
+  const visibleDays = await labels.evaluateAll((nodes) => nodes.map((node) => ({
+    date: node.closest('[data-date]').dataset.date,
+    title: node.textContent.trim(),
+  })));
+  assert.ok(visibleDays.length > 0);
+  for (const {date, title} of visibleDays) {
+    const topic = page.locator(`.book-toc [data-timeline-toc] a[href="#${date}"] span`);
+    assert.equal(title, await topic.textContent(), `Calendar matches the TOC on ${date}`);
+  }
+  await page.setViewportSize({width: 320, height: 900});
+  const clipped = await labels.evaluateAll((nodes) => nodes.filter((node) => {
+    const box = node.getBoundingClientRect();
+    const cell = node.closest('[data-date]').getBoundingClientRect();
+    return node.scrollWidth > node.clientWidth + 1 || box.bottom > cell.bottom + 1;
+  }).map((node) => node.textContent));
+  assert.deepEqual(clipped, [], 'Short topics fit within narrow calendar cells');
+  await page.setViewportSize({width: 1440, height: 1000});
+  await labels.first().click();
+  await page.waitForURL((url) => url.hash === `#${visibleDays[0].date}`);
+
   await page.goto(new URL(olderYearPage.url, base).href);
   await page.getByRole('button', {name: '今天', exact: true}).click();
   await waitForAgendaDate(shanghaiDate);

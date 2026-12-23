@@ -51,7 +51,7 @@ const showPageAfter = page.kind === 'page' && ['docs', 'posts', 'weekly'].includ
   <h1 class="sr-only">{page.title}{pagination && pagination.current > 1 ? ` · 第 ${pagination.current} 页` : ''}</h1>
   <ArticleList items={entries.map((item) => articleItem(item, tags, { detailed: false, showSummary: true, showBreadcrumb: false }))} />
 </> : isTimeline ? <article class="markdown book-article" data-pagefind-body>
-  <Timeline years={timelines.map((item) => ({ value: item.url, label: dateText(item.date).slice(0, 4) }))} selected={timelinePage?.url} items={timelineBlocks(timelinePage).map((block) => ({ id: block.id, label: block.title, html: block.html }))} />
+  <Timeline years={timelines.map((item) => ({ value: item.url, label: dateText(item.date).slice(0, 4) }))} selected={timelinePage?.url} summaries={timelinePage?.params.summaries} items={timelineBlocks(timelinePage).map((block) => ({ id: block.id, label: block.title, html: block.html }))} />
 </article> : isPortfolio ? <Portfolio items={portfolio.map((item) => ({ period: item.title, label: item.cardTitle, href: item.url, target: '_blank' as const, imageHTML: item.imageURL, tags: item.tagList, detailsHTML: item.cardDetailedText }))} /> : isWeeklyList ? <>
   <p class="text-[dimgray] [font-size:small]">目前共 <a href={tags.find((term) => term.name === 'Weekly')?.url || '/tags/Weekly/'}>{regular.filter((item) => item.type === 'weekly' && dateText(item.date)).length}</a> 期周刊，可通过 <a href="/weekly/index.xml">RSS</a> 订阅</p>
   <WeeklyCards items={entries.map((item) => ({ href: item.url, label: item.title, image: { src: item.image || '/logo.gif', alt: item.title }, dateLabel: displayDate(item, 'dots'), description: item.description }))} />

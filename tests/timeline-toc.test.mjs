@@ -1,16 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {timelineTocSummary} from '../src/lib/timeline-agenda.mjs';
+import {timelineDaySummary} from '../src/lib/timeline-agenda.mjs';
 
 const title = '2026-01-01';
-const summary = (html, overrides) => timelineTocSummary({title, html}, overrides);
+const summary = (html, overrides) => timelineDaySummary({title, html}, overrides);
 const raw = (href) => `<p><a href="${href}">${href}</a></p>`;
 
 test('date summaries prefer the edited topic and leave pinned headings alone', () => {
   const html = '<p>原文</p>';
   assert.equal(summary(html, {[title]: ' 新主题 '}), '新主题');
   assert.equal(summary(html, {[title]: '  '}), '原文');
-  assert.equal(timelineTocSummary({title: 'Top 2026', html}), '');
+  assert.equal(timelineDaySummary({title: 'Top 2026', html}), '');
 });
 
 test('TOC uses the first subject, skipping source markers, account names and related reading', () => {

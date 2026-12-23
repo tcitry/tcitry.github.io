@@ -2,7 +2,7 @@
 import type { PageView, ContentPage, TaxonomyTerm } from '../../lib/types';
 import HeadingTree from '@tcitry/astro-book/components/HeadingTree';
 import TermList from '@tcitry/astro-book/components/TermList';
-import { timelineTocSummary } from '../../lib/timeline-agenda.mjs';
+import { timelineDaySummary } from '../../lib/timeline-agenda.mjs';
 import LinkRows from './LinkRows.astro';
 import { archiveYearFromPath, archiveYearPath, archiveYears, isArchiveIndexPath } from '../../lib/archive-listing';
 import { postYearTocItems } from '../../lib/post-listing';
@@ -49,7 +49,7 @@ const termItems = terms.map((term) => ({
     <LinkRows dateLinks items={timelineBlocks(timeline).map((block) => ({
       href: `#${block.id}`,
       label: block.title,
-      summary: timelineTocSummary(block, timeline?.params.summaries),
+      summary: timelineDaySummary(block, timeline?.params.summaries),
     }))} />
   </nav>
   : page.type === 'weekly' && page.kind === 'page' ? <nav><LinkRows items={weeklies.map((item) => ({ href: item.url, label: item.title, dateLabel: displayDate(item, 'month'), active: item.id === page.id }))} /></nav>

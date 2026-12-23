@@ -111,7 +111,7 @@ function firstAnchor(node) {
 }
 
 function mention(value) {
-  const match = value.match(/^@([A-Za-z0-9_]{1,15})(?:（[^）]{1,40}）)?\s*[：:]\s*(.+)$/);
+  const match = value.match(/^@([A-Za-z0-9_]{1,15})(?:（[^）]{1,40}）)?\s*[：:]?\s*(.*)$/);
   if (!match) return;
   return {author: `@${match[1]}`, topic: match[2].trim()};
 }
@@ -175,7 +175,7 @@ function starEntries(nodes) {
   nodes.forEach(visit);
   const blurb = proseLines(nodes)[0] || '';
   const titles = [...new Set(repos.length ? repos : names)];
-  return titles.map((title) => ({title, short: title, detail: blurb ? `${title} — ${clip(blurb, 72)}` : title}));
+  return titles.map((title) => ({detail: blurb ? `${title} — ${clip(blurb, 72)}` : title}));
 }
 
 function statusEntries(nodes) {
@@ -193,10 +193,8 @@ function statusEntries(nodes) {
     const note = usefulProse(plain(rows[index + 1]));
     const parsed = note ? mention(note) : undefined;
     const who = parsed?.author || author;
-    const topic = parsed?.topic || '';
+    const topic = parsed?.topic ?? note;
     entries.push({
-      short: who,
-      title: topic ? `${who} · ${clip(topic, 24)}` : who,
       detail: topic ? `${who}：${clip(topic, 80)}` : who,
     });
     if (parsed) index += 1;
@@ -217,14 +215,14 @@ function publishEntries(nodes) {
     const anchor = firstAnchor(node);
     const label = anchor && !related ? subject(anchor) : '';
     if (label && !xAuthor(hrefOf(anchor))) {
-      entries.push({title: label, short: clip(label, 18), detail: label});
+      entries.push({title: label, detail: label});
       continue;
     }
     const line = usefulProse(plain(node));
     if (line && !anchor) prose.push(line);
   }
   const blurb = prose[0] || '';
-  if (entries.length === 0 && blurb) return [{title: clip(blurb, 36), short: clip(blurb, 18), detail: clip(blurb, 80)}];
+  if (entries.length === 0 && blurb) return [{detail: clip(blurb, 80)}];
   return entries.map((entry) => ({...entry, detail: blurb ? `${entry.title} — ${clip(blurb, 72)}` : entry.detail}));
 }
 
@@ -238,16 +236,16 @@ function linkEntries(nodes) {
     const next = usefulProse(plain(rows[index + 1]));
     if (anchor && /^https?:\/\//i.test(plain(node)) && next && !firstAnchor(rows[index + 1])) {
       const host = hostLabel(hrefOf(anchor)) || subject(anchor);
-      entries.push({title: clip(next, 36), short: clip(next, 18), detail: host ? `${host} — ${clip(next, 80)}` : clip(next, 80)});
+      entries.push({title: clip(next, 36), detail: host ? `${host} — ${clip(next, 80)}` : clip(next, 80)});
       index += 1;
       continue;
     }
     if (anchor) {
       const label = subject(anchor);
-      if (label) entries.push({title: label, short: clip(label, 18), detail: label});
+      if (label) entries.push({title: label, detail: label});
     } else {
       const line = usefulProse(plain(node));
-      if (line) entries.push({title: clip(line, 36), short: clip(line, 18), detail: clip(line, 80)});
+      if (line) entries.push({title: clip(line, 36), detail: clip(line, 80)});
     }
   }
   const seen = new Set();
@@ -265,36 +263,28 @@ function entriesFor(section) {
   return linkEntries(section.nodes);
 }
 
-function eventShort(entry) {
-  return entry.short || entry.title;
-}
-
-function summarize(entries, fallback) {
-  const items = entries.filter((entry) => entry.title);
-  if (items.length === 0) return {title: fallback, detail: fallback};
-  const shorts = items.map((entry) => clip(eventShort(entry), 22));
-  let title = clip(items[0].title, 36);
-  if (items.length === 2 && `${shorts[0]} · ${shorts[1]}`.length <= 40) title = `${shorts[0]} · ${shorts[1]}`;
-  else if (items.length > 1) title = `${shorts[0]} 等 ${items.length} 项`;
-  const shown = items.slice(0, 8).map((entry) => entry.detail || entry.title);
+function agendaDetail(entries, fallback) {
+  const items = entries.map((entry) => entry.detail).filter(Boolean);
+  if (!items.length) return fallback;
+  const shown = items.slice(0, 8);
   const hidden = items.length - shown.length;
-  const detail = hidden > 0 ? `${shown.join('\n')}\n其余 ${hidden} 项` : shown.join('\n');
-  return {title, detail};
+  if (hidden) shown.push(`其余 ${hidden} 项`);
+  return shown.join('\n');
 }
 
 /** Read-only calendar events for the public timeline. Undated blocks are skipped. */
-export function buildTimelineAgenda(items) {
+export function buildTimelineAgenda(items, summaries) {
   const events = [];
   for (const item of Array.isArray(items) ? items : []) {
-    const match = String(item?.label || '').match(/(\d{4})-(\d{2})-(\d{2})/);
-    if (!match || !item?.id) continue;
+    const date = String(item?.label || '').match(/\d{4}-\d{2}-\d{2}/)?.[0];
+    if (!date || !item?.id) continue;
     const presentation = getTimelinePresentation({html: String(item.html || ''), label: String(item.label)});
-    const summary = summarize(sections(item.html).flatMap(entriesFor), presentation.label);
+    const groups = sections(item.html);
     events.push({
       id: String(item.id),
-      title: summary.title,
-      detail: summary.detail,
-      date: `${match[1]}-${match[2]}-${match[3]}`,
+      title: timelineDaySummary({title: date, html: item.html}, summaries, groups),
+      detail: agendaDetail(groups.flatMap(entriesFor), presentation.label),
+      date,
       kind: presentation.kind,
       color: colors[presentation.kind] || colors.note,
     });
@@ -323,20 +313,19 @@ function compactTopic(value) {
 }
 
 /** One subject per date. Authored summaries can disambiguate long or mixed entries. */
-export function timelineTocSummary({title, html}, summaries) {
+export function timelineDaySummary({title, html}, summaries, groups = undefined) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(title)) return '';
   const authored = summaries?.[title];
   if (typeof authored === 'string' && authored.trim()) return compactTopic(authored);
 
-  for (const {nodes} of sections(html)) {
+  for (const {nodes} of groups ?? sections(html)) {
     for (const node of nodes) {
       if (caption(node) === '关联阅读') break;
       if (['blockquote', 'pre', 'script', 'style'].includes(node.tagName)) continue;
       const anchor = firstAnchor(node);
       const href = hrefOf(anchor);
-      const line = usefulProse(caption(node))
-        .split(/https?:\/\//i)[0]
-        .replace(/^@\w+(?:（[^）]*）)?[：:\s]*/, '').trim();
+      const text = usefulProse(caption(node)).split(/https?:\/\//i)[0].trim();
+      const line = mention(text)?.topic ?? text;
       if (line && !/^\d{1,2}:\d{2}$/.test(line)) return compactTopic(line);
       if (xAuthor(href)) continue; // The following paragraph describes the post.
       const repo = githubRepo(href);
