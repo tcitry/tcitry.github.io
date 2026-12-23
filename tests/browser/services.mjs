@@ -602,7 +602,10 @@ try {
       assert.equal(notificationReads.at(-1), 'notification-comment', 'Comment notifications are marked read before navigation');
       await page.waitForFunction(() => document.activeElement?.id === 'comment-comment_initial');
       console.log(`Services workspace ${width}px: private consultation images, author management, personal lists, notification routing and comment deep links.`);
-    } finally {await context.close();}
+    } finally {
+      await context.unrouteAll({behavior: 'wait'});
+      await context.close();
+    }
   }
 
   for (const userId of ['fixture-a', 'fixture-author']) {
@@ -876,6 +879,8 @@ try {
     const overflow = await aiPage.evaluate(() => ({window: innerWidth, document: document.documentElement.scrollWidth}));
     assert.ok(overflow.document <= overflow.window, 'AI history and citations fit the 375px viewport');
     await aiPage.screenshot({path: join(tmpdir(), 'services-ai-375.png'), fullPage: true});
+    await aiPage.evaluate(() => window.__services.completeAi());
+    await ai.getByRole('button', {name: '停止生成', exact: true}).waitFor({state: 'hidden'});
     await composer.fill('账号 A 的 AI 私人草稿');
     await switchSession(aiPage, 'fixture-b', 'session-b');
     await ai.getByText('仅账号 B 的历史回答。', {exact: true}).waitFor();
@@ -907,7 +912,7 @@ try {
     await launcher.click();
     await tab(widgetPage, '我的').click();
     await widgetPage.getByRole('heading', {name: '登录后继续'}).waitFor();
-    assert.equal(await widgetPage.locator('.assistant-workspace__switcher').getByRole('radio').count(), 4, 'Anonymous navigation has four tabs plus the notification bell');
+    assert.equal(await widgetPage.locator('.assistant-workspace__switcher').getByRole('radio').count(), 5, 'Anonymous navigation has five tabs plus the notification bell');
     assert.equal(await notificationBell(widgetPage).count(), 1);
     assert.equal(await widgetPage.locator('[data-notification-unread]').count(), 0);
     assert.equal(await tab(widgetPage, '管理').count(), 0);
