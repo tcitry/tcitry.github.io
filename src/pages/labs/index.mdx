@@ -16,6 +16,7 @@ import {content} from '../../lib/site';
 export const demoDirectory = [
   ...[
     {source: 'docs/Frontend/UI/lovable-aura-webgl.mdx', id: '体验光球转场', name: 'Aura · 流光字标与光球', description: '看字标下沿晕开，切换三颗光球、单球和日出，暂停观察光晕。'},
+    {source: 'docs/Frontend/UI/lovable-aura-webgl.mdx', id: '在浏览器里只改光晕', name: 'Aura · 光晕半衰距离', description: '拖动活跃天数滑块，观察光晕宽度和能量上限。'},
     {source: 'docs/Frontend/React/base-ui-react-aria-comparison.mdx', id: '选择包管理器', name: '安装命令 Tabs', description: '切换 npm、pnpm 或 Bun，再复制当前命令。'},
     {source: 'docs/AI/Agents/mastra-agent-workflow-source-analysis.mdx', id: '源码阅读入口', name: 'Mastra 源码 FileTree', description: '展开 Agent 和 Workflow 文件入口，打开固定提交的源码。'},
   ].flatMap(({source, id, name, description}) => content.pages.filter(page => page.source === source && page.headings.some(heading => heading.slug === id)).map(page => ({
