@@ -1,0 +1,287 @@
+.stage {
+  position: relative;
+  isolation: isolate;
+  container-type: size;
+  width: 100%;
+  aspect-ratio: 1.39;
+  min-height: 410px;
+  overflow: hidden;
+  background: #000;
+  color: white;
+  border-radius: 20px;
+  user-select: none;
+  font:
+    500 16px/1.2 -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  touch-action: pan-y pinch-zoom;
+  margin: 1.25rem 0;
+}
+.stage:fullscreen {
+  width: 100vw;
+  height: 100dvh;
+  min-height: 0;
+  aspect-ratio: auto;
+  border-radius: 0;
+  margin: 0;
+}
+.stage canvas,
+.poster {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.stage[data-render="poster"] canvas {
+  visibility: hidden;
+}
+.poster {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  padding: 0 0 15cqh;
+  font: 1000 39cqw/1 sans-serif;
+  letter-spacing: -0.08em;
+  background: linear-gradient(
+    180deg,
+    #e78cf2 30%,
+    #687bfc 40%,
+    #fe506e 46%,
+    transparent 64%
+  );
+  background-clip: text;
+  color: transparent;
+}
+.stage:not([data-slide="0"]) .poster {
+  background: radial-gradient(
+    circle at 59% 53%,
+    #7c264e,
+    #ba1655 29%,
+    #ff8fba 30%,
+    #210621 42%,
+    #000 55%
+  );
+}
+.header,
+.footer,
+.copy,
+.brand,
+.dots,
+.nav,
+.stage button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.header {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  top: 4%;
+  justify-content: space-between;
+}
+.header > div {
+  width: 40px;
+  height: 40px;
+}
+.brand {
+  gap: 7px;
+  font-size: clamp(16px, 2.75cqw, 25px);
+  font-weight: 720;
+  letter-spacing: -0.04em;
+}
+.brand i {
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  background: radial-gradient(
+    at 28% 17%,
+    #ffb34d,
+    #ff4779 40%,
+    #8758ef 72%,
+    #446eff
+  );
+}
+.stage button {
+  margin: 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid #ffffff2b;
+  box-sizing: border-box;
+  cursor: pointer;
+  color: white;
+  background: #15151b73;
+  backdrop-filter: blur(12px);
+  border-radius: 100px;
+  appearance: none;
+  font: inherit;
+  outline-offset: 2px;
+  flex: none;
+  transition:
+    background 0.2s,
+    transform 0.2s;
+}
+.stage button:focus-visible,
+.stage:focus-visible {
+  outline: 2px solid #b8c9ff;
+}
+.stage button:hover {
+  background-color: #ffffff36;
+}
+.stage button:active {
+  transform: scale(0.94);
+}
+.stage button svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+  margin: 0;
+  flex: none;
+}
+.stage .icon {
+  width: 40px;
+  height: 40px;
+}
+.stage .reset {
+  height: 40px;
+  padding: 0 17px;
+  gap: 7px;
+  font-size: 14px;
+}
+.copy {
+  position: absolute;
+  inset: 0;
+  flex-direction: column;
+  gap: 1.5cqh;
+  pointer-events: none;
+  text-align: center;
+  font-size: clamp(15px, 3cqw, 38px);
+  font-weight: 540;
+  letter-spacing: -0.025em;
+}
+.copy strong {
+  font-size: min(10.4cqw, 16cqh);
+  letter-spacing: -0.06em;
+  line-height: 1.1;
+  color: inherit;
+  font-weight: 720;
+}
+.stage[data-slide="0"] .copy {
+  top: 37%;
+  font-size: clamp(16px, 2.7cqw, 30px);
+}
+.stage[data-slide="1"] .copy {
+  bottom: 43%;
+}
+.stage[data-slide="1"] strong {
+  font-size: min(8cqw, 11cqh);
+}
+.stage[data-slide="2"] .copy {
+  right: 52%;
+}
+.stage[data-slide="3"] .copy {
+  bottom: 22%;
+  text-shadow: 0 2px 18px #0009;
+}
+.stage[data-slide="3"] strong,
+.stage[data-slide="4"] strong {
+  font-size: min(16cqw, 24cqh);
+}
+.copy > * {
+  --reveal: clamp(0, (var(--aura-progress, 1) - var(--delay, 0.38)) * 2.6, 1);
+  opacity: var(--reveal);
+  transform: translateY(calc((1 - var(--reveal)) * 12px));
+  filter: blur(calc((1 - var(--reveal)) * 9px));
+}
+.copy > *:nth-child(2) {
+  --delay: 0.48;
+}
+.copy > *:nth-child(3) {
+  --delay: 0.58;
+}
+.footer {
+  position: absolute;
+  bottom: 4%;
+  left: 0;
+  right: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+.stage[data-slide="0"] .footer {
+  bottom: 15%;
+}
+.stage .begin {
+  font-weight: 600;
+  font-size: clamp(14px, 1.8cqw, 19px);
+  background: linear-gradient(#fff, #ddd);
+  color: #101010;
+  width: clamp(130px, 21cqw, 230px);
+  height: clamp(37px, 6.9cqh, 50px);
+}
+.stage .begin:hover {
+  background: white;
+  transform: scale(1.04);
+}
+.nav {
+  gap: 6px;
+}
+.stage .dot {
+  background: transparent;
+  backdrop-filter: none;
+  border: none;
+  width: 25px;
+  height: 26px;
+}
+.dot::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 10px;
+  background: #ffffff75;
+  transition:
+    width 0.35s,
+    background 0.35s;
+}
+.dot[aria-current]::after {
+  width: 20px;
+  background: white;
+  box-shadow: 0 0 6px #0002;
+}
+@container (aspect-ratio < 1) {
+  .stage[data-slide="2"] .copy {
+    right: 0;
+    bottom: 45%;
+  }
+  .copy strong {
+    font-size: 13cqw;
+  }
+  .stage[data-slide="1"] .copy {
+    bottom: 38%;
+  }
+  .stage[data-slide="1"] strong {
+    font-size: 12cqw;
+  }
+  .stage[data-slide="0"] .copy {
+    top: 29%;
+  }
+  .stage[data-slide="0"] .footer {
+    bottom: 19%;
+  }
+}
+@media (max-width: 600px) {
+  .stage {
+    aspect-ratio: 0.74;
+    min-height: 400px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage button,
+  .dot::after {
+    transition: none;
+  }
+}
