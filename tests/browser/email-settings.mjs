@@ -115,6 +115,29 @@ try {
   assert.equal(await page.locator('[data-slot="switch"]').filter({hasText: '新评论'}).count(), 0, 'non-admin does not see new comment switch');
 
   console.log('Email settings UI: native HeroUI switches render with track/thumb in the real assistant panel.');
+  const linkPage = await context.newPage();
+  const fixtureUrl = new URL('/tests/fixtures/services-ui.html', base).href;
+  await linkPage.goto(fixtureUrl + '?view=unsubscribe&anonymous=true&token=test-reader&category=commentReply');
+  await linkPage.getByText('已退订「评论回复」邮件。', {exact: true}).waitFor();
+  await linkPage.evaluate(() => window.__services.setEmailPreferences('fixture-a', {enabled: true, commentReply: true}));
+  await linkPage.locator('[data-slot="switch"][data-selected="true"]').filter({hasText: '评论回复'}).waitFor();
+  assert.equal(await linkPage.evaluate(() => window.__services.getState().writes.filter(
+    entry => entry.name === 'emailPreferences:unsubscribeByToken').length), 1, 'Reactive updates must not replay an unsubscribe');
+
+  await linkPage.setViewportSize({width: 390, height: 360});
+  await linkPage.goto(fixtureUrl + '?view=comments&anonymous=true&bookStyles=true#comment-email_reply');
+  const login = linkPage.getByRole('button', {name: '登录 / 注册', exact: true});
+  await login.waitFor();
+  await linkPage.waitForFunction(() => document.querySelector('.blog-comments__signin').getBoundingClientRect().bottom <= innerHeight + 1);
+  await linkPage.evaluate(() => {
+    const comments = window.__services.getState().comments;
+    comments.unshift({...comments[0], id: 'email_reply', parentId: comments[0].id, body: '邮件中的目标回复'});
+  });
+  await login.click();
+  await linkPage.waitForFunction(() => document.activeElement?.id === 'comment-email_reply');
+  assert.equal(new URL(linkPage.url()).hash, '#comment-email_reply');
+  assert.match(await linkPage.locator('#comment-email_reply').innerText(), /邮件中的目标回复/);
+  console.log('Email links: one unsubscribe write, guest prompt visible, login retains hash and focuses the reply.');
   await context.close();
   await browser.close();
 } finally {

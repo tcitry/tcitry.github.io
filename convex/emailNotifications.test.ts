@@ -66,12 +66,13 @@ async function sendReplyEmail(t: ReturnType<typeof setup>["t"], targetPathname: 
     });
   });
   await t.action(internal.emailNotifications.sendCommentReplyEmail, {notificationId});
-  return send.mock.calls[0][0];
+  return send.mock.calls[0]?.[0];
 }
 
 beforeEach(() => {
   vi.stubEnv("CONSULTATION_ADMIN_TOKEN_IDENTIFIER", `${issuer}|author`);
   vi.stubEnv("SITE_URL", "https://yindongliang.com");
+  vi.stubEnv("CONVEX_CLOUD_URL", "https://hushed-mallard-700.convex.cloud");
   vi.stubEnv("CONVEX_SITE_URL", "https://example.convex.site");
   send.mockReset().mockResolvedValue({status: "sent", messageId: "email_123"});
   vi.spyOn(providers, "getEmailProvider").mockReturnValue({send});
@@ -82,6 +83,37 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.useRealTimers();
+});
+
+describe("email link destinations", () => {
+  test("local development links use the frontend, one-click stays on Convex", async () => {
+    vi.stubEnv("CONVEX_CLOUD_URL", "https://example.convex.cloud");
+    vi.stubEnv("SITE_URL", "http://127.0.0.1:4321");
+    const mail = await sendReplyEmail(setup().t, pathname, "Example");
+    for (const body of [mail.html, mail.text]) {
+      expect(body).toContain(`http://127.0.0.1:4321${pathname}#comment-`);
+      expect(body).toContain("http://127.0.0.1:4321/email/unsubscribe/?token=token-alice");
+      expect(body).not.toContain("yindongliang.com");
+    }
+    expect(mail.headers["List-Unsubscribe"]).toContain("https://example.convex.site/email/unsubscribe?");
+  });
+
+  test.each(["", "https://yindongliang.com", "http://example.test", "http://127.0.0.1:4321.evil.test"])(
+    "development skips mail for an unsafe site URL %s", async value => {
+      vi.stubEnv("CONVEX_CLOUD_URL", "https://example.convex.cloud");
+      vi.stubEnv("SITE_URL", value);
+      const {t} = setup();
+      await sendReplyEmail(t, pathname, "Example");
+      expect(send).not.toHaveBeenCalled();
+      expect(await t.run(ctx => ctx.db.query("emailSendLog").unique())).toMatchObject({status: "skipped", reason: "invalid_site_url"});
+    },
+  );
+
+  test("production cannot use a local development link", async () => {
+    vi.stubEnv("SITE_URL", "http://127.0.0.1:4321");
+    const mail = await sendReplyEmail(setup().t, pathname, "Example");
+    expect(mail.html).toContain(`https://yindongliang.com${pathname}#comment-`);
+  });
 });
 
 describe("email preferences", () => {

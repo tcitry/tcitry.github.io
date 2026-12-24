@@ -28,7 +28,11 @@ if (view === 'panel') {
 if (params.get('anonymous') === 'true') {
   (window as unknown as {__readerAuth: {switchSession: (userId: null, sessionId: null) => void}}).__readerAuth.switchSession(null, null);
 }
-if (view === 'widget') {
+if (view === 'unsubscribe') {
+  void import('../../src/components/email/EmailUnsubscribe').then(({default: EmailUnsubscribe}) => {
+    createRoot(root).render(<EmailUnsubscribe />);
+  });
+} else if (view === 'widget') {
   // Exercise the real native launcher script and React mount through navigation.
   root.innerHTML = `<main><h1>公开文章测试</h1></main>
     <div class="blog-chat-widget" data-blog-chat-widget data-reader-pathname="/docs/services-fixture/" data-reader-title="公开文章测试">

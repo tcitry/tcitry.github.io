@@ -7,14 +7,19 @@ export const EMAIL_THROTTLE_MS = 10 * 60 * 1000;
 export const DEFAULT_SITE_URL = "https://yindongliang.com";
 
 export function siteUrl() {
+  // Match the production deployment guard used by IndexNow. Never put a
+  // development unsubscribe token into a link to the live site.
+  if (env.CONVEX_CLOUD_URL === "https://hushed-mallard-700.convex.cloud") return DEFAULT_SITE_URL;
   const value = env.SITE_URL?.trim();
-  if (!value) return DEFAULT_SITE_URL;
+  if (!value) return null;
+  if (value === "http://127.0.0.1:4321") return value;
   try {
     const url = new URL(value);
-    if (url.protocol !== "https:" || !url.hostname) return DEFAULT_SITE_URL;
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    if (/^(www\.)?yindongliang\.com\.?$/.test(url.hostname)) return null;
     return url.origin;
   } catch {
-    return DEFAULT_SITE_URL;
+    return null;
   }
 }
 

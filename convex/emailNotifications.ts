@@ -74,6 +74,7 @@ export const prepareCommentReplyEmail = internalMutation({
     const title = publicArticleTitle(reply.pathname) ?? articleTitleFromPath(reply.pathname);
     const excerpt = markdownExcerpt(reply.body);
     const origin = siteUrl();
+    if (!origin) return skip("invalid_site_url");
     const commentUrl = `${origin}${reply.pathname}#comment-${reply._id}`;
     const unsubscribeUrl = `${origin}/email/unsubscribe/?token=${encodeURIComponent(prefs.unsubscribeToken)}`;
     const oneClick = new URL("/email/unsubscribe", env.CONVEX_SITE_URL);
