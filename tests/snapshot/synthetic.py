@@ -1,0 +1,62 @@
+"""Generate Convex-shaped exports from constants only. Do not accept user rows."""
+import base64
+import hashlib
+import io
+import json
+import zipfile
+
+
+def lines(items):
+    return ''.join(json.dumps(item, ensure_ascii=False) + '\n' for item in items)
+
+
+def snapshot_bytes(declared, final=False):
+    result = io.BytesIO()
+    base = dict(_creationTime=1700000000123.875, updatedAt=123, owner='fixture|a',
+                title='Example', pathname='/fixture/')
+    common = dict(_id='same', **base)
+    comment = dict(_id='reply', _creationTime=13.25, owner='fixture|a', pathname='/fixture/',
+                   createdAt=13, authorName='Test author', body='Synthetic', likeCount=0)
+    if final:
+        comment.update(deletedAt=17, body='', authorName='')
+    # Distinct namespaces reuse an ID. The private note changes with no updatedAt change.
+    child = dict(_id='child', _creationTime=14.25, owner='fixture|a', pathname='/fixture/',
+                 createdAt=14, authorName='Other', body='Pinned', parentId='reply', imageIds=['photo'])
+    gif = base64.b64decode('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==')
+    records = {
+        ('root', 'bookmarks'): [dict(common, _id='new')] if final else [common],
+        ('root', 'privateNotes'): [dict(common, note=('重' * 50000) + ('乙' if final else '甲'))],
+        ('root', 'comments'): [child, comment],
+        ('root', 'commentImages'): [dict(_id='photo', _creationTime=14.5, owner='fixture|a',
+            storageId='file', size=len(gif), contentType='image/gif', purpose='comment',
+            commentId='child', createdAt=14)],
+        ('rateLimiter', 'rateLimits'): [dict(_id='same', _creationTime=12.125, value=0.75,
+                                             name='read', key='fixture|a', ts=123, shard=0)],
+    }
+    with zipfile.ZipFile(result, 'w', zipfile.ZIP_DEFLATED) as z:
+        def put(name, body):
+            # Stable timestamps make it possible to replay an identical package.
+            z.writestr(zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0)), body,
+                       compress_type=zipfile.ZIP_DEFLATED)
+
+        put('README.md', 'Isolated synthetic snapshot\n')
+        for group, tables in declared.items():
+            prefix = '' if group == 'root' else '_components/' + group + '/'
+            put(prefix + '_tables/documents.jsonl',
+                lines(dict(name=t, id=10001 + i) for i, t in enumerate(tables)))
+            for name in tables:
+                put(prefix + name + '/documents.jsonl', lines(records.get((group, name), [])))
+                put(prefix + name + '/generated_schema.jsonl', '"uniform"\n')
+            files = []
+            if group in ('root', 'agent'):
+                for obj in (['file', 'late'] if final else ['file', 'early']):
+                    content = (group + obj).encode() + b'\x00\xff'
+                    image = group == 'root' and obj == 'file'
+                    if image:
+                        content = gif
+                    files.append(dict(_id=obj, _creationTime=101.125, size=len(content),
+                                      internalId='dummy-' + obj, contentType='image/gif' if image else None,
+                                      sha256=base64.b64encode(hashlib.sha256(content).digest()).decode()))
+                    put(prefix + '_storage/' + obj + '.bin', content)
+            put(prefix + '_storage/documents.jsonl', lines(files))
+    return result.getvalue()
