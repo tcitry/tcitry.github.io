@@ -21,6 +21,9 @@ const bundle = await build({
       build.onResolve({filter: /^convex(\/.*)?$/}, () => ({path: 'convex', namespace: 'convex-ui-fixture'}));
       build.onLoad({filter: /.*/, namespace: 'convex-ui-fixture'}, () => ({contents: `
         export function useQuery() { return undefined; }
+        export function useMutation() {
+          return async () => { throw new Error('Unexpected write in anonymous Clerk fixture'); };
+        }
         export function useConvexAuth() { return {isAuthenticated: false, isLoading: false}; }
         export function ConvexProviderWithClerk({children}) { return children; }
         export class ConvexReactClient { close() { return Promise.resolve(); } }
