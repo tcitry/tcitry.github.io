@@ -9,6 +9,10 @@
   },
   "scripts": {
     "setup": "node scripts/setup.mjs",
+    "migration:audit": "node scripts/cloudflare-source-audit.mjs",
+    "migration:env": "node scripts/cloudflare-environment.mjs",
+    "migration:check": "node scripts/check-cloudflare-backend.mjs",
+    "migration:test": "node --test tests/cloudflare-*.test.mjs && npm run migration:check",
     "theme:verify": "node scripts/theme-package.mjs",
     "prepare:content": "node scripts/prepare-content.mjs && node scripts/export-ai-search.mjs",
     "prepare:assets": "node scripts/prepare-assets.mjs",
