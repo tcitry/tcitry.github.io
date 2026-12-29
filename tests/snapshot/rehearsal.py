@@ -7,16 +7,29 @@ from tempfile import TemporaryDirectory
 here = Path(__file__).resolve().parent
 sys.path[:0] = [str(here.parents[1] / 'scripts' / 'snapshot'), str(here)]
 from archive import Archive, compare, sha
-from protected import run_tool, seal, unseal
+from capture import publish
+from protected import run_tool, unseal
+from verify import load_manifest
 from synthetic import snapshot_bytes
 
 
-def recovered(data, name):
+def recovered(data, declared, phase):
     with TemporaryDirectory() as tmp:
         pair = run_tool(['age-keygen'], b'')
-        recipient = run_tool(['age-keygen', '-y'], pair).decode('ascii').strip()
         identity, = [line for line in pair.splitlines() if line.startswith(b'AGE-SECRET-KEY-')]
-        path, digest = seal(data, recipient, Path(tmp).resolve(), name)
+        directory = Path(tmp).resolve()
+        stamp = '179000000000000000' + phase[-1]
+        batch = phase + '-' + stamp
+        publish(data, declared, directory, identity + b'\n', phase, stamp, 'a' * 64)
+        receipt = json.loads((directory / (batch + '.receipt')).read_bytes())
+        meta = load_manifest(directory / (batch + '.json'), receipt['manifestHash'])
+        path, digest = directory / (batch + '.zip.age'), meta['ciphertext']
+        portable = directory / (batch + '.jsonl.age')
+        raw = unseal(portable, identity + b'\n', (directory / (batch + '.jsonl.sha256')).read_text())
+        items = [json.loads(line) for line in raw.splitlines()]
+        assert items[0]['counts'] == receipt['summary']
+        assert sum(item['kind'] == 'file' for item in items) == receipt['summary']['files']
+        assert sum(item['kind'] == 'row' for item in items) == receipt['summary']['rows']
         expected = sha(data)
         restored = unseal(path, identity + b'\n', digest)
         if sha(restored) != expected:
@@ -38,7 +51,7 @@ def recovered(data, name):
 def fixture(declared, final, encrypted):
     data = snapshot_bytes(declared, final)
     name = 'example-s1' if final else 'example-s0'
-    return Archive(recovered(data, name) if encrypted else data, declared, name)
+    return Archive(recovered(data, declared, 's1' if final else 's0') if encrypted else data, declared, name)
 
 
 def payload(archive):

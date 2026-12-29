@@ -23,6 +23,8 @@ npm run migration:snapshot -- --encrypted-rehearsal
 
 在授权的隔离环境核对来源、部署凭据目标、锁定的 CLI 版本和包含组件的表清单。使用项目安装的 [Convex CLI 导出命令](https://docs.convex.dev/cli/overview)并显式指定部署配置、`--include-file-storage` 和 `--path`。将输出目录设在临时加密卷中。导出目录模式得到的纳秒时间戳全程作为字符串保存。先用专用公钥封存原 ZIP，另存两层摘要与结构清单，再从受控密钥库恢复并与原包逐字节比较。核验失败时保留受限密文，停止放行。卸载临时卷，确保没有明文副本留在项目、日志或普通预览中。
 
+在获得对应阶段的导出授权后，受控启动程序调用 `python3 -IB scripts/snapshot/capture.py --production-read-only`。通过标准输入第一行提供 JSON 对象，含空的加密卷工作目录 `directory`、卷外独立私有归档目录 `vault`、阶段 `phase` 和可信来源摘要 `deployment`。下一行由密钥库直接传入单个原生 age 身份。程序校验站点固定的生产 URL、部署密钥、锁文件和实际 CLI，再向加密卷导出 ZIP。加密原包和 JSONL 都复读成功后才生成可用的清单。JSONL 逐行保留表号、原始结构说明、记录和附件字节。将回执中的清单摘要另外保存在可信位置，不能仅靠同目录回执判定来源可信。无论结果如何，启动程序都要卸载临时卷。
+
 快照不包含[部署配置和调度任务](https://docs.convex.dev/database/backup-restore)。另外运行 `npm run --silent migration:audit -- --production-read-only`，只在受限环境核对三组文件与调度状态。一次清点不能代替最终排空。旧系统继续写入期间的基线仅用于验证工具。正式 S0 和停写后的 S1 都需要重新导出。
 
 离线程序 `python3 -IB scripts/snapshot/verify.py` 支持 `inventory`、`plan`、`apply`、`verify`、`restore`。由本机受控启动程序通过标准输入管道提供第一行 JSON 数组，每项指定清单的绝对 `path` 和通过独立可信记录取得的 `sha256`，后续行从安全存储传入单个原生 age 身份。不要在参数、终端、Git、CI 或 issue 中放置私钥或真实路径。输出仅含数量。清单和密文置于代码库外，仅所有者可访问，目录 0700、文件 0600。
