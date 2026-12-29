@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildBackendConfig, createLocalRegistry, assertBackendConfig } from './cloudflare-environment.mjs';
+import { verifySessions } from '../tests/fixtures/cloudflare-session.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const generated = join(root, '.generated');
@@ -112,10 +113,12 @@ try {
     const upgraded = join(dir, 'upgrade.ts');
     await writeFile(upgraded, `
       import backend from '../../worker/backend.ts';
+      import { exerciseOperation } from '../../tests/fixtures/cloudflare-operation.ts';
       export { RealtimeRoom, ChatSession } from '../../worker/backend.ts';
       export default { ...backend, async fetch(request, env) {
         // Only the synthetic upgrade build exposes this local queue probe.
         if (new URL(request.url).pathname === '/test-queue') {
+          await exerciseOperation(env.DB);
           let retries = 0;
           await backend.queue({ messages: [{}], retryAll() { retries++; } });
           return new Response(String(retries));
@@ -133,9 +136,14 @@ try {
     await updateDev({ configPath });
     await verifyPersistence(true);
     assert.equal(await (await harness.getWorker(registry.dev.worker).fetch('/test-queue')).text(), '1');
+    for (const stage of ['preview', 'production']) {
+      const { DB } = await harness.getWorker(registry[stage].worker).getEnv();
+      assert.equal(await DB.prepare('SELECT count(*) AS n FROM outbox').first('n'), 0);
+    }
     await updateDev(workers[0]);
     await verifyPersistence(false);
     assert.equal((await harness.getWorker(registry.dev.worker).fetch('/test-queue')).status, 404);
+    await verifySessions(harness, workers, registry, dir);
     console.log('Isolated backend checks passed for all three simulated environments.');
   } finally {
     await harness.close();

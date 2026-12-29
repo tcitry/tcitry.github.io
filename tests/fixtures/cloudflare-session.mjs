@@ -1,0 +1,94 @@
+import { generateKeyPairSync, sign } from 'node:crypto';
+import assert from 'node:assert/strict';
+
+function tokens(issuer, origin) {
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const encode = obj => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  // Session category in the pinned Clerk SDK. The SDK rejects generic JWTs.
+  const header = encode({ alg: 'RS256', typ: 'JWT', kid: 'test_key', cat: 'cl_B7d4PD111AAA' });
+  return {
+    key: publicKey.export({ type: 'spki', format: 'pem' }),
+    sign(changes = {}) {
+      const now = Math.floor(Date.now() / 1000);
+      const payload = encode({ v: 2, sub: 'memberA', sid: 'synthetic-session', iss: issuer,
+        azp: origin, iat: now - 1, nbf: now - 2, exp: now + 60, aud: 'blog-api-dev',
+        sts: 'active', pla: 'u:pro', ...changes });
+      const input = header + '.' + payload;
+      return input + '.' + sign('RSA-SHA256', Buffer.from(input), privateKey).toString('base64url');
+    },
+  };
+}
+
+// Exercise the bundled Worker, its actual Clerk SDK and D1 in workerd.
+// Keys are generated per run and exist only for this local harness.
+export async function verifySessions(harness, workers, registry, dir) {
+  const origin = 'https://dev.blog.invalid';
+  const issuer = registry.dev.clerkIssuer;
+  const fixture = tokens(issuer, origin);
+  const admin = issuer + '|author';
+  const vars = { BACKEND_READS_ENABLED: 'true', SITE_ORIGIN: origin, CLERK_JWT_KEY: fixture.key,
+    CLERK_PRO_PLAN_SLUG: 'pro', CONSULTATION_ADMIN_TOKEN_IDENTIFIER: admin };
+  const dev = () => harness.getWorker(registry.dev.worker);
+  const path = '/api/v1/me/membership';
+  assert.equal((await dev().fetch(origin + path)).status, 404);
+  const { DB } = await dev().getEnv();
+  for (const subject of ['memberA', 'memberB', 'author']) {
+    await DB.prepare("INSERT INTO identity_map VALUES (?, ?, ?, 'import', 0)")
+      .bind(issuer, subject, issuer + '|' + subject).run();
+  }
+  await DB.prepare("INSERT INTO legacy_identities VALUES ('github:user:123', 'github')").run();
+  await DB.prepare("INSERT INTO legacy_identities VALUES (?, 'unresolved')").bind(issuer + '|pending').run();
+  await assert.rejects(DB.prepare("INSERT INTO identity_map VALUES (?, 'pending', ?, 'import', 0)")
+    .bind(issuer, issuer + '|pending').run(), /IDENTITY_CONFLICT/);
+  await assert.rejects(DB.prepare("INSERT OR REPLACE INTO identity_map VALUES (?, 'author', ?, 'import', 0)")
+    .bind(issuer, admin).run(), /IDENTITY_CONFLICT/);
+  const change = overrides => harness.update({ root: dir,
+    workers: [{ ...workers[0], vars: { ...vars, ...overrides } }, ...workers.slice(1)] });
+  await change({});
+  async function call(claims, expected, options = {}) {
+    const token = options.token ?? fixture.sign(claims);
+    const response = await dev().fetch(origin + (options.path ?? path), {
+      headers: { ...(token && { authorization: 'Bearer ' + token }), ...options.headers },
+    });
+    const body = await response.text();
+    assert.equal(response.status, expected, 'Unexpected session result: ' + response.status + ' ' + body);
+    assert.match(response.headers.get('cache-control'), /private, no-store/);
+    assert.doesNotMatch(body, /memberA|memberB|synthetic-session|author|https:|\bsub\b|\bsid\b/);
+    return JSON.parse(body);
+  }
+  const base = { isAdmin: false, consultationsReady: true, validUntil: null, configured: true };
+  for (const pla of ['u:pro', 'ou:pro', 'uo:pro', 'o:free, u:pro']) {
+    assert.deepEqual(await call({ pla }, 200), { ...base, isPro: true });
+  }
+  for (const pla of ['o:pro', 'u:free', 'u:professional']) {
+    assert.deepEqual(await call({ sub:'memberB', pla, isPro:true, role:'admin',
+      publicMetadata:{ isPro:true } }, 200), { ...base, isPro: false });
+  }
+  const role = '/api/v1/me/consultation-role';
+  assert.deepEqual(await call({ sub:'author', pla:undefined }, 200, { path:role }), { isAdmin:true, ready:true });
+  assert.deepEqual(await call({ sub:'memberB', pla:'u:free' }, 200, { path:role }), { isAdmin:false, ready:true });
+  for (const pla of ['', 'u:pro,o:', 'invalid', undefined]) {
+    assert.equal((await call({ pla }, 503)).code, 'CLAIMS_UNAVAILABLE');
+  }
+  for (const invalid of [{ exp:1 }, { iat:4102444800 }, { nbf:4102444800 }, { sid:'' }, { sts:'pending' },
+    { v:1 }, { aud:'convex' }, { aud:['convex','blog-api-dev'] }, { aud:undefined }, { azp:undefined },
+    { azp:'https://other.invalid' }, { iss:registry.preview.clerkIssuer }, { sub:'github:user:123' }]) {
+    await call(invalid, 401);
+  }
+  await call({}, 401, { token:'' });
+  await call({}, 401, { token:tokens(issuer, origin).sign() });
+  await call({ sub:'pending' }, 403);
+  await call({ sub:'unmapped' }, 403);
+  await call({}, 403, { headers:{ origin:'https://other.invalid' } });
+  await call({}, 403, { headers:{ 'sec-fetch-site':'cross-site' } });
+  await call({}, 404, { path:path + '?token=synthetic-only' });
+  await change({ CLERK_PRO_PLAN_SLUG:'', CONSULTATION_ADMIN_TOKEN_IDENTIFIER:'' });
+  assert.deepEqual(await call({}, 200), { ...base, configured:false, consultationsReady:false, isPro:false });
+  await change({ CLERK_JWT_KEY:'' });
+  await call({}, 503);
+  const logs = JSON.stringify(harness.getLogs());
+  assert.doesNotMatch(logs, /memberA|memberB|synthetic-session|Bearer |eyJhbGci|synthetic-only/);
+  await harness.update({ root:dir, workers });
+  assert.equal((await dev().fetch(origin + path)).status, 404);
+  console.log('Isolated Clerk verification and identity mapping passed.');
+}

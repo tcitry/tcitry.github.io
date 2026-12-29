@@ -9,5 +9,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["./backend.ts", "../.generated/backend-types.d.ts"]
+  "include": ["./backend.ts", "./lib/**/*.ts", "./probes/**/*.ts", "../tests/fixtures/cloudflare-operation.ts", "../.generated/backend-types.d.ts"]
 }
