@@ -1,11 +1,8 @@
+import {api, useReaderIdentity, useReaderClerk, useReaderAuth, useReaderQuery, useReaderMutation, useReaderRetry} from './reader-hooks';
 import {useState} from 'react';
-import {useAuth, useClerk} from '@clerk/react';
 import {Bookmark, BookmarkFill} from '@gravity-ui/icons';
 import {Button, Spinner, Tooltip} from '@heroui/react';
-import {useConvexAuth, useMutation, useQuery} from 'convex/react';
-import {api} from '../../../convex/_generated/api';
 import {openClerkSignIn} from '../auth/clerk-signin';
-import {useRefreshConvexToken} from '../auth/convex-token-refresh';
 import {
   AUTH_SYNC_UNAVAILABLE_SHORT,
   bookmarkAuthPresentation,
@@ -19,15 +16,15 @@ export default function BookmarkButton({pathname, title, tooltipContainer, descr
   pathname: string; title: string; tooltipContainer: HTMLElement | null; describedBy?: string;
   onAuthRetry?: () => void; unavailableNotice?: boolean;
 }) {
-  const {isLoaded, userId} = useAuth();
-  const clerk = useClerk();
-  const {isAuthenticated, isLoading} = useConvexAuth();
-  const refreshConvexToken = useRefreshConvexToken();
-  const page = useQuery(api.reader.getPage, isAuthenticated ? {pathname} : 'skip');
-  const setBookmark = useMutation(api.reader.setBookmark);
+  const {isLoaded, userId} = useReaderIdentity();
+  const clerk = useReaderClerk();
+  const {isAuthenticated, isLoading} = useReaderAuth();
+  const refreshConvexToken = useReaderRetry();
+  const {data: page, failed, retry} = useReaderQuery(api.reader.getPage, isAuthenticated ? {pathname} : 'skip');
+  const setBookmark = useReaderMutation(api.reader.setBookmark);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const authState = convexAuthControlState({userId, isLoaded, isAuthenticated, isLoading});
+  const authState = failed ? 'unavailable' : convexAuthControlState({userId, isLoaded, isAuthenticated, isLoading});
   const waitingForPage = authState === 'ready' && !page;
   const presentation = bookmarkAuthPresentation(waitingForPage ? 'connecting' : authState, Boolean(page?.bookmarked));
   const loading = presentation.disabled;
@@ -36,7 +33,8 @@ export default function BookmarkButton({pathname, title, tooltipContainer, descr
     if (authState === 'connecting') return;
     if (authState === 'anonymous') {openClerkSignIn(clerk); return;}
     if (authState === 'unavailable') {
-      if (onAuthRetry) onAuthRetry();
+      if (failed) retry();
+      else if (onAuthRetry) onAuthRetry();
       else retryConvexAuth(refreshConvexToken);
       return;
     }

@@ -1,6 +1,7 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { verifyBookmarkPilot } from './cloudflare-bookmark-pilot.mjs';
+import { verifyReaderPilot } from './cloudflare-reader-pilot.mjs';
 
 function tokens(issuer, origin) {
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -88,6 +89,7 @@ export async function verifySessions(harness, workers, registry, dir) {
   await change({ CLERK_JWT_KEY:'' });
   await call({}, 503);
   await verifyBookmarkPilot({ change, dev, origin, fixture });
+  await verifyReaderPilot({ change, dev, origin, fixture });
   // Simulate a development Worker pointing at the wrong isolated binding.
   await harness.update({ root: dir, workers: [workers[0], { ...workers[1], vars: {
     ...vars, APP_ENV: 'dev', BACKEND_WRITES_ENABLED: 'true', BOOKMARK_PILOT: 'isolated-v1',

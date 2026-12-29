@@ -11,6 +11,7 @@ import { declared } from './cloudflare-source-audit.mjs';
 import { stageSnapshot } from './snapshot/stage.mjs';
 import { stageObjects } from './snapshot/objects.mjs';
 import { restoreApplication } from './snapshot/restore.mjs';
+import { localRecovery } from './snapshot/local.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const mode = process.argv[2];
@@ -58,6 +59,31 @@ async function check({ DB, FILES }, input, verifyOnly) {
 
 let server;
 try {
+  const payload = value => ({ ...value, issuer: 'https://issuer.invalid' });
+  for (const input of [before, after]) {
+    const isolated = await mkdtemp(join(dir, 'independent-'));
+    const restored = await localRecovery(isolated, payload(input), false);
+    assert.equal(restored.active, 1);
+    assert.equal(restored.limits, 1);
+    assert.equal(restored.files.files, input.summary.files);
+    assert.equal(restored.files.bytes, input.summary.fileBytes);
+    assert.equal(restored.application.rows, 10);
+    assert.equal(restored.underline, 1);
+    for (const table of ['bookmarks', 'readingMarks', 'readingProgress', 'textAnnotations', 'privateNotes']) {
+      assert.ok(restored.tables['root.' + table].restored > 0);
+    }
+    assert.deepEqual(restored.effects, { outbox: 0, charges: 0, receipts: 0 });
+    assert.equal(restored.quarantined, 0);
+    for (const [name, expected] of Object.entries(input.summary.tables)) {
+      assert.deepEqual(restored.tables[name], { source: expected.count, restored: expected.count,
+        missing: 0, extra: 0, changed: 0 });
+    }
+    assert.deepEqual(await localRecovery(isolated, payload(input), false), restored);
+    assert.deepEqual(await localRecovery(isolated, payload(input), true), restored);
+    await assert.rejects(localRecovery(isolated, { ...payload(input), issuer: 'https://other.invalid' }, true),
+      /UNRESOLVED_IDENTITY/);
+    await assert.rejects(localRecovery(isolated, payload(input === before ? after : before), true));
+  }
   const { createTestHarness } = await import('wrangler');
   await writeFile(join(dir, 'isolated.mjs'), 'export default {fetch(){return new Response(null,{status:404})}}');
   const workers = [];
@@ -101,7 +127,7 @@ try {
       attachments.set(id, { object_key: 'snapshot/' + snapshot.batch + '/' + digest, sha256: file.digest });
     }
     application = await restoreApplication(APP, snapshot, { attachments });
-    assert.deepEqual(application, { rows: 5, tables: 19 });
+    assert.deepEqual(application, { rows: 10, tables: 19 });
     assert.deepEqual(await restoreApplication(APP, snapshot, { attachments, verifyOnly: true }), application);
     await assert.rejects(restoreApplication(APP, snapshot, { attachments }), /NOT_ISOLATED/);
     assert.equal((await APP.prepare('SELECT count(*) AS n FROM outbox').first()).n, 0);

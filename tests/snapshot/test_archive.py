@@ -66,12 +66,12 @@ class ArchiveTest(unittest.TestCase):
         for empty in ("agent.threads", "rateLimiter._storage"):
             self.assertEqual(summary["tables"][empty], {"count": 0, "digest": digest(b"")})
         self.assertEqual(len(summary["tables"]), 9)
-        for secret in ("fixture|a", "Synthetic", "dummy-file", "重", "reply", "/fixture/"):
+        for secret in ("https://issuer.invalid|user_a", "Synthetic", "dummy-file", "重", "reply", "/fixture/"):
             self.assertNotIn(secret, canonical(summary))
 
     def test_single_row_digest_includes_the_qualified_document_key(self):
         archive = Archive(self.s0, DECLARED, "s0")
-        record = (b'{"_creationTime":1700000000123.875,"_id":"same","owner":"fixture|a",'
+        record = (b'{"_creationTime":1700000000123.875,"_id":"same","owner":"https://issuer.invalid|user_a",'
                   b'"pathname":"/fixture/","title":"Example","updatedAt":123}')
         row_hash = digest(record)
         self.assertEqual(archive.hashes[BOOKMARK], row_hash)

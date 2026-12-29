@@ -12,26 +12,33 @@ def lines(items):
 
 def snapshot_bytes(declared, final=False):
     result = io.BytesIO()
-    base = dict(_creationTime=1700000000123.875, updatedAt=123, owner='fixture|a',
+    base = dict(_creationTime=1700000000123.875, updatedAt=123, owner='https://issuer.invalid|user_a',
                 title='Example', pathname='/fixture/')
     common = dict(_id='same', **base)
-    comment = dict(_id='reply', _creationTime=13.25, owner='fixture|a', pathname='/fixture/',
+    comment = dict(_id='reply', _creationTime=13.25, owner='https://issuer.invalid|user_a', pathname='/fixture/',
                    createdAt=13, authorName='Test author', body='Synthetic', likeCount=0)
     if final:
         comment.update(deletedAt=17, body='', authorName='')
     # Distinct namespaces reuse an ID. The private note changes with no updatedAt change.
-    child = dict(_id='child', _creationTime=14.25, owner='fixture|a', pathname='/fixture/',
+    child = dict(_id='child', _creationTime=14.25, owner='https://issuer.invalid|user_a', pathname='/fixture/',
                  createdAt=14, authorName='Other', body='Pinned', parentId='reply', imageIds=['photo'])
     gif = base64.b64decode('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==')
     records = {
         ('root', 'bookmarks'): [dict(common, _id='new')] if final else [common],
+        ('root', 'readingMarks'): [dict(common, status='studied')],
+        ('root', 'readingProgress'): [dict(common, progress=0.375)],
+        ('root', 'textAnnotations'): [
+            dict(common, _id=kind, type=kind, quote='中文选区\n跨段', prefix='前', suffix='后',
+                 createdAt=120, **({'note': '旧笔记'} if kind == 'note' else {}))
+            for kind in ('highlight', 'note', 'underline')
+        ],
         ('root', 'privateNotes'): [dict(common, note=('重' * 50000) + ('乙' if final else '甲'))],
         ('root', 'comments'): [child, comment],
-        ('root', 'commentImages'): [dict(_id='photo', _creationTime=14.5, owner='fixture|a',
+        ('root', 'commentImages'): [dict(_id='photo', _creationTime=14.5, owner='https://issuer.invalid|user_a',
             storageId='file', size=len(gif), contentType='image/gif', purpose='comment',
             commentId='child', createdAt=14)],
         ('rateLimiter', 'rateLimits'): [dict(_id='same', _creationTime=12.125, value=0.75,
-                                             name='read', key='fixture|a', ts=123, shard=0)],
+                                             name='readerWrites', key='https://issuer.invalid|user_a', ts=123, shard=0)],
     }
     with zipfile.ZipFile(result, 'w', zipfile.ZIP_DEFLATED) as z:
         def put(name, body):

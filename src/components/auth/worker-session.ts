@@ -8,6 +8,8 @@ type SessionProvider = {
   getToken: (options: { skipCache: boolean }) => Promise<string | null>;
 };
 type AccountRead = 'membership' | 'consultation-role';
+const readerActions = ['getReadingMark', 'setReadingMark', 'clearReadingMark', 'listReadingMarks',
+  'listPageTextAnnotations', 'listTextAnnotations', 'createTextAnnotation', 'deleteTextAnnotation'] as const;
 
 export function createWorkerSession(provider: SessionProvider, fetcher: typeof fetch = fetch) {
   const initial = provider.current();
@@ -118,7 +120,27 @@ export function createWorkerSession(provider: SessionProvider, fetcher: typeof f
     if (!response.body) throw Error('UNAVAILABLE');
     return response.body;
   }
-  return { read, bookmark, bookmarkEvents, close, onClose, signal: controller.signal };
+  async function reader(operation: typeof readerActions[number], args: object, signal: AbortSignal) {
+    if (!readerActions.includes(operation)) throw Error('UNKNOWN_VIEW');
+    return json('/api/v1/reader/' + operation, AbortSignal.any([controller.signal, signal]), JSON.stringify(args));
+  }
+  async function readerEvents(signal: AbortSignal, pathname?: string) {
+    const combined = AbortSignal.any([controller.signal, signal]);
+    const body = pathname === undefined ? undefined : JSON.stringify({ pathname });
+    const response = await request('/api/v1/reader/events', combined, body, true);
+    if (!response.body) throw Error('UNAVAILABLE');
+    return response.body;
+  }
+  // A tab may restore a selection after reload, but must not persist either
+  // Clerk identifier or a token. This digest is only a local equality key.
+  async function readerDraftScope() {
+    checkSession();
+    const input = new TextEncoder().encode(JSON.stringify(['reader-draft-v1', userId, sessionId]));
+    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', input));
+    checkSession();
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  }
+  return { read, bookmark, bookmarkEvents, reader, readerEvents, readerDraftScope, close, onClose, signal: controller.signal };
 }
 
 type ClerkClient = Pick<BrowserClerk, 'session' | 'user' | 'addListener'>;

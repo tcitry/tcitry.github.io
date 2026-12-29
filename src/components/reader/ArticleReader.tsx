@@ -1,6 +1,5 @@
+import {api, useReaderAuth, useReaderQuery} from './reader-hooks';
 import {useId, useState} from 'react';
-import {useConvexAuth, useQuery} from 'convex/react';
-import {api} from '../../../convex/_generated/api';
 import surface from '../demos/DemoSurface.module.css';
 import styles from './ReaderPanel.module.css';
 import BookmarkButton from './BookmarkButton';
@@ -13,8 +12,8 @@ interface ArticleReaderProps {
 }
 
 export default function ArticleReader({pathname, title}: ArticleReaderProps) {
-  const {isAuthenticated} = useConvexAuth();
-  const page = useQuery(api.reader.getPage, isAuthenticated ? {pathname} : 'skip');
+  const {isAuthenticated} = useReaderAuth();
+  const {data: page} = useReaderQuery(api.reader.getPage, isAuthenticated ? {pathname} : 'skip');
   const [tooltipContainer, setTooltipContainer] = useState<HTMLElement | null>(null);
   const titleId = useId();
 
