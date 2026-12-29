@@ -45,7 +45,7 @@ npm run migration:env -- dev --local --archive --check
 
 [首个 D1 迁移](../migrations/0001_environment.sql)只创建环境标记表和保护触发器。表初始为空，应用发布不会自动写入环境。管理员核对目标资源后才能登记一次。发现环境错误时应纠正绑定，不能改写标记。
 
-[独立 Worker](../worker/backend.ts) 默认只接受不带查询串的 `GET` 或 `HEAD /api/v1/health`。数据库标记与 `APP_ENV` 相同且开关符合预期时返回 200，缺少标记、环境不符或开关异常均返回 503。仅非生产测试能额外打开[两项账户只读接口](cloudflare-identity.md)。其余业务入口返回 404，队列不确认未执行的任务，定时器不执行后台操作。健康检查通过只证明环境标记与开关匹配。
+[独立 Worker](../worker/backend.ts) 默认只接受不带查询串的 `GET` 或 `HEAD /api/v1/health`。数据库标记与 `APP_ENV` 相同且开关符合预期时返回 200，缺少标记、环境不符或开关异常均返回 503。仅非生产测试能额外打开[两项账户只读接口](cloudflare-identity.md)。另有[收藏演练](cloudflare-bookmarks.md)只允许在独立开发库显式启用。默认业务入口返回 404，队列不确认未执行的任务，定时器不执行后台操作。健康检查通过只证明环境标记与开关匹配。
 
 ## 用资源清单对照
 

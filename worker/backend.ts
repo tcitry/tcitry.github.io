@@ -1,7 +1,10 @@
 import { DurableObject } from 'cloudflare:workers';
 import { AccessError, authenticate, membership } from './lib/identity';
+import { bookmarkRequest } from './lib/bookmarks';
+import { flushBookmarks, pilotEnabled, subscribe } from './lib/bookmark-room';
+export { RealtimeRoom } from './lib/bookmark-room';
 
-// Unrouted, with no write paths. Only the local test harness opts in to reads.
+// Unrouted. Only the isolated development harness opts in to bookmark writes.
 function reply(status: number, code: string, head = false, data?: object) {
   return new Response(head ? null : JSON.stringify(data ?? { code }), { status, headers: {
     'content-type': 'application/json; charset=utf-8',
@@ -11,18 +14,32 @@ function reply(status: number, code: string, head = false, data?: object) {
   } });
 }
 
-// Named classes establish independent SQLite namespaces. Neither exposes
-// conversation state, RPC operations or a WebSocket upgrade in this version.
-export class RealtimeRoom extends DurableObject<Env> {
-  async fetch() { return reply(404, 'NOT_FOUND'); }
-}
-
 export class ChatSession extends DurableObject<Env> {
   async fetch() { return reply(404, 'NOT_FOUND'); }
 }
 
+async function jsonInput(request: Request) {
+  if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get('content-type') ?? '')
+      || !request.body || Number(request.headers.get('content-length')) > 8192) throw Error('INVALID_INPUT');
+  const body = request.body.getReader();
+  const data = new Uint8Array(8192);
+  let length = 0;
+  for (;;) {
+    const { done, value } = await body.read();
+    if (done) break;
+    if (length + value.length > data.length) {
+      await body.cancel();
+      throw Error('INVALID_INPUT');
+    }
+    data.set(value, length);
+    length += value.length;
+  }
+  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data.subarray(0, length))) as unknown; }
+  catch { throw Error('INVALID_INPUT'); }
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const head = request.method === 'HEAD';
     const start = Date.now();
     const respond = (status: number, code: string, data?: object) => {
@@ -37,6 +54,35 @@ export default {
     const health = url.pathname === '/api/v1/health';
     const member = url.pathname === '/api/v1/me/membership';
     const role = url.pathname === '/api/v1/me/consultation-role';
+    const action = /^\/api\/v1\/bookmarks\/(get|set|list|events)$/.exec(url.pathname)?.[1];
+    if (action && pilotEnabled(env)) {
+      if (url.search || request.headers.has('upgrade') || request.method !== (action === 'events' ? 'GET' : 'POST')) {
+        return respond(404, 'NOT_FOUND');
+      }
+      try {
+        const stage = await env.DB.prepare('SELECT stage FROM backend_environment WHERE id=1').first('stage');
+        if (stage !== 'dev') return respond(503, 'UNAVAILABLE');
+        const user = await authenticate(request, env);
+        if (action === 'events') return await subscribe(env, user.owner, user.expiresAt);
+        if (action !== 'get' && action !== 'set' && action !== 'list') return respond(404, 'NOT_FOUND');
+        const input = await jsonInput(request);
+        if (user.expiresAt <= Date.now()) return respond(401, 'UNAUTHENTICATED');
+        const result = await bookmarkRequest(env.DB, user, action, input);
+        if (result.changed) ctx.waitUntil(flushBookmarks(env, user.owner).catch(() => {
+          console.warn({ code: 'INVALIDATION_DEFERRED' });
+        }));
+        return respond(200, 'OK', result.data);
+      } catch (error) {
+        if (error instanceof AccessError) return respond(error.status, error.message);
+        if (error instanceof Error) {
+          if (error.message === 'INVALID_INPUT') return respond(400, 'INVALID_INPUT');
+          if (error.message === 'REQUEST_CONFLICT') return respond(409, 'REQUEST_CONFLICT');
+          if (error.message === 'RATE_LIMITED') return respond(429, 'RATE_LIMITED');
+          if (error.message === 'UNAUTHENTICATED') return respond(401, 'UNAUTHENTICATED');
+        }
+        return respond(503, 'UNAVAILABLE');
+      }
+    }
     if (url.search || request.headers.has('upgrade') || !(health || member || role) ||
         (request.method !== 'GET' && !(health && head)) ||
         (!health && env.BACKEND_READS_ENABLED !== 'true')) {
@@ -44,7 +90,7 @@ export default {
     }
     if (!(env.BACKEND_READS_ENABLED === 'false' ||
           (env.BACKEND_READS_ENABLED === 'true' && env.APP_ENV !== 'production')) ||
-        env.BACKEND_WRITES_ENABLED !== 'false' ||
+        (env.BACKEND_WRITES_ENABLED !== 'false' && !pilotEnabled(env)) ||
         env.SIDE_EFFECTS_ENABLED !== 'false' || env.CLOUDFLARE_EMAIL_ENABLED !== 'false' ||
         !['dev', 'preview', 'production'].includes(env.APP_ENV)) return respond(503, 'UNAVAILABLE');
     try {
@@ -63,7 +109,7 @@ export default {
     console.info({ code: 'QUEUE_PAUSED', count: batch.messages.length });
     batch.retryAll();
   },
-  async scheduled() {
-    // No background work is enabled during isolation testing.
+  async scheduled(_controller, env) {
+    if (pilotEnabled(env)) await flushBookmarks(env);
   },
 } satisfies ExportedHandler<Env>;

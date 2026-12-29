@@ -72,7 +72,8 @@ async function main() {
   config.main = join(root,'worker/backend.ts');
   config.d1_databases[0].migrations_dir = join(root,'migrations');
   Object.assign(config.vars, { CLERK_FRONTEND_API_URL:issuer, SITE_ORIGIN:origin, CLERK_JWT_KEY:key,
-    CLERK_PRO_PLAN_SLUG:'pro', CONSULTATION_ADMIN_TOKEN_IDENTIFIER:issuer + '|' + ids[1], BACKEND_READS_ENABLED:'true' });
+    CLERK_PRO_PLAN_SLUG:'pro', CONSULTATION_ADMIN_TOKEN_IDENTIFIER:issuer + '|' + ids[1], BACKEND_READS_ENABLED:'true',
+    BACKEND_WRITES_ENABLED:'true', BOOKMARK_PILOT:'isolated-v1' });
   const configPath = join(tmp,'test.json');
   await writeFile(configPath, JSON.stringify(config), { mode:0o600 });
   const server = createTestHarness({ root:tmp, workers:[{ configPath }] });
@@ -92,7 +93,9 @@ async function main() {
         import {createRoot} from 'react-dom/client';
         import Provider from './src/components/auth/BlogClerkProvider';
         import {createClerkWorkerSession} from './src/components/auth/worker-session';
+        import {createWorkerBookmarks} from './src/components/reader/worker-bookmarks';
         window.makeSession = () => createClerkWorkerSession(window.Clerk);
+        window.makeBookmarks = createWorkerBookmarks;
         createRoot(document.getElementById('app')).render(<Provider><span>ready</span></Provider>);
       ` },
       write:false, jsx:'automatic', bundle:true, platform:'browser', format:'esm',
@@ -118,11 +121,12 @@ async function main() {
         return route.fulfill({contentType:'text/html', body:'<!doctype html><div id="app"></div><script type="module" src="/test.js"></script>'});
       }
       if (url.pathname === '/test.js') return route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0].text});
-      if (!url.pathname.startsWith('/api/v1/me/')) return route.fulfill({status:404,body:''});
+      const bookmarks = /^\/api\/v1\/bookmarks\/(get|set|list)$/.test(url.pathname);
+      if (!bookmarks && !url.pathname.startsWith('/api/v1/me/')) return route.fulfill({status:404,body:''});
       try {
         const headers = await req.allHeaders();
-        const res = await worker.fetch(url.href, { method:req.method(), headers });
-        if (res.status === 200 && active >= 0 && !verified.has(active)) {
+        const res = await worker.fetch(url.href, { method:req.method(), headers, body:req.postData() ?? undefined });
+        if (!bookmarks && res.status === 200 && active >= 0 && !verified.has(active)) {
           const forbidden = await worker.fetch(url.href, {
             method:'GET', headers:{...headers, origin:'https://other.invalid'},
           });
@@ -171,6 +175,23 @@ async function main() {
         verified.has(i) && result.membership.configured && result.membership.isPro === expectedPro[i] &&
         result.membership.isAdmin === (i === 1), 'SESSION_MISMATCH');
       check(page.url() === start, 'RETURN_URL_CHANGED');
+      step = 'bookmarks-' + (i + 1);
+      const isolated = await page.evaluate(async () => {
+        const api = window.makeBookmarks(window.fixture);
+        const pathname = '/docs/Linux/Golang/00-overview/';
+        const legacy = '/docs/Golang/00-overview/';
+        const initial = await api.get({ pathname });
+        const list = await api.list({ limit: 5 });
+        if (initial.bookmarked || list.items.length) return false;
+        const input = { pathname, title: 'Synthetic', requestId: crypto.randomUUID(), bookmarked: true };
+        const changed = await api.set(input);
+        const replay = await api.set(input);
+        const verified = await api.get({ pathname: legacy });
+        const page = await api.list({ limit: 5 });
+        return changed.bookmarked && replay.bookmarked && verified.bookmarked &&
+          page.items.length === 1 && page.items[0].pathname === legacy;
+      });
+      check(isolated, 'BOOKMARK_ISOLATION_FAILED');
       step = 'profile-' + (i + 1);
       await page.evaluate(() => window.Clerk.openUserProfile({ __experimental_startPath:'/billing' }));
       await page.locator('.cl-userProfile-root').waitFor({ state:'visible', timeout:15000 });
@@ -188,6 +209,8 @@ async function main() {
       check(page.url() === start, 'LOGOUT_URL_CHANGED');
       await page.evaluate(() => sessionStorage.clear());
     }
+    check(await DB.prepare('SELECT count(*) AS n FROM bookmarks').first('n') === 2, 'INCORRECT_BOOKMARK_COUNT');
+    console.log('Real test accounts passed browser bookmark isolation, alias lookup and replay checks.');
     check(!JSON.stringify(server.getLogs()).includes('Bearer '), 'PRIVATE_LOG');
   } finally {
     await browser?.close();

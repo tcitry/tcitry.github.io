@@ -34,47 +34,91 @@ export function createWorkerSession(provider: SessionProvider, fetcher: typeof f
     return () => { disposers.delete(dispose); };
   }
 
-  async function read(view: AccountRead): Promise<unknown> {
-    if (view !== 'membership' && view !== 'consultation-role') throw Error('UNKNOWN_VIEW');
+  // Only the named operations below can choose an endpoint. Serialize a write
+  // once so a token refresh retries the same request ID and the same body.
+  async function request(path: string, signal: AbortSignal, body?: string, events = false) {
     for (const skipCache of [false, true]) {
       checkSession();
+      signal.throwIfAborted();
       let token: string | null;
       try {
         token = await provider.getToken({ skipCache });
       } catch {
-        controller.signal.throwIfAborted();
+        signal.throwIfAborted();
         close();
         // Provider exceptions may contain private request details.
         throw Error('UNAUTHENTICATED');
       }
       checkSession();
+      signal.throwIfAborted();
       if (!token) {
         close();
         throw Error('UNAUTHENTICATED');
       }
-      const response = await fetcher('/api/v1/me/' + view, {
-        headers: { authorization: 'Bearer ' + token }, signal: controller.signal,
-        cache: 'no-store', referrerPolicy: 'no-referrer', credentials: 'omit', redirect: 'error',
+      const response = await fetcher(path, {
+        method: body === undefined ? 'GET' : 'POST', body, signal, mode: 'same-origin',
+        headers: { authorization: 'Bearer ' + token, accept: events ? 'text/event-stream' : 'application/json',
+          ...(body !== undefined && { 'content-type': 'application/json' }) },
+        // POST must include Origin. Never forward the page path or query.
+        referrerPolicy: body === undefined ? 'no-referrer' : 'strict-origin',
+        cache: 'no-store', credentials: 'omit', redirect: 'error',
+      }).catch(() => {
+        signal.throwIfAborted();
+        throw Error('UNAVAILABLE');
       });
-      checkSession();
+      try {
+        checkSession();
+        signal.throwIfAborted();
+      } catch (error) {
+        void response.body?.cancel().catch(() => {});
+        throw error;
+      }
       if (response.status === 401 && !skipCache) {
         await response.body?.cancel();
         continue;
       }
       if (response.status === 401 || response.status === 403) {
+        void response.body?.cancel().catch(() => {});
         close();
         throw Error(response.status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN');
       }
-      if (!response.ok || !response.headers.get('content-type')?.startsWith('application/json')) {
+      const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+      if (!response.ok || mime !== (events ? 'text/event-stream' : 'application/json')) {
+        void response.body?.cancel().catch(() => {});
+        if (response.status === 429) throw Error('RATE_LIMITED');
+        if (response.status === 409) throw Error('REQUEST_CONFLICT');
+        if (response.status === 400) throw Error('INVALID_INPUT');
         throw Error('UNAVAILABLE');
       }
-      const data: unknown = await response.json();
-      checkSession();
-      return data;
+      return response;
     }
     throw Error('UNAUTHENTICATED');
   }
-  return { read, close, onClose, signal: controller.signal };
+  async function json(path: string, signal: AbortSignal, body?: string): Promise<unknown> {
+    const response = await request(path, signal, body);
+    const data: unknown = await response.json().catch(() => {
+      signal.throwIfAborted();
+      throw Error('UNAVAILABLE');
+    });
+    checkSession();
+    signal.throwIfAborted();
+    return data;
+  }
+  async function read(view: AccountRead) {
+    if (view !== 'membership' && view !== 'consultation-role') throw Error('UNKNOWN_VIEW');
+    return json('/api/v1/me/' + view, controller.signal);
+  }
+  async function bookmark(operation: 'get' | 'set' | 'list', args: object, signal: AbortSignal) {
+    if (operation !== 'get' && operation !== 'set' && operation !== 'list') throw Error('UNKNOWN_VIEW');
+    return json('/api/v1/bookmarks/' + operation, AbortSignal.any([controller.signal, signal]), JSON.stringify(args));
+  }
+  async function bookmarkEvents(signal: AbortSignal) {
+    const combined = AbortSignal.any([controller.signal, signal]);
+    const response = await request('/api/v1/bookmarks/events', combined, undefined, true);
+    if (!response.body) throw Error('UNAVAILABLE');
+    return response.body;
+  }
+  return { read, bookmark, bookmarkEvents, close, onClose, signal: controller.signal };
 }
 
 type ClerkClient = Pick<BrowserClerk, 'session' | 'user' | 'addListener'>;

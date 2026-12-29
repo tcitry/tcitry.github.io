@@ -1,4 +1,4 @@
-import {articleStoragePath} from '../../../convex/articleStoragePath';
+import {articleStoragePath} from '../../lib/article-storage-path';
 
 export const annotationFilters = [
   {id: 'all', label: '全部'},

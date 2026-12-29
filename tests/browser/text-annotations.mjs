@@ -10,7 +10,7 @@ import {chromium} from 'playwright';
 import {herouiProAliases, installHeroUiProCssStubs} from '../fixtures/heroui-pro-test-stubs.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const artifacts = '/opt/cursor/artifacts';
+const artifacts = process.env.BLOG_SCREENSHOT_DIR ?? join(tmpdir(), 'blog-annotation-fixtures');
 await mkdir(artifacts, {recursive: true});
 await installHeroUiProCssStubs();
 const cacheDir = await mkdtemp(join(tmpdir(), 'text-annotations-vite-'));
