@@ -1,3 +1,5 @@
+import type { BrowserClerk } from '@clerk/react';
+
 // Instance lifetime = one Clerk user + session. Do not reuse after a switch.
 // Kept separate from the live client until the isolated login tests pass.
 type Session = { userId: string; sessionId: string };
@@ -36,7 +38,15 @@ export function createWorkerSession(provider: SessionProvider, fetcher: typeof f
     if (view !== 'membership' && view !== 'consultation-role') throw Error('UNKNOWN_VIEW');
     for (const skipCache of [false, true]) {
       checkSession();
-      const token = await provider.getToken({ skipCache });
+      let token: string | null;
+      try {
+        token = await provider.getToken({ skipCache });
+      } catch {
+        controller.signal.throwIfAborted();
+        close();
+        // Provider exceptions may contain private request details.
+        throw Error('UNAUTHENTICATED');
+      }
       checkSession();
       if (!token) {
         close();
@@ -65,4 +75,35 @@ export function createWorkerSession(provider: SessionProvider, fetcher: typeof f
     throw Error('UNAUTHENTICATED');
   }
   return { read, close, onClose, signal: controller.signal };
+}
+
+type ClerkClient = Pick<BrowserClerk, 'session' | 'user' | 'addListener'>;
+
+// Call after Clerk loads and close on unmount. A new login needs a new client,
+// even when the user switches back to an earlier session before a read settles.
+export function createClerkWorkerSession(clerk: ClerkClient, fetcher: typeof fetch = fetch) {
+  const session = clerk.session;
+  if (session?.status !== 'active' || !session.id || !session.user?.id) throw Error('UNAUTHENTICATED');
+  const initial = { userId: session.user.id, sessionId: session.id };
+  function matches({ session, user }: Partial<Pick<ClerkClient, 'session' | 'user'>>) {
+    return session?.status === 'active' && session.id === initial.sessionId &&
+      session.user?.id === initial.userId && user?.id === initial.userId;
+  }
+  const client = createWorkerSession({
+    current: () => matches(clerk) ? initial : null,
+    // useAuth().getToken can switch to another session while awaiting Clerk.
+    getToken: options => session.getToken(options),
+  }, fetcher);
+  try {
+    const unsubscribe = clerk.addListener(resources => {
+      if (!matches(resources)) client.close();
+    });
+    // Clerk can synchronously notify us before addListener returns.
+    client.onClose(unsubscribe);
+    if (client.signal.aborted || !matches(clerk)) throw Error('UNAUTHENTICATED');
+    return client;
+  } catch {
+    client.close();
+    throw Error('UNAUTHENTICATED');
+  }
 }

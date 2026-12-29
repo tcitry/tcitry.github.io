@@ -21,4 +21,10 @@
 
 运行 `npm run migration:test`。本地 workerd 通过临时密钥和合成身份核对签名、受众、来源、时效、管理员、会员范围及跨账户隔离。测试结束销毁临时数据库。浏览器夹具另用 `npm run test:browser:clerk-ui`、`npm run test:browser:clerk-load-failure`、`npm run test:browser:clerk-navigation` 和 `npm run test:browser:convex-lifecycle`。
 
-真实开发实例需用两个专用测试账号验证登录回跳、换号、签名密钥轮换、续期、订阅变化与无权限访问。需核对全部历史身份、首次登记、退出时实际组件清理与旧后端不可用的情形。没有上述证据时不得放行，测试夹具不会更改任何 Clerk 配置。
+## 独立 Clerk 验收
+
+本地登录 Clerk CLI 后，将专用应用 ID 放在忽略提交的 `.artifacts/isolated-dev/clerk-instance.json` 的 `id` 字段。目录权限设为 0700，文件权限设为 0600。运行 `npm run migration:clerk -- --isolated`。检查程序要求应用名为 `tcitry-blog-migration-dev`，只有一个 development 实例，启用 test mode 和测试账单，令牌受众为 `blog-api-dev`，且仅有脚本指定的两个[测试邮箱](https://clerk.com/docs/guides/development/testing/test-emails-and-phones)。不得指向共享、预览或生产实例。
+
+Chromium 从本地加载站点 Provider 和会话适配器，使用真实测试登录和续期令牌访问本地 workerd。临时 D1 只有合成身份映射，第二个账号模拟咨询作者。验证匿名和跨站拒绝、账号切换、资料及账单面板、退出清理和回跳地址。各账号的个人计划与 Clerk 后端独立比对。脚本会创建短期测试令牌和登录会话，不修改计划、用户或配置。
+
+订阅变更另行在隔离的测试账单中验收。分别在免费、零扣款试用 Pro、结束试用恢复免费后重跑，两账户权益必须始终独立。此次三个阶段均通过。尚需在具体业务接入后逐资源复核历史归属、首次登记、页面清理和重连，发布前另验密钥轮换和真实第三方登录回跳。隔离测试不切换在线 Provider。
