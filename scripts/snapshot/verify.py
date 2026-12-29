@@ -1,4 +1,4 @@
-"""Read-only offline audits. Keys arrive over stdin; no database, network or export CLI."""
+"""Offline audits and isolated recovery. No remote database, source service or export CLI."""
 import json
 import os
 from pathlib import Path
@@ -72,10 +72,16 @@ def sql_check(archive):
 
 def main():
     mode = sys.argv[1]
-    require(mode in ('inventory', 'plan', 'verify') and len(sys.argv) == 2 and not sys.stdin.isatty())
+    require(mode in ('inventory', 'plan', 'verify', 'apply', 'restore') and len(sys.argv) == 2 and not sys.stdin.isatty())
     # Avoid manifest paths or fingerprints in shell history, process lists
     # and npm logs. The local operator passes one JSON line and the identity.
     inputs = json.loads(sys.stdin.buffer.readline(8193))
+    target = None
+    if isinstance(inputs, dict):
+        require(set(inputs) == {'target', 'archives'} and mode in ('apply', 'restore', 'verify'))
+        target, inputs = inputs['target'], inputs['archives']
+        require(isinstance(target, dict))
+    require(target is not None or mode not in ('apply', 'restore'))
     require(isinstance(inputs, list) and len(inputs) == (2 if mode == 'plan' else 1))
     paths = [Path(item['path']) for item in inputs]
     metadata = [load_manifest(path, item['sha256']) for path, item in zip(paths, inputs)]
@@ -94,6 +100,9 @@ def main():
         report['tables'] = {k: v['count'] for k, v in summary['tables'].items()}
     elif mode == 'plan':
         report = compare(*archives)
+    elif target is not None:
+        from target import recover
+        report = recover(archives[0], metadata[0], identity + b'\n', target, mode)
     else:
         report = sql_check(archives[0])
     print(json.dumps(report, sort_keys=True))

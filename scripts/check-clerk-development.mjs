@@ -2,10 +2,10 @@
 import { spawnSync } from 'node:child_process';
 import { createPublicKey } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { resolve, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { build } from 'esbuild';
+import { buildClerkFixture, verifyReaderUi } from '../tests/fixtures/cloudflare-reader-browser.mjs';
 import { buildBackendConfig, createLocalRegistry } from './cloudflare-environment.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -88,20 +88,8 @@ async function main() {
       await DB.prepare("INSERT INTO identity_map VALUES(?,?,?,'import',0)")
         .bind(issuer,subject,issuer + '|' + subject).run();
     }
-    const bundle = await build({
-      stdin: { loader:'tsx', resolveDir:root, contents:`
-        import {createRoot} from 'react-dom/client';
-        import Provider from './src/components/auth/BlogClerkProvider';
-        import {createClerkWorkerSession} from './src/components/auth/worker-session';
-        import {createWorkerBookmarks} from './src/components/reader/worker-bookmarks';
-        window.makeSession = () => createClerkWorkerSession(window.Clerk);
-        window.makeBookmarks = createWorkerBookmarks;
-        createRoot(document.getElementById('app')).render(<Provider><span>ready</span></Provider>);
-      ` },
-      write:false, jsx:'automatic', bundle:true, platform:'browser', format:'esm',
-      define:{'import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY':JSON.stringify(pk),
-        'import.meta.env.DEV':'false', 'process.env.NODE_ENV':'"production"'},
-    });
+    step = 'bundle';
+    const bundle = await buildClerkFixture(root, pk);
     step = 'browser';
     browser = await chromium.launch({headless:true});
     const page = await browser.newPage({ serviceWorkers:'block' });
@@ -118,24 +106,53 @@ async function main() {
       }
       if (url.origin !== origin) return route.abort();
       if (url.pathname === '/') {
-        return route.fulfill({contentType:'text/html', body:'<!doctype html><div id="app"></div><script type="module" src="/test.js"></script>'});
+        return route.fulfill({contentType:'text/html', body:'<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/test.css"><div id="app"></div><script type="module" src="/test.js"></script>'});
       }
-      if (url.pathname === '/test.js') return route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0].text});
+      if (url.pathname === '/test.js') return route.fulfill({contentType:'text/javascript',body:bundle.js});
+      if (url.pathname === '/test.css') return route.fulfill({contentType:'text/css',body:bundle.css});
       const bookmarks = /^\/api\/v1\/bookmarks\/(get|set|list)$/.test(url.pathname);
-      if (!bookmarks && !url.pathname.startsWith('/api/v1/me/')) return route.fulfill({status:404,body:''});
+      const reader = /^\/api\/v1\/reader\/(getReadingMark|setReadingMark|clearReadingMark|listReadingMarks|listPageTextAnnotations|listTextAnnotations|createTextAnnotation|deleteTextAnnotation)$/.test(url.pathname);
+      const account = url.pathname.startsWith('/api/v1/me/');
+      // route.fulfill buffers the response. Only the workerd pilot checks live
+      // invalidations. Let this browser process a single handshake and EOF.
+      if (/^\/api\/v1\/(reader|bookmarks)\/events$/.test(url.pathname)) {
+        return route.fulfill({contentType:'text/event-stream',body:'data: {"version":0}\n\n'});
+      }
+      if (!account && !reader && !bookmarks) return route.fulfill({status:404,body:''});
+      let relay = 'headers';
       try {
-        const headers = await req.allHeaders();
+        const source = await req.allHeaders();
+        // Forward only the request fields the isolated backend consumes.
+        // HTTP/2 pseudo-headers and browser credentials must not be replayed.
+        const headers = Object.fromEntries(['authorization', 'origin', 'sec-fetch-site', 'content-type', 'accept']
+          .filter(name => Object.hasOwn(source, name)).map(name => [name, source[name]]));
+        relay = 'worker';
         const res = await worker.fetch(url.href, { method:req.method(), headers, body:req.postData() ?? undefined });
-        if (!bookmarks && res.status === 200 && active >= 0 && !verified.has(active)) {
+        // Drain the first response before dispatching the two negative probes.
+        // No workerd response stream should outlive its request here.
+        relay = 'read';
+        const body = await res.text();
+        if (account && res.status === 200 && active >= 0 && !verified.has(active)) {
+          relay = 'forbidden';
           const forbidden = await worker.fetch(url.href, {
             method:'GET', headers:{...headers, origin:'https://other.invalid'},
           });
+          await forbidden.text();
+          relay = 'anonymous';
           const anonymous = await worker.fetch(url.href);
-          if (forbidden.status !== 403 || anonymous.status !== 401) return route.abort();
+          await anonymous.text();
+          if (forbidden.status !== 403 || anonymous.status !== 401) {
+            console.error('Isolated development check access mismatch', forbidden.status, anonymous.status);
+            return route.abort();
+          }
           verified.add(active);
         }
-        return await route.fulfill({status:res.status,headers:Object.fromEntries(res.headers),body:await res.text()});
-      } catch {
+        if (account && res.status >= 400) console.error('Isolated development check account response', res.status);
+        relay = 'fulfill';
+        return await route.fulfill({status:res.status,contentType:res.headers.get('content-type') ?? undefined,body});
+      } catch (error) {
+        if (account) console.error('Isolated development check account relay failed', relay,
+          error instanceof TypeError ? 'TYPE' : 'OTHER');
         return route.abort();
       }
     });
@@ -159,7 +176,7 @@ async function main() {
       check(ok, 'TEST_LOGIN_FAILED');
       await page.waitForFunction(() => window.Clerk.session?.status === 'active');
       step = 'verification-' + (i + 1);
-      const result = await page.evaluate(async () => {
+      const renewal = await page.evaluate(async () => {
         window.fixture = window.makeSession();
         const session = window.Clerk.session;
         const old = await session.getToken();
@@ -167,10 +184,13 @@ async function main() {
         const fresh = await session.getToken({skipCache:true});
         const claims = session.lastActiveToken?.jwt?.claims;
         const valid = claims?.sid === session.id && claims?.sub === session.user.id;
-        const role = await window.fixture.read('consultation-role');
-        const membership = await window.fixture.read('membership');
-        return {valid, refreshed:!!fresh && old !== fresh, role, membership};
+        return {valid, refreshed:!!fresh && old !== fresh};
       });
+      step = 'role-' + (i + 1);
+      const role = await page.evaluate(() => window.fixture.read('consultation-role'));
+      step = 'membership-' + (i + 1);
+      const membership = await page.evaluate(() => window.fixture.read('membership'));
+      const result = { ...renewal, role, membership };
       check(result.valid && result.refreshed && result.role.isAdmin === (i === 1) &&
         verified.has(i) && result.membership.configured && result.membership.isPro === expectedPro[i] &&
         result.membership.isAdmin === (i === 1), 'SESSION_MISMATCH');
@@ -192,6 +212,7 @@ async function main() {
           page.items.length === 1 && page.items[0].pathname === legacy;
       });
       check(isolated, 'BOOKMARK_ISOLATION_FAILED');
+      await verifyReaderUi(page, i, phase => { step = 'reader-' + phase + '-' + (i + 1); });
       step = 'profile-' + (i + 1);
       await page.evaluate(() => window.Clerk.openUserProfile({ __experimental_startPath:'/billing' }));
       await page.locator('.cl-userProfile-root').waitFor({ state:'visible', timeout:15000 });
@@ -210,7 +231,11 @@ async function main() {
       await page.evaluate(() => sessionStorage.clear());
     }
     check(await DB.prepare('SELECT count(*) AS n FROM bookmarks').first('n') === 2, 'INCORRECT_BOOKMARK_COUNT');
-    console.log('Real test accounts passed browser bookmark isolation, alias lookup and replay checks.');
+    check(await DB.prepare('SELECT count(DISTINCT owner) AS n FROM reading_marks').first('n') === 2,
+      'INCORRECT_READING_MARK_COUNT');
+    check(await DB.prepare("SELECT count(DISTINCT owner) AS n FROM text_annotations WHERE type='note'").first('n') === 2 &&
+      await DB.prepare("SELECT count(*) AS n FROM text_annotations").first('n') === 2, 'INCORRECT_ANNOTATION_COUNT');
+    console.log('Real test accounts passed browser bookmark replay, alias, reading marks, notes, highlights, filters and account isolation.');
     check(!JSON.stringify(server.getLogs()).includes('Bearer '), 'PRIVATE_LOG');
   } finally {
     await browser?.close();

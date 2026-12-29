@@ -1,10 +1,12 @@
 import { DurableObject } from 'cloudflare:workers';
 import { AccessError, authenticate, membership } from './lib/identity';
 import { bookmarkRequest } from './lib/bookmarks';
-import { flushBookmarks, pilotEnabled, subscribe } from './lib/bookmark-room';
+import { readerRequest } from './lib/reader';
+import { readerPath } from './lib/reader-path';
+import { admitReaderWrite, flushBookmarks, pilotEnabled, subscribe } from './lib/bookmark-room';
 export { RealtimeRoom } from './lib/bookmark-room';
 
-// Unrouted. Only the isolated development harness opts in to bookmark writes.
+// Unrouted. Only the isolated development harness opts in to reader writes.
 function reply(status: number, code: string, head = false, data?: object) {
   return new Response(head ? null : JSON.stringify(data ?? { code }), { status, headers: {
     'content-type': 'application/json; charset=utf-8',
@@ -18,11 +20,11 @@ export class ChatSession extends DurableObject<Env> {
   async fetch() { return reply(404, 'NOT_FOUND'); }
 }
 
-async function jsonInput(request: Request) {
+async function jsonInput(request: Request, maxBytes = 8192) {
   if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get('content-type') ?? '')
-      || !request.body || Number(request.headers.get('content-length')) > 8192) throw Error('INVALID_INPUT');
+      || !request.body || Number(request.headers.get('content-length')) > maxBytes) throw Error('INVALID_INPUT');
   const body = request.body.getReader();
-  const data = new Uint8Array(8192);
+  const data = new Uint8Array(maxBytes);
   let length = 0;
   for (;;) {
     const { done, value } = await body.read();
@@ -54,20 +56,39 @@ export default {
     const health = url.pathname === '/api/v1/health';
     const member = url.pathname === '/api/v1/me/membership';
     const role = url.pathname === '/api/v1/me/consultation-role';
-    const action = /^\/api\/v1\/bookmarks\/(get|set|list|events)$/.exec(url.pathname)?.[1];
+    const reader = /^\/api\/v1\/reader\/(getReadingMark|setReadingMark|clearReadingMark|listReadingMarks|listPageTextAnnotations|listTextAnnotations|createTextAnnotation|deleteTextAnnotation|events)$/.exec(url.pathname)?.[1];
+    const action = reader ?? /^\/api\/v1\/bookmarks\/(get|set|list|events)$/.exec(url.pathname)?.[1];
     if (action && pilotEnabled(env)) {
-      if (url.search || request.headers.has('upgrade') || request.method !== (action === 'events' ? 'GET' : 'POST')) {
+      const article = reader === 'events' && request.method === 'POST';
+      if (url.search || request.headers.has('upgrade') || request.method !== (action === 'events' && !article ? 'GET' : 'POST')) {
         return respond(404, 'NOT_FOUND');
       }
       try {
         const stage = await env.DB.prepare('SELECT stage FROM backend_environment WHERE id=1').first('stage');
         if (stage !== 'dev') return respond(503, 'UNAVAILABLE');
         const user = await authenticate(request, env);
-        if (action === 'events') return await subscribe(env, user.owner, user.expiresAt);
-        if (action !== 'get' && action !== 'set' && action !== 'list') return respond(404, 'NOT_FOUND');
-        const input = await jsonInput(request);
+        if (action === 'events') {
+          let scope = reader ? 'reader' : 'bookmarks';
+          if (article) {
+            const body = await jsonInput(request);
+            if (!body || typeof body !== 'object' || !('pathname' in body) || Object.keys(body).length !== 1) {
+              return respond(400, 'INVALID_INPUT');
+            }
+            const bytes = new TextEncoder().encode(readerPath(body.pathname));
+            const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+            scope = 'article:' + Array.from(hash, b => b.toString(16).padStart(2, '0')).join('');
+          }
+          return await subscribe(env, user.owner, user.expiresAt, scope);
+        }
+        // Escaped JSON can use six bytes for each UTF-16 unit of a valid note.
+        const input = await jsonInput(request, reader === 'createTextAnnotation' ? 49152 : 8192);
         if (user.expiresAt <= Date.now()) return respond(401, 'UNAUTHENTICATED');
-        const result = await bookmarkRequest(env.DB, user, action, input);
+        if (['set', 'setReadingMark', 'clearReadingMark', 'createTextAnnotation', 'deleteTextAnnotation'].includes(action)) {
+          await admitReaderWrite(env, user.owner);
+        }
+        const result = action === 'get' || action === 'set' || action === 'list'
+          ? await bookmarkRequest(env.DB, user, action, input)
+          : await readerRequest(env.DB, user, action, input);
         if (result.changed) ctx.waitUntil(flushBookmarks(env, user.owner).catch(() => {
           console.warn({ code: 'INVALIDATION_DEFERRED' });
         }));

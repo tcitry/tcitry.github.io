@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 
-async function version(reader) {
+export async function version(reader) {
   const controller = new AbortController();
   try {
     const chunk = await Promise.race([reader.read(), delay(4500, null, { signal: controller.signal })]);

@@ -1,9 +1,8 @@
+import {useReaderList} from './reader-hooks-panels';
+import {api, useReaderMutation, useReaderStorage, type AnnotationId} from './reader-hooks';
 import {useEffect, useRef, useState} from 'react';
 import {Button} from '@heroui/react';
-import {usePaginatedQuery, useMutation} from 'convex/react';
 import {Segment} from '@heroui-pro/react/segment';
-import {api} from '../../../convex/_generated/api';
-import type {Id} from '../../../convex/_generated/dataModel';
 import {formatReadingDate} from './reading-list';
 import {
   annotationFilterType,
@@ -25,9 +24,9 @@ const emptyCopy: Record<AnnotationFilter, string> = {
 
 type NoteDraft = NonNullable<ReturnType<typeof readAnnotationDraft>>;
 
-function readNoteDraft(): NoteDraft | null {
+function readNoteDraft(storage: ReturnType<typeof useReaderStorage>): NoteDraft | null {
   try {
-    const draft = readAnnotationDraft(window.sessionStorage);
+    const draft = storage && readAnnotationDraft(storage);
     return draft?.type === 'note' ? draft : null;
   } catch {
     return null;
@@ -40,28 +39,35 @@ function isFilter(value: string): value is AnnotationFilter {
 
 export default function TextAnnotationsPanel({pathname = ''}: {pathname?: string}) {
   const [filter, setFilter] = useState<AnnotationFilter>('all');
-  const [draft, setDraft] = useState<NoteDraft | null>(readNoteDraft);
+  const storage = useReaderStorage();
+  const [draft, setDraft] = useState<NoteDraft | null>(() => readNoteDraft(storage));
   const [noteBody, setNoteBody] = useState('');
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const draftRevision = useRef(0);
   const [error, setError] = useState('');
   const [focusRequest, setFocusRequest] = useState<{id: string; nonce: number} | null>(null);
-  const focusLoads = useRef<string | null>(null);
   const focusId = focusRequest?.id ?? '';
   const focusNonce = focusRequest?.nonce ?? 0;
   const type = annotationFilterType(filter);
-  const list = usePaginatedQuery(api.reader.listTextAnnotations, type ? {type} : {}, {initialNumItems: 20});
-  const create = useMutation(api.reader.createTextAnnotation);
-  const remove = useMutation(api.reader.deleteTextAnnotation);
+  const list = useReaderList(api.reader.listTextAnnotations, type ? {type} : {}, {initialNumItems: 20});
+  const focusLoads = useRef<{nonce: number; results: typeof list.results} | null>(null);
+  const create = useReaderMutation(api.reader.createTextAnnotation);
+  const remove = useReaderMutation(api.reader.deleteTextAnnotation);
   const currentPath = pathname || (typeof window === 'undefined' ? '' : window.location.pathname);
   const loading = list.status === 'LoadingFirstPage';
   const visibleIds = list.results.map(item => item.id).join('\0');
 
   useEffect(() => {
-    const sync = () => setDraft(readNoteDraft());
+    const sync = () => {
+      draftRevision.current++;
+      setDraft(readNoteDraft(storage));
+      setNoteBody('');
+      setError('');
+    };
     document.addEventListener('blog:annotation-draft', sync);
     return () => document.removeEventListener('blog:annotation-draft', sync);
-  }, []);
+  }, [storage]);
 
   useEffect(() => {
     const apply = (id: string) => {
@@ -86,12 +92,11 @@ export default function TextAnnotationsPanel({pathname = ''}: {pathname?: string
   useEffect(() => {
     if (!focusId || filter === 'highlight' || loading) return;
     if (visibleIds.split('\0').includes(focusId)) return;
-    if (list.status !== 'CanLoadMore') return;
-    const key = `${focusNonce}:${filter}`;
-    if (focusLoads.current === key) return;
-    focusLoads.current = key;
+    if (list.failed || list.status !== 'CanLoadMore') return;
+    if (focusLoads.current?.nonce === focusNonce && focusLoads.current.results === list.results) return;
+    focusLoads.current = {nonce: focusNonce, results: list.results};
     list.loadMore(20);
-  }, [focusId, focusNonce, filter, loading, visibleIds, list.status, list.loadMore]);
+  }, [focusId, focusNonce, filter, loading, visibleIds, list.status, list.loadMore, list.results, list.failed]);
 
   useEffect(() => {
     if (!focusId || !visibleIds.split('\0').includes(focusId)) return;
@@ -107,7 +112,8 @@ export default function TextAnnotationsPanel({pathname = ''}: {pathname?: string
   }, [focusId, focusNonce, visibleIds]);
 
   function discardDraft() {
-    try { clearAnnotationDraft(window.sessionStorage); } catch { /* ignore */ }
+    draftRevision.current++;
+    try { if (storage) clearAnnotationDraft(storage); } catch { /* ignore */ }
     setDraft(null);
     setNoteBody('');
     setError('');
@@ -117,6 +123,7 @@ export default function TextAnnotationsPanel({pathname = ''}: {pathname?: string
     if (!draft || savingRef.current) return;
     const note = noteBody.trim();
     if (!note) { setError('请先写下笔记内容。'); return; }
+    const revision = draftRevision.current;
     savingRef.current = true;
     setSaving(true);
     setError('');
@@ -130,16 +137,16 @@ export default function TextAnnotationsPanel({pathname = ''}: {pathname?: string
         suffix: draft.suffix,
         note,
       });
-      discardDraft();
+      if (draftRevision.current === revision) discardDraft();
     } catch {
-      setError('笔记未能保存，请稍后重试。');
+      if (draftRevision.current === revision) setError('笔记未能保存，请稍后重试。');
     } finally {
       savingRef.current = false;
       setSaving(false);
     }
   }
 
-  async function deleteAnnotation(id: Id<'textAnnotations'>) {
+  async function deleteAnnotation(id: AnnotationId) {
     setError('');
     try { await remove({id}); }
     catch { setError('未能删除，请稍后重试。'); }
@@ -157,14 +164,14 @@ export default function TextAnnotationsPanel({pathname = ''}: {pathname?: string
     {draft && <form className={styles.composer} data-annotation-composer onSubmit={event => { event.preventDefault(); void saveNote(); }}>
       <p className={styles.composerLabel}>写笔记</p>
       <blockquote className={styles.quote}>{draft.quote}</blockquote>
-      <textarea value={noteBody} maxLength={4000} rows={4} placeholder="写下想记住的内容" aria-label="笔记内容" onChange={event => setNoteBody(event.target.value)} />
+      <textarea value={noteBody} maxLength={4000} rows={4} readOnly={saving} placeholder="写下想记住的内容" aria-label="笔记内容" onChange={event => setNoteBody(event.target.value)} />
       <div className={styles.rowActions}>
         <Button size="sm" type="submit" isPending={saving} onPress={() => { void saveNote(); }}>保存笔记</Button>
         <Button size="sm" variant="ghost" onPress={discardDraft}>取消</Button>
       </div>
     </form>}
     {error && <p className={styles.error} role="alert">{error}</p>}
-    {loading
+    {list.failed ? <p role="alert">笔记暂时无法读取。<Button onPress={list.retry}>重试</Button></p> : loading
       ? <p className={styles.message} role="status">正在读取笔记…</p>
       : <>
         {list.results.length === 0

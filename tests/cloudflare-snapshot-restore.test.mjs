@@ -19,14 +19,18 @@ function fixture(t, stage = 'dev', history = false) {
     if (history) sql.prepare('INSERT INTO d1_migrations (name) VALUES (?)').run(name);
   }
   if (stage) sql.prepare('INSERT INTO backend_environment VALUES (1,?)').run(stage);
-  const state = { batches: 0 };
+  const state = { batches: 0, reads: [] };
   const db = {
     prepare(query) {
       const stmt = sql.prepare(query);
       function bind(...values) {
         return {
           run: () => ({ meta: stmt.run(...values) }),
-          all: () => ({ results: stmt.all(...values) }),
+          all: () => {
+            const results = stmt.all(...values);
+            if (query.startsWith('SELECT * FROM "')) state.reads.push({ query, count: results.length });
+            return { results };
+          },
           first: () => stmt.get(...values) ?? null,
         };
       }
@@ -34,6 +38,7 @@ function fixture(t, stage = 'dev', history = false) {
     },
     async batch(statements) {
       state.batches++;
+      assert.ok(statements.length <= 100);
       state.beforeBatch?.();
       sql.exec('BEGIN');
       try {
@@ -167,7 +172,7 @@ test('verify-only compares all IDs, all fields, all tables and outbox without ch
   assert.equal(state.batches, 1);
 });
 
-test('reject unsafe JSON, wrong or duplicate IDs, graph errors, absent object metadata and oversized batches', async t => {
+test('reject unsafe JSON, wrong or duplicate IDs, graph errors, absent object metadata and oversized rows', async t => {
   const { db, state } = fixture(t);
   const corrupt = value => ({ ...bookmark, body: bookmark.body.replace('"updatedAt":123', '"updatedAt":' + value) });
   for (const data of [
@@ -180,8 +185,7 @@ test('reject unsafe JSON, wrong or duplicate IDs, graph errors, absent object me
     snapshot(entry('comments', 'a', { ...comment, imageIds: ['missing'] })),
     snapshot(entry('commentStats', 'stats', { pathname: page.pathname, commentCount: 1, likeCount: 0 })),
     snapshot(entry('assistantConversations', 'chat', conversation), entry('assistantRuns', 'run', { ...run, status: 'completed' })),
-    snapshot(image), snapshot(entry('privateNotes', 'same', { ...page, note: 'a'.repeat(1_000_001) })),
-    snapshot(...Array.from({ length: 97 }, (_, i) => entry('bookmarks', String(i), { ...page, pathname: '/' + i }))),
+    snapshot(image), snapshot(entry('privateNotes', 'same', { ...page, note: 'a'.repeat(1_900_001) })),
   ]) await assert.rejects(restoreApplication(db, data), /SNAPSHOT_RESTORE_/);
   await assert.rejects(restoreApplication(db, snapshot(image, entry('comments', 'child', comment)),
     { attachments }), /SNAPSHOT_RESTORE_IMAGE_BINDING/);
@@ -190,4 +194,177 @@ test('reject unsafe JSON, wrong or duplicate IDs, graph errors, absent object me
   }), /SNAPSHOT_RESTORE_ATTACHMENT/);
   await assert.rejects(restoreApplication(db, snapshot(bookmark), {verifyOnly: 'false'}), /SNAPSHOT_RESTORE_INPUT/);
   assert.equal(state.batches, 0);
+});
+
+const many = n => Array.from({length: n}, (_, i) =>
+  entry('bookmarks', 'item-' + i, { ...page, pathname: '/item-' + i + '/' }));
+const checkpoint = { checkpoint: true };
+
+function stopBefore(state, number) {
+  state.beforeBatch = () => {
+    if (state.batches === number) throw Error('simulated interruption with private details');
+  };
+}
+
+test('paginated readback includes multi-byte rows over 1 MB, large checkpoints and ordered resume', async t => {
+  const { db, sql, state, count } = fixture(t, 'dev', true);
+  const note = '合成记录'.repeat(90_000);
+  const pages = JSON.stringify(Array.from({length: 10_000}, (_, i) => ['/test-' + i + '/', 'a'.repeat(64)]));
+  const snapshots = snapshot(...many(217),
+    entry('textAnnotations', 'long', { ...page, type: 'note', quote: 'q', prefix: '', suffix: '', note, createdAt: 1 }),
+    entry('indexNow', 'one', { host: 'example.invalid', key: 'fixture', status: 'baseline', count: 0,
+      updatedAt: 1, snapshot: pages, expires: 0, lease: '' }));
+  stopBefore(state, 3); // empty checkpoint table, one committed data batch
+  await assert.rejects(restoreApplication(db, snapshots), error =>
+    error.message === 'SNAPSHOT_RESTORE_FAILED' && !error.cause && !error.stack.includes('private details'));
+  assert.equal(count('bookmarks'), 96);
+  assert.equal(sql.prepare('SELECT completed FROM import_checkpoint').get().completed, 1);
+  await assert.rejects(restoreApplication(db, snapshots, verify), /INCOMPLETE/);
+  snapshots.entries.reverse();
+  const expected = { rows: 219, tables: 19 };
+  assert.deepEqual(await restoreApplication(db, snapshots), expected);
+  assert.equal(sql.prepare('SELECT note FROM text_annotations').get().note, note);
+  assert.equal(sql.prepare('SELECT snapshot FROM index_now').get().snapshot, pages);
+  assert.ok(state.reads.length > 8);
+  assert.ok(state.reads.every(({ query, count }) => query.includes('ORDER BY id LIMIT') && count <= 32));
+  assert.ok(state.reads.some(({ query }) => query.includes('WHERE id>?')));
+  const committed = state.batches;
+  sql.exec('PRAGMA query_only=ON');
+  assert.deepEqual(await restoreApplication(db, snapshots), expected);
+  assert.deepEqual(await restoreApplication(db, snapshots, verify), expected);
+  assert.equal(state.batches, committed);
+});
+
+test('prefix is bound to the source, ignored entries, projected attachment digest and every stored value', async t => {
+  const { db, sql, state, count } = fixture(t);
+  const data = snapshot(...many(123), image, entry('comments', 'child', { ...comment, imageIds: ['pic'] }),
+    {key:'["agent","threads","thread"]', body:'{}'});
+  stopBefore(state, 3);
+  await assert.rejects(restoreApplication(db, data, { attachments }), /RESTORE_FAILED/);
+  const original = state.batches;
+  for (const damaged of [
+    { ...data, sourceHash: 'c'.repeat(64) },
+    { ...data, entries: data.entries.map((item, n) => n === 122 ? { ...item, body: item.body.replace('Title', 'Edit') } : item) },
+    { ...data, entries: data.entries.map((item, n) => n === 125 ? { ...item, body: '{"other":1}' } : item) },
+  ]) await assert.rejects(restoreApplication(db, damaged, { attachments }), /CONFLICT/);
+  const changed = new Map([['file', { ...attachment, sha256: 'b'.repeat(64) }]]);
+  await assert.rejects(restoreApplication(db, data, { attachments: changed }), /CONFLICT/);
+  for (const damage of [
+    "UPDATE bookmarks SET title='different' WHERE id='item-0'",
+    "UPDATE bookmarks SET id='other' WHERE id='item-1'",
+    "DELETE FROM bookmarks WHERE id='item-0'",
+    "INSERT INTO bookmarks VALUES ('extra',1,'owner','/extra/','title',1)",
+    'UPDATE import_checkpoint SET completed=batches', 'DELETE FROM import_checkpoint',
+    'ALTER TABLE import_checkpoint ADD COLUMN unexpected INTEGER',
+    'CREATE TABLE other (id INTEGER)', 'DROP TRIGGER comments_reply_guard',
+    "UPDATE rate_limit_policies SET capacity=1 WHERE name='readerWrites'",
+    "INSERT INTO legacy_identities VALUES('extra','unresolved')",
+  ]) {
+    sql.exec('BEGIN');
+    sql.exec(damage);
+    await assert.rejects(restoreApplication(db, data, { attachments }), /SNAPSHOT_RESTORE_/);
+    sql.exec('ROLLBACK');
+  }
+  assert.equal(state.batches, original);
+  assert.equal(count('bookmarks'), 96);
+  assert.deepEqual(await restoreApplication(db, data, { attachments }), { rows: 125, tables: 19 });
+});
+
+test('transaction guard rejects a concurrent change after the prefix check', async t => {
+  for (const race of [
+    "INSERT INTO legacy_identities VALUES ('elsewhere','unresolved')",
+    "DELETE FROM bookmarks WHERE id='item-0'",
+    'UPDATE import_checkpoint SET completed=2',
+    "UPDATE rate_limit_policies SET capacity=1 WHERE name='likes'",
+    'DROP TRIGGER comments_reply_guard',
+    "UPDATE d1_migrations SET name='other' WHERE id=1",
+  ]) {
+    const { db, state, sql, count } = fixture(t, 'dev', true);
+    state.beforeBatch = () => { if (state.batches === 3) sql.exec(race); };
+    await assert.rejects(restoreApplication(db, snapshot(...many(203))), /SNAPSHOT_RESTORE_FAILED/);
+    assert.ok(count('bookmarks') <= 96);
+    assert.equal(state.batches, 3);
+  }
+});
+
+test('a lost acknowledgement after committing a data batch resumes from D1, including the final batch', async t => {
+  for (const lost of [1, 2, 3]) {
+    const { db, state, count } = fixture(t);
+    const data = snapshot(...many(137));
+    const send = db.batch.bind(db);
+    db.batch = async commands => {
+      const result = await send(commands);
+      if (state.batches === lost) throw Error('lost acknowledgement');
+      return result;
+    };
+    await assert.rejects(restoreApplication(db, data), /RESTORE_FAILED/);
+    assert.equal(count('bookmarks'), [0, 0, 96, 137][lost]);
+    assert.deepEqual(await restoreApplication(db, data), { rows: 137, tables: 19 });
+    assert.equal(state.batches, 3);
+  }
+});
+
+test('restart inside tombstone sealing and before active-run backfill uses the exact intermediate graph', async t => {
+  const { db, state, sql } = fixture(t);
+  const id = i => 'node-' + String(i).padStart(4, '0');
+  const chain = Array.from({length: 145}, (_, i) => entry('comments', id(i),
+    i === 144 ? removed : { ...removed, parentId: id(i + 1) }));
+  const runs = Array.from({length: 95}, (_, i) => entry('assistantRuns', 'done-' + i,
+    { ...run, requestId: 'old-' + i, promptOrder: 1 + i, status: 'completed' }));
+  const data = snapshot(...chain, entry('comments', 'reply', { ...comment, parentId: id(0) }),
+    entry('assistantConversations', 'chat', conversation), ...runs, entry('assistantRuns', 'run', run));
+  stopBefore(state, 4);
+  await assert.rejects(restoreApplication(db, data), /RESTORE_FAILED/);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM comments WHERE deleted_at IS NOT NULL').get().n, 46);
+  sql.exec('BEGIN');
+  sql.exec("UPDATE comments SET deleted_at=99 WHERE id='node-0000'");
+  await assert.rejects(restoreApplication(db, data), /MISMATCH/);
+  sql.exec('ROLLBACK');
+  stopBefore(state, 7);
+  await assert.rejects(restoreApplication(db, data), /RESTORE_FAILED/);
+  assert.equal(sql.prepare('SELECT active_run_id FROM assistant_conversations').get().active_run_id, null);
+  assert.deepEqual(await restoreApplication(db, data), {rows: 243, tables: 19});
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM comments WHERE deleted_at=10').get().n, 145);
+  assert.equal(sql.prepare('SELECT active_run_id FROM assistant_conversations').get().active_run_id, 'run');
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
+test('even very deep threads and late constraint failures are checked before any target batch', async t => {
+  const { db, state } = fixture(t);
+  const id = i => 'node-' + String(i).padStart(5, '0');
+  const chain = Array.from({length: 6000}, (_, i) => entry('comments', id(i),
+    i === 5999 ? comment : { ...comment, parentId: id(i + 1) }));
+  await assert.rejects(restoreApplication(db, snapshot(...chain,
+    entry('commentLikes', 'id', {owner:'synthetic', commentId:'orphan'}))), /RESTORE_FAILED/);
+  await assert.rejects(restoreApplication(db, snapshot(...many(200),
+    entry('bookmarks', 'zz', { ...page, pathname: '/item-0/' }))), /RESTORE_FAILED/);
+  assert.equal(state.batches, 0);
+});
+
+test('opt-in checkpoints also cover empty and one-batch snapshots when resuming later import phases', async t => {
+  for (const data of [snapshot(), snapshot(bookmark), snapshot(...many(97))]) {
+    const { db, sql, state } = fixture(t);
+    const summary = { rows: data.entries.length, tables: 19 };
+    await assert.rejects(restoreApplication(db, data, {...checkpoint, ...verify}), /INCOMPLETE/);
+    assert.equal(state.batches, 0);
+    assert.deepEqual(await restoreApplication(db, data, checkpoint), summary);
+    assert.equal(sql.prepare('SELECT completed=batches AS done FROM import_checkpoint').get().done, 1);
+    assert.deepEqual(await restoreApplication(db, data, checkpoint), summary);
+    const writes = state.batches;
+    sql.exec("INSERT INTO identity_map VALUES('https://issuer.invalid','member','https://issuer.invalid|member','import',1)");
+    sql.exec("INSERT INTO legacy_identities VALUES('old','unresolved')");
+    sql.exec("INSERT INTO rate_limits VALUES('readerWrites','old',1,0)");
+    for (const invalid of [{allowImportedState:true}, {allowImportedState:1}, {checkpoint:'true'},
+      Object.create(verify), {get verifyOnly() { throw Error('unexpected getter'); }}]) {
+      await assert.rejects(restoreApplication(db, data, invalid), /INPUT/);
+    }
+    await assert.rejects(restoreApplication(db, data, {...checkpoint, ...verify}), /NOT_ISOLATED/);
+    const opts = {...checkpoint, ...verify, allowImportedState:true};
+    sql.exec('PRAGMA query_only=ON');
+    assert.deepEqual(await restoreApplication(db, data, opts), summary);
+    sql.exec('PRAGMA query_only=OFF');
+    sql.exec("INSERT INTO operation_receipts VALUES('a','b','c','" + '0'.repeat(64) + "','r',1)");
+    await assert.rejects(restoreApplication(db, data, opts), /NOT_ISOLATED/);
+    assert.equal(state.batches, writes);
+  }
 });

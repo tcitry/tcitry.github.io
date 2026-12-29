@@ -10,7 +10,7 @@ type Query = Article | Pick<List, 'limit'>;
 type Result<Q> = Q extends Article ? State : Page;
 type View = { refresh(): void; cancel(): void; clear(): void };
 
-function validPath(path: unknown): path is string {
+export function validPath(path: unknown): path is string {
   return typeof path === 'string' && path.startsWith('/') && !path.includes('//')
     && !/[?#\\\u0000-\u0020\u007f]/u.test(path) && path.length <= 1024;
 }
@@ -72,7 +72,8 @@ async function consume(stream: ReadableStream<Uint8Array>, signal: AbortSignal, 
 }
 
 // One connection per adapter, shared by the current article and the library.
-function monitor(session: Session, refresh: () => void, cancelReads: () => void) {
+export function monitorReaderEvents(session: Session, refresh: () => void, cancelReads: () => void,
+  connectStream = session.bookmarkEvents) {
   const win = globalThis.window;
   const doc = globalThis.document;
   let connection: AbortController | undefined;
@@ -98,7 +99,7 @@ function monitor(session: Session, refresh: () => void, cancelReads: () => void)
       if (!received) refresh();
     }
     timer = setTimeout(retry, 35_000); // hung fetch or silent stream
-    void session.bookmarkEvents(channel.signal)
+    void connectStream(channel.signal)
       .then(stream => consume(stream, channel.signal, () => { received = true; refresh(); }))
       .then(retry, retry);
   }
@@ -215,7 +216,7 @@ export function createWorkerBookmarks(session: Session) {
     view.refresh();
     // The first synchronous session check can itself revoke access.
     if (!stop && !lifetime.signal.aborted) {
-      const dispose = monitor(session, refresh, () => views.forEach(item => item.cancel()));
+      const dispose = monitorReaderEvents(session, refresh, () => views.forEach(item => item.cancel()));
       if (lifetime.signal.aborted) dispose();
       else stop = dispose;
     }
@@ -228,5 +229,7 @@ export function createWorkerBookmarks(session: Session) {
     };
   }
 
-  return { get: (args: Article) => get(args), list: (args: List) => list(args), set, watch, close };
+  const join = (signal?: AbortSignal) => signal ? AbortSignal.any([lifetime.signal, signal]) : lifetime.signal;
+  return { get: (args: Article, signal?: AbortSignal) => get(args, join(signal)),
+    list: (args: List, signal?: AbortSignal) => list(args, join(signal)), set, watch, close };
 }
