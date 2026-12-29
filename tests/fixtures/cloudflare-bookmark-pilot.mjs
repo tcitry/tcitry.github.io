@@ -43,15 +43,26 @@ export async function verifyBookmarkPilot({ change, dev, origin, fixture }) {
   await post('get', { pathname: old }, 'memberA', 400, { 'content-type': 'text/plain' });
   assert.equal((await dev().fetch(path + 'events')).status, 401);
   assert.equal((await dev().fetch(path + 'events?token=synthetic-only', { headers: who('memberA') })).status, 404);
-  const stream = async sub => {
-    const res = await dev().fetch(path + 'events', { headers: who(sub) });
+  const stream = async (sub, extra = {}) => {
+    const token = fixture.sign({ sub, ...extra });
+    const res = await dev().fetch(path + 'events', { headers: { authorization: 'Bearer ' + token } });
     assert.equal(res.status, 200);
     assert.match(res.headers.get('content-type'), /^text\/event-stream/);
     return res.body.getReader();
   };
+  const short = await stream('memberA', { exp: Math.floor(Date.now() / 1000) + 3 });
+  assert.equal(await version(short), 0);
+  const deadline = new AbortController();
+  try {
+    const last = await Promise.race([short.read(), delay(5500, null, { signal: deadline.signal })]);
+    assert.equal(last?.done, true, 'SSE must close at the Clerk expiry before the regular reconnect');
+  } finally {
+    deadline.abort();
+    await short.cancel();
+  }
   const a = await stream('memberA');
   const b = await stream('memberB');
-  const other = await stream('memberA');
+  const other = await stream('memberA', { sid: 'second-synthetic-session' });
   const readers = [a, b, other];
   try {
     assert.deepEqual(await Promise.all(readers.map(version)), [0, 0, 0]);
