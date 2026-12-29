@@ -1,0 +1,117 @@
+// A synthetic fixture is the only input. There are no remote bindings,
+// production credentials, deploy scripts, or real application handlers here.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { declared } from './cloudflare-source-audit.mjs';
+import { stageSnapshot } from './snapshot/stage.mjs';
+import { stageObjects } from './snapshot/objects.mjs';
+import { restoreApplication } from './snapshot/restore.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const mode = process.argv[2];
+if (process.argv.length !== 3 || !['--synthetic', '--encrypted-rehearsal'].includes(mode)) {
+  console.error('Use --synthetic or --encrypted-rehearsal. Remote inputs are disabled.');
+  process.exit(2);
+}
+const python = (args, input) => {
+  const child = spawnSync('python3', ['-IB', ...args], {
+    cwd: root, env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR },
+    encoding: 'utf8', timeout: 90000, maxBuffer: 4 << 20, input,
+  });
+  if (child.status !== 0) {
+    // The helper only accepts synthetic fixtures, never real records.
+    console.error(child.stderr?.slice(-1200) || 'Python or age is unavailable');
+    process.exit(1);
+  }
+  return child.stdout;
+};
+python(['-c', 'import sys,unittest; sys.path[:0]=["scripts/snapshot","tests/snapshot"]; unittest.main(module=None)',
+  'discover', '-s', 'tests/snapshot']);
+const { before, after, diff } = JSON.parse(python(['tests/snapshot/rehearsal.py', mode], JSON.stringify(declared)));
+const { tables, ...counts } = diff;
+assert.equal(Object.keys(tables).length, 41);
+assert.equal(tables['root.privateNotes'].changed, 1);
+assert.equal(tables['root.comments'].hardDeleted, 0);
+assert.equal(tables['root.comments'].changed, 1);
+assert.equal(tables['root.bookmarks'].hardDeleted, 1);
+assert.equal(tables['root.bookmarks'].added, 1);
+assert.equal(counts.filesRemoved, 2);
+
+const dir = await mkdtemp(join(tmpdir(), 'snapshot-check-'));
+process.env.WRANGLER_SEND_METRICS = 'false';
+process.env.WRANGLER_LOG_PATH = join(dir, 'test.log');
+process.env.CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV = 'false';
+
+async function check({ DB, FILES }, input, verifyOnly) {
+  const { snapshot, objects, summary } = input;
+  const files = await stageObjects(FILES, snapshot.batch, objects, { verifyOnly });
+  assert.deepEqual(files, { files: summary.files, bytes: summary.fileBytes });
+  const rows = await stageSnapshot(DB, snapshot, { verifyOnly });
+  assert.equal(rows.entries, snapshot.entries.length);
+  return { ...rows, files: files.files, fileBytes: files.bytes };
+}
+
+let server;
+try {
+  const { createTestHarness } = await import('wrangler');
+  await writeFile(join(dir, 'isolated.mjs'), 'export default {fetch(){return new Response(null,{status:404})}}');
+  const workers = [];
+  for (const [i, name] of ['precopy', 'recovery'].entries()) {
+    const configPath = join(dir, name + '.json');
+    await writeFile(configPath, JSON.stringify({
+      name, main: 'isolated.mjs', compatibility_date: '2026-09-07', workers_dev: false,
+      preview_urls: false, send_metrics: false, account_id: 'local-dry-run-only',
+      d1_databases: [
+        { binding: 'DB', database_name: name, database_id: '00000000-0000-4000-8000-00000000000' + (i+1), remote: false },
+        { binding: 'APP', database_name: name + '-app', database_id: '00000000-0000-4000-8000-00000000000' + (i+3),
+          migrations_dir: join(root, 'migrations'), remote: false },
+      ],
+      r2_buckets: [{ binding: 'FILES', bucket_name: name + '-files', remote: false }],
+    }), { flag: 'wx', mode: 0o600 });
+    workers.push({ configPath });
+  }
+  server = createTestHarness({ root: dir, workers });
+  await server.listen();
+  const primary = await server.getWorker('precopy').getEnv();
+  const backup = await server.getWorker('recovery').getEnv();
+  await check(primary, before, false);
+  await check(primary, before, false);
+  const result = await check(primary, after, false);
+  await check(primary, before, true);
+  await check(primary, after, true);
+  await assert.rejects(check(backup, after, true), /MISSING_OBJECT/);
+  assert.deepEqual(await check(backup, after, false), result);
+  await check(backup, after, true);
+  await assert.rejects(stageSnapshot(backup.DB, before.snapshot, { verifyOnly: true }), /MISSING/);
+  let application;
+  for (const [name, { APP }, {snapshot, objects}] of [['precopy', primary, before], ['recovery', backup, after]]) {
+    await server.getWorker(name).applyD1Migrations('APP');
+    await APP.prepare("INSERT INTO backend_environment VALUES(1,'dev')").run();
+    const attachments = new Map();
+    for (const entry of snapshot.entries) {
+      const [group, table, id] = JSON.parse(entry.key);
+      if (group !== 'root' || table !== '_storage') continue;
+      const digest = createHash('sha256').update(JSON.stringify([group, id])).digest('hex');
+      const file = objects.find(item => item.key === digest);
+      attachments.set(id, { object_key: 'snapshot/' + snapshot.batch + '/' + digest, sha256: file.digest });
+    }
+    application = await restoreApplication(APP, snapshot, { attachments });
+    assert.deepEqual(application, { rows: 5, tables: 19 });
+    assert.deepEqual(await restoreApplication(APP, snapshot, { attachments, verifyOnly: true }), application);
+    await assert.rejects(restoreApplication(APP, snapshot, { attachments }), /NOT_ISOLATED/);
+    assert.equal((await APP.prepare('SELECT count(*) AS n FROM outbox').first()).n, 0);
+  }
+  const key = 'snapshot/' + after.snapshot.batch + '/' + after.objects[0].key;
+  await backup.FILES.put(key, 'corrupted');
+  await assert.rejects(check(backup, after, false), /OBJECT_MISMATCH/);
+  await assert.rejects(check(backup, after, true), /OBJECT_MISMATCH/);
+  console.log(JSON.stringify({ mode, tables: Object.keys(tables).length, ...result, ...counts, application, restored: true }));
+} finally {
+  await server?.close();
+  await rm(dir, { recursive: true, force: true, maxRetries: 4 });
+}
