@@ -1,5 +1,6 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
 import assert from 'node:assert/strict';
+import { verifyBookmarkPilot } from './cloudflare-bookmark-pilot.mjs';
 
 function tokens(issuer, origin) {
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -86,6 +87,17 @@ export async function verifySessions(harness, workers, registry, dir) {
   assert.deepEqual(await call({}, 200), { ...base, configured:false, consultationsReady:false, isPro:false });
   await change({ CLERK_JWT_KEY:'' });
   await call({}, 503);
+  await verifyBookmarkPilot({ change, dev, origin, fixture });
+  // Simulate a development Worker pointing at the wrong isolated binding.
+  await harness.update({ root: dir, workers: [workers[0], { ...workers[1], vars: {
+    ...vars, APP_ENV: 'dev', BACKEND_WRITES_ENABLED: 'true', BOOKMARK_PILOT: 'isolated-v1',
+  } }, ...workers.slice(2)] });
+  const mismatched = harness.getWorker(registry.preview.worker);
+  const blocked = await mismatched.fetch(origin + '/api/v1/bookmarks/events', {
+    headers: { authorization: 'Bearer ' + fixture.sign() },
+  });
+  assert.equal(blocked.status, 503);
+  assert.equal(await (await mismatched.getEnv()).DB.prepare('SELECT count(*) AS n FROM outbox').first('n'), 0);
   const logs = JSON.stringify(harness.getLogs());
   assert.doesNotMatch(logs, /memberA|memberB|synthetic-session|Bearer |eyJhbGci|synthetic-only/);
   await harness.update({ root:dir, workers });

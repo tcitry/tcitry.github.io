@@ -4,7 +4,7 @@
 
 ## 允许读取的条件
 
-1. [环境预检](cloudflare-environment.md)通过。DB 的环境标识必须匹配。只有测试进程能临时打开 `BACKEND_READS_ENABLED`，生产必须关闭。写入、模型、邮件和索引开关保持关闭。
+1. [环境预检](cloudflare-environment.md)通过。DB 的环境标识必须匹配。只有测试进程能临时打开 `BACKEND_READS_ENABLED`，生产必须关闭。仅[收藏演练](cloudflare-bookmarks.md)允许在隔离开发库显式启用测试写入。模型、邮件和索引开关保持关闭。
 2. 用独立 Clerk 测试实例的公钥验证签名。配置 `CLERK_JWT_KEY`、`CLERK_FRONTEND_API_URL` 和精确的同站 HTTPS `SITE_ORIGIN`。配置通过受控环境注入。禁止把用户令牌、管理员标识或实例配置放入仓库。公钥轮换应先在隔离环境验证。
 3. [服务端校验](../worker/lib/identity.ts)用 [Clerk verifyToken](https://clerk.com/docs/reference/backend/verify-token) 检查签名及有效期，核对 `iss`、`azp`、`sub`、会话版本、`sid`、状态与受众。当前实验约定为单一 `blog-api-dev` 或 `blog-api-preview`。必须先验证实例确实能签发含完整 v2 声明的令牌。旧受众 `convex` 继续服务旧客户端。切勿改写共享实例令牌来做演练。缺少所需声明时保持入口关闭。
 4. 根据签发方与用户标识读取 [identity_map](../migrations/0003_identity.sql)。只接受与原 `issuer|subject` 完全一致的归属。尚未完成导入或注册的账户返回 403。GitHub 历史标识单列，无法唯一证明的旧身份保留为 `unresolved`。导入须先比对已存在的行，禁止覆盖或按邮箱匹配。新用户登记需单独的受控写入路径，当前读取不自动建档。
@@ -25,6 +25,6 @@
 
 本地登录 Clerk CLI 后，将专用应用 ID 放在忽略提交的 `.artifacts/isolated-dev/clerk-instance.json` 的 `id` 字段。目录权限设为 0700，文件权限设为 0600。运行 `npm run migration:clerk -- --isolated`。检查程序要求应用名为 `tcitry-blog-migration-dev`，只有一个 development 实例，启用 test mode 和测试账单，令牌受众为 `blog-api-dev`，且仅有脚本指定的两个[测试邮箱](https://clerk.com/docs/guides/development/testing/test-emails-and-phones)。不得指向共享、预览或生产实例。
 
-Chromium 从本地加载站点 Provider 和会话适配器，使用真实测试登录和续期令牌访问本地 workerd。临时 D1 只有合成身份映射，第二个账号模拟咨询作者。验证匿名和跨站拒绝、账号切换、资料及账单面板、退出清理和回跳地址。各账号的个人计划与 Clerk 后端独立比对。脚本会创建短期测试令牌和登录会话，不修改计划、用户或配置。
+Chromium 从本地加载站点 Provider 和会话适配器，使用真实测试登录和续期令牌访问本地 workerd。临时 D1 仅使用两个测试身份及合成收藏，第二个账号模拟咨询作者。验证匿名和跨站拒绝、账号切换、资料及账单面板、退出清理和回跳地址。各账号的个人计划与 Clerk 后端独立比对。两账号分别收藏同一篇文章，检查历史别名、重复请求和账号隔离。脚本会创建短期测试令牌和登录会话，不修改计划、用户或配置。
 
 订阅变更另行在隔离的测试账单中验收。分别在免费、零扣款试用 Pro、结束试用恢复免费后重跑，两账户权益必须始终独立。此次三个阶段均通过。尚需在具体业务接入后逐资源复核历史归属、首次登记、页面清理和重连，发布前另验密钥轮换和真实第三方登录回跳。隔离测试不切换在线 Provider。

@@ -5,13 +5,20 @@ import ts from 'typescript';
 import {assetPathname} from '../src/lib/public-url.mjs';
 import {routeRedirectResponse, routeRetirementResponse} from '../worker/route-redirects.mjs';
 
-// Keep this fixture independent from the runtime map. Change only the adapter
-// below when the storage-key function moves out of the original backend.
-const source = await readFile(new URL('../convex/articleStoragePath.ts', import.meta.url), 'utf8');
-const {outputText} = ts.transpileModule(source, {
-  compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext},
+function moduleUrl(source) {
+  const {outputText} = ts.transpileModule(source, {
+    compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext},
+  });
+  return 'data:text/javascript;base64,' + Buffer.from(outputText).toString('base64');
+}
+const shared = moduleUrl(await readFile(new URL('../src/lib/article-storage-path.ts', import.meta.url), 'utf8'));
+const {articleStoragePath} = await import(shared);
+
+test('the original backend delegates to the shared storage-key function', async () => {
+  const source = await readFile(new URL('../convex/articleStoragePath.ts', import.meta.url), 'utf8');
+  const adapter = await import(moduleUrl(source.replace('../src/lib/article-storage-path', shared)));
+  assert.equal(adapter.articleStoragePath, articleStoragePath);
 });
-const {articleStoragePath} = await import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'));
 
 const moves = [
   ['Frontend/Flutter', 'Flutter', ['00-overview']],

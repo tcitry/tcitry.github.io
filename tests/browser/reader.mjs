@@ -27,10 +27,12 @@ try {
   await launcher.click();
   assert.equal(await expand.isVisible(), false, 'Opening the panel hides the edge handle');
   await panel.locator('.assistant-workspace').waitFor();
+  assert.equal(await panel.getByRole('radio', {name: '消息', exact: true}).count(), 0);
   for (const name of ['AI 对话', '咨询', '我的', '阅读', '消息']) {
-    const tab = panel.getByRole('radio', {name, exact: true});
+    const bell = name === '消息';
+    const tab = panel.getByRole(bell ? 'button' : 'radio', {name, exact: true});
     await tab.click();
-    assert.equal(await tab.getAttribute('aria-checked'), 'true');
+    assert.equal(await tab.getAttribute(bell ? 'aria-pressed' : 'aria-checked'), 'true');
     await panel.getByRole('heading', {name: '登录后继续', exact: true}).waitFor();
     assert.equal(await panel.locator('.assistant-workspace__actions').getByRole('button', {name: '登录 / 注册', exact: true}).count(), 1,
       `${name} preserves the shared header sign-in entry`);

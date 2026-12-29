@@ -7,11 +7,9 @@ import {createServer} from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwind from '@tailwindcss/vite';
 import {chromium} from 'playwright';
-import {herouiProAliases, installHeroUiProCssStubs} from '../fixtures/heroui-pro-test-stubs.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (name) => fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url));
-await installHeroUiProCssStubs();
 const cacheDir = await mkdtemp(join(tmpdir(), 'auth-control-'));
 const screenshots = process.env.BLOG_SCREENSHOT_DIR;
 const capture = async (locator, name) => {
@@ -26,7 +24,6 @@ const server = await createServer({
     {find: /^convex\/react-clerk$/, replacement: fixture('services-convex.tsx')},
     {find: /^@clerk\/react$/, replacement: fixture('services-clerk.tsx')},
     {find: /^@convex-dev\/agent\/react$/, replacement: fixture('services-agent.tsx')},
-    ...herouiProAliases(fixture('heroui-pro-stub.tsx')),
   ]},
   define: {
     'import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY': JSON.stringify('fixture-public-key'),
