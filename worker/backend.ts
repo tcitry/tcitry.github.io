@@ -1,4 +1,4 @@
-import { chatRequest } from './chat/directory';
+import { chatRequest, purgeDeletedChats } from './chat/directory';
 import { chatEnabled } from './chat/enabled';
 export { ChatSession } from './chat/session';
 import { AccessError, authenticate, membership } from './lib/identity';
@@ -262,6 +262,7 @@ export default {
     await consumeEmail(env,batch);
   },
   async scheduled(_controller, env) {
+    if (chatEnabled(env)) await purgeDeletedChats(env);
     await dispatchEmail(env);
     if (pilotEnabled(env)) await Promise.all([flushBookmarks(env), flushSocial(env)]);
   },

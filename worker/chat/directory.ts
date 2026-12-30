@@ -1,7 +1,8 @@
 import type { Principal } from '../lib/identity';
 import { fields, socialPage, valid } from '../lib/social-page';
 import { commitOperation } from '../lib/write-batch';
-import { checkBinding, type Binding } from './catalog';
+import { acknowledgePurge, beginPurgeAttempt, checkBinding, pendingPurges, revokeChat, type Binding } from './catalog';
+import { chatEnabled } from './enabled';
 import { normalizeAskText } from './quote';
 import { chatStub } from './stub';
 
@@ -97,6 +98,27 @@ function parameters(action: string, input: unknown) {
   return {conversationId};
 }
 
+async function purge(env: Env, binding: Binding) {
+  const agent = await chatStub(env,binding.id);
+  const reply = await agent.command({...binding,title:''},'deleteConversation',{conversationId:binding.id});
+  if (!reply.ok) throw Error(reply.code);
+  await acknowledgePurge(env.DB,binding);
+}
+
+export async function purgeDeletedChats(env: Env) {
+  if (!chatEnabled(env)) return;
+  for (const row of await pendingPurges(env)) {
+    try {
+      // Only this fixed erasure operation can run without a login. The Agent
+      // independently requires both the immutable binding and a tombstone.
+      const binding = {...row,expiresAt:Date.now()+30000};
+      if (await beginPurgeAttempt(env.DB,binding)) await purge(env,binding);
+    } catch {
+      console.warn({code:'CHAT_PURGE_DEFERRED'});
+    }
+  }
+}
+
 export async function chatRequest(env: Env, user: Principal, action: string, input: unknown) {
   session(user);
   if (action==='createConversation' || action==='listConversations') {
@@ -111,16 +133,15 @@ export async function chatRequest(env: Env, user: Principal, action: string, inp
   if (deleting) {
     // Revoke first, even if cleanup RPC fails. A retry may revisit this
     // binding only to finish cleanup, never to read a deleted transcript.
-    await env.DB.prepare(`UPDATE chat_directory SET deleted_at=?
-      WHERE conversation_id=? AND deleted_at IS NULL AND manifest IS ?
-        AND EXISTS (SELECT 1 FROM assistant_conversations WHERE id=? AND owner=? AND thread_id=?)`)
-      .bind(Date.now(),binding.id,binding.manifest ?? null,binding.id,user.owner,binding.threadId).run();
+    if (await revokeChat(env.DB,binding)) await purge(env,binding);
+    session(user);
+    return null;
   }
   const agent = await chatStub(env,binding.id);
   session(user);
   const reply = await agent.command(binding,action,args);
   if (!reply.ok) throw Error(reply.code);
-  if (!deleting && !await checkBinding(env.DB,binding)) throw Error('NOT_FOUND');
+  if (!await checkBinding(env.DB,binding)) throw Error('NOT_FOUND');
   session(user);
   return reply.data;
 }

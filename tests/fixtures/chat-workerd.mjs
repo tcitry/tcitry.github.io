@@ -12,9 +12,11 @@ const origin='https://chat-dev.example.invalid';
 
 // Install only in the disposable test entry. No network or real tokens.
 function installModel() {
+  globalThis.inference=[];
   globalThis.fetch=async (url,init)=>{
     if(!String(url).endsWith('/ai/v1/chat/completions'))throw Error('UNEXPECTED_EGRESS');
     const messages=JSON.parse(init.body).messages;
+    globalThis.inference.push(messages);
     const question=JSON.stringify(messages.at(-1));
     const history=messages.filter(m=>m.role==='assistant');
     const slow=question.includes('slow');
@@ -59,9 +61,13 @@ export async function withChat(exercise,extra='') {
   await writeFile(configPath,JSON.stringify(config),{mode:0o600});
   await writeFile(join(dir,'entry.ts'),`
     import backend from '../../worker/backend';
-    export { ChatSession, RealtimeRoom } from '../../worker/backend';
+    export { RealtimeRoom } from '../../worker/backend';
+    export { ChatSession } from '${extra==='history'?'../../scripts/snapshot/chat-loader':'../../worker/backend'}';
     (${installModel.toString()})();
-    ${extra || `export default {...backend,async fetch(req,env,ctx) {
+    ${extra==='history' ? `export default {...backend,async fetch(req,env,ctx) {
+      if(new URL(req.url).pathname==='/test-model') return Response.json(globalThis.inference);
+      return backend.fetch(req,env,ctx);
+    }};` : extra || `export default {...backend,async fetch(req,env,ctx) {
       if(new URL(req.url).pathname==='/test-seed-wake') {
         const {id,run}=await req.json();
         await env.CHAT.getByName(id).scheduleEvery(5,'watchChat',run);
@@ -77,7 +83,7 @@ export async function withChat(exercise,extra='') {
     await worker.applyD1Migrations('DB');
     const {DB}=await worker.getEnv();
     await DB.prepare("INSERT INTO backend_environment VALUES(1,'dev')").run();
-    for(const subject of ['memberA','memberB','memberC','memberD','memberE','memberF'])
+    for(const subject of extra==='history' ? [] : ['memberA','memberB','memberC','memberD','memberE','memberF'])
       await DB.prepare('INSERT INTO identity_map VALUES(?,?,?,\'import\',0)').bind(issuer,subject,issuer+'|'+subject).run();
     function as(subject,device='session') {
       return async (action,input,expected=200)=>{

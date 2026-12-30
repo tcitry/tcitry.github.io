@@ -14,7 +14,7 @@ const {generate,NO_SOURCES,SAFE_ERROR}=await import('data:text/javascript;base64
 
 const refs=Array.from({length:7},(_,n)=>{
   const id=String(n).repeat(64);
-  return {id,key:'tcitry-blog/articles/'+id+'.md',hash:'b'.repeat(64),title:'article '+n,
+  return {id,key:'tcitry-blog/articles/'+id+'.md',hash:'b'.repeat(64),title:n===0?'D1 与 Workers':'article '+n,
     url:'https://yindongliang.com/docs/example-'+n+'/',sourceKind:n===1?'ai-assisted':'author'};
 });
 const match=(n,text,metadata={})=>{
@@ -105,6 +105,29 @@ test('only manifest-verified hits reach model, and only cited articles reach cli
   assert.equal(output.role,'tool');
   assert.match(output.content,/approved/);
   assert.doesNotMatch(output.content,/https?:|bad-|low-score|archived/);
+});
+
+test('only published topic names can expand a pronoun and an explicit short query stays unchanged',async t=>{
+  const f=fixture(t,[request(tool('D1'),tool('它呢','search_blog',1)),hits(),hits(),text('无依据')]);
+  f.input.history=[
+    {role:'user',content:'D1 `reader@example.invalid` 19100123456 `MyPrivateProject`'},
+    {role:'assistant',content:'workers https://private.invalid/private OtherPrivateTerm'},
+  ];
+  await f.run();
+  const queries=f.calls.filter(call=>call.url===searchURL).map(call=>call.body.query);
+  assert.deepEqual(queries,['D1','D1 Workers 它呢']);
+});
+
+test('private fields in a tool query never reach public search',async t=>{
+  for (const query of ['reader@example.invalid','reader＠example.invalid','test%40example.invalid',
+    '联系 19100123456','+1 (212) 555-0199','https://private.invalid/path','www.example.invalid',
+    'Authorization: Bearer demo','api_key=fixture','sk-fixture','a'.repeat(32)]) {
+    const f=fixture(t,[request(tool(query)),text('请换个关键词。')]);
+    await f.run();
+    assert.deepEqual(f.loads,[]);
+    assert.deepEqual(f.calls.map(call=>call.url),[modelURL,modelURL]);
+    assert.match(f.calls.at(-1).body.messages.at(-1).content,/invalid_query/);
+  }
 });
 
 test('two serialized searches share one source list, 14k budget, and force a text step',async t=>{

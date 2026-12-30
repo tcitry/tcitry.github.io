@@ -207,7 +207,7 @@ function synthetic() {
       const item=create(input.prompt,input.quote);
       if (input.prompt==='等待停止') Object.assign(item,{answer:'流式正文',status:'running',phase:'writing',completedAt:null});
       if (input.prompt==='重新回答' && rows[0]?.prompt!==input.prompt)
-        Object.assign(item,{answer:'',sources:[],status:'failed',error:'PRIVATE_PROVIDER_ERROR'});
+        Object.assign(item,{answer:'',status:'failed',error:'PRIVATE_PROVIDER_ERROR'});
       rows.unshift(item);
       return item.id;
     }
@@ -253,6 +253,9 @@ if (process.argv[1]===fileURLToPath(import.meta.url)) {
     await handoff('重试引文','quote');
     await page.locator('[data-quote-attachment]').waitFor();
     await send('重新回答');
+    const failed=turns.filter({has:page.getByRole('alert')});
+    await failed.getByText('1 篇来源').waitFor();
+    assert.equal(await failed.locator('.blog-chat__answer').count(),0);
     await button('重新生成').click();
     await answered('重新回答');
     assert.notEqual(requests.at(-1).requestId,requests.at(-2).requestId);

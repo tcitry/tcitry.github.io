@@ -69,10 +69,18 @@ def sql_check(archive):
 
 def main():
     mode = sys.argv[1]
-    require(mode in ('inventory', 'plan', 'verify', 'apply', 'restore') and len(sys.argv) == 2 and not sys.stdin.isatty())
+    require(mode in ('inventory', 'plan', 'verify', 'apply', 'restore', 'restore-chat')
+            and len(sys.argv) == 2 and not sys.stdin.isatty())
     # Avoid manifest paths or fingerprints in shell history, process lists
     # and npm logs. The local operator passes one JSON line and the identity.
     inputs = json.loads(sys.stdin.buffer.readline(8193))
+    material = sys.stdin.buffer.read(4097)
+    require(len(material) <= 4096)
+    identity, = [line for line in material.splitlines() if line.startswith(b'AGE-SECRET-KEY-')]
+    if mode == 'restore-chat':
+        from target import restore_chat
+        print(json.dumps(restore_chat(inputs, identity + b'\n')))
+        return
     target = None
     if isinstance(inputs, dict):
         require(set(inputs) == {'target', 'archives'} and mode in ('apply', 'restore', 'verify'))
@@ -85,9 +93,6 @@ def main():
     check_sequence(metadata)
     declared = json.loads(node("import {declared} from './scripts/cloudflare-source-audit.mjs';"
                                "console.log(JSON.stringify(declared));"))
-    material = sys.stdin.buffer.read(4097)
-    require(len(material) <= 4096)
-    identity, = [line for line in material.splitlines() if line.startswith(b'AGE-SECRET-KEY-')]
     archives = [read_archive(path, meta, identity + b'\n', declared)
                 for path, meta in zip(paths, metadata)]
     if mode == 'inventory':

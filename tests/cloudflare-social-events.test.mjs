@@ -9,7 +9,7 @@ const bundle = await build({
   plugins:[{name:'local-runtime', setup(build) {
     // Chat RPC and SDK are exercised separately in workerd.
     build.onResolve({filter:/^\.\/chat\/(session|directory)$/}, () => ({
-      path:'data:text/javascript,export class ChatSession{};export function chatRequest(){throw Error()}', external:true,
+      path:'data:text/javascript,export class ChatSession{};export function chatRequest(){throw Error()};export function purgeDeletedChats(){}', external:true,
     }));
     build.onResolve({filter:/^cloudflare:workers$/}, () => ({
       path:'data:text/javascript,export class DurableObject {}', external:true,

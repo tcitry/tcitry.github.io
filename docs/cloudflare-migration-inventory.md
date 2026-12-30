@@ -45,7 +45,7 @@ DEV-3124 · 源码基线 `27541f043`。下文区分现有行为与拟建接口�
 
 **组件和文件另算。** [组件注册](../convex/convex.config.ts) 对应以下依赖声明。声明表可能为空，必须以实际导出清单和独立计数核实。未知非空表、缺组件或缺文件时暂停切换。
 
-- `@convex-dev/agent` 0.7.2 的 `threads`、`messages` 关联会话 threadId、运行 promptMessageId。按 threadId、order、stepOrder 和原始创建顺序重建历史。保留结构化消息和工具步骤，前端只投影允许展示的字段。验证线程 userId 与会话 owner 一致。导入助手历史时禁止调用模型或重新执行工具。
+- `@convex-dev/agent` 0.7.2 的 `threads`、`messages` 关联会话 threadId、运行 promptMessageId。逐线程按 order、stepOrder 和原 ID 排序，遇到顺序冲突停止。原始结构和工具步骤单独封存，前端只读可见字段。导入前验证线程 userId 与会话 owner 一致，导入时禁止调用模型或重新执行工具。见[会话清单和独立恢复](cloudflare-snapshot.md#对话历史)。
 - `streamingMessages`、`streamDeltas` 记录流状态、格式、片段区间和文件引用，完结后会清理。排空并核对剩余记录，不能用临时片段替代持久消息。异步删除中的孤立线程先隔离，禁止恢复成可读会话。
 - `memories`、`files` 及 `embeddings_128`、`embeddings_256`、`embeddings_512`、`embeddings_768`、`embeddings_1024`、`embeddings_1408`、`embeddings_1536`、`embeddings_2048`、`embeddings_2560`、`embeddings_3072`、`embeddings_4096` 按非空表验证归属、文件引用、模型与维数，私有数据不得进入公开搜索。`apiKeys` 只盘点用途和数量，停用或轮换，不充当业务记录导入。
 - `@convex-dev/rate-limiter` 0.3.2 的 `rateLimits` 按 name、key、shard 核对 value、ts 和补充规则。切流不重置用户额度。

@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler';
 import { recoverGeneration } from './recover.mjs';
 import { migrations } from './restore.mjs';
+import { chatArchive, importChat } from './chat-import.mjs';
+import { withArchiveChat } from './chat-runtime.mjs';
 
 async function initialize(db) {
   const tables = await db.prepare("SELECT name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' " +
@@ -35,7 +37,18 @@ export async function localRecovery(directory, payload, verifyOnly) {
   });
   try {
     if (!verifyOnly) await initialize(proxy.env.APP);
-    return await recoverGeneration(proxy.env, payload, verifyOnly);
+    const db=proxy.env.APP;
+    if(payload.rebuildChat) {
+      const {archive,checksum}=payload.rebuildChat;
+      return await withArchiveChat(directory,bindings=>importChat(db,bindings,archive,checksum,'rebuild'));
+    }
+    const report=await recoverGeneration(proxy.env, payload, verifyOnly);
+    const hasDirectory=await db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='chat_directory'").first();
+    if(!hasDirectory) return report; // Sealed pre-chat generation.
+    const {archive,audit}=chatArchive(payload.snapshot);
+    const checked=await withArchiveChat(directory,bindings=>
+      importChat(db,bindings,archive,archive.checksum,verifyOnly?'verify':'stage'));
+    return {...report,chat:{...audit,...checked},privateChats:archive};
   } finally {
     await proxy.dispose();
   }

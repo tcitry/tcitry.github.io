@@ -19,7 +19,7 @@ const bundle = await build({
   }}],
 });
 assert.ok(!Object.keys(bundle.metafile.inputs).some(file=>/convex/i.test(file)));
-const {chatRequest,checkBinding,chargeQuestion,publishDirectory} =
+const {chatRequest,checkBinding,chargeQuestion,publishDirectory,purgeDeletedChats} =
   await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 const alice = {owner:'https://issuer.invalid|alice',expiresAt:Number.MAX_SAFE_INTEGER};
 const bob = {...alice,owner:'https://issuer.invalid|bob',isAdmin:true};
@@ -229,9 +229,102 @@ test('delete wins over stale replies, failed cleanup, late publications and repl
   await denied(create(key),'NOT_FOUND');
   assert.equal(calls.length,3);
   await publishDirectory(DB,{...b,title:'late update'},99);
-  assert.equal(bind(conversationId).title,b.title);
+  assert.equal(bind(conversationId).title,'');
   assert.deepEqual((await list()).page,[]);
   for (const statement of ['UPDATE chat_directory SET deleted_at=NULL','DELETE FROM chat_directory',
     'INSERT OR REPLACE INTO chat_directory(conversation_id) SELECT id FROM assistant_conversations'])
     assert.throws(()=>sql.exec(statement),/CHAT_DIRECTORY_CONFLICT/);
+});
+
+test('a failed scrub rolls back revocation, a failed RPC leaves only a retryable tombstone',async t=>{
+  const warn=t.mock.method(console,'warn',()=>{});
+  const {env,DB,sql,request,list,bind,calls,history,activate,count}=fixture(t);
+  const conversationId='import';
+  const run=sql.prepare(`INSERT INTO assistant_runs(id,creation_time,conversation_id,owner,request_id,prompt_message_id,
+    prompt_order,status,sources,created_at,deadline_at,quote,error)
+    VALUES(?,1,?,?,'req','msg',1,'failed','[]',1,2,'private quote','error')`);
+  for (const [id,user] of [[conversationId,alice],['other',bob],['sibling',alice]]) {
+    history(id,user);
+    run.run(id,id,user.owner);
+    sql.prepare('INSERT INTO chat_directory(conversation_id,manifest) VALUES(?,?)').run(id,'digest_'+id);
+  }
+  const original=bind(conversationId);
+  const state=()=>sql.prepare('SELECT * FROM chat_directory WHERE conversation_id=?').get(conversationId);
+  const remove=()=>request('deleteConversation',{conversationId});
+  await denied(request('deleteConversation',{conversationId},bob),'NOT_FOUND');
+  assert.throws(()=>sql.exec("UPDATE chat_directory SET purged_at=1"),/CHAT_DIRECTORY_CONFLICT/);
+  sql.exec("CREATE TRIGGER fail BEFORE DELETE ON assistant_runs BEGIN SELECT RAISE(ABORT,'TEST_FAILURE'); END;");
+  await assert.rejects(remove(),/TEST_FAILURE/);
+  assert.equal(state().deleted_at,null);
+  assert.deepEqual(bind(conversationId),original);
+  assert.equal(count('assistant_runs'),3);
+  assert.equal(calls.length,0);
+  sql.exec('DROP TRIGGER fail');
+  env.onCommand=async ()=>{throw Error('UNAVAILABLE');};
+  await denied(remove(),'UNAVAILABLE');
+  assert.equal(state().purged_at,null);
+  assert.ok(state().deleted_at);
+  await publishDirectory(DB,{...original,title:'late update'},5);
+  assert.equal(bind(conversationId).title,'');
+  assert.deepEqual(sql.prepare('SELECT id FROM assistant_runs ORDER BY id').all().map(r=>r.id),['other','sibling']);
+  assert.equal((await list()).page[0].title,'title sibling');
+  assert.equal((await list(null,bob)).page[0].title,'title other');
+  assert.throws(()=>run.run('late',conversationId,alice.owner),/CHAT_DIRECTORY_CONFLICT/);
+  assert.throws(()=>activate(conversationId),/CHAT_DIRECTORY_CONFLICT/);
+  for (const statement of ["UPDATE assistant_conversations SET title='late' WHERE id='import'",
+    "UPDATE assistant_runs SET conversation_id='import' WHERE id='sibling'",
+    "UPDATE chat_directory SET deleted_at=NULL WHERE conversation_id='import'",
+    "UPDATE chat_directory SET version=4 WHERE conversation_id='import'"])
+    assert.throws(()=>sql.exec(statement),/CHAT_DIRECTORY_CONFLICT/);
+
+  delete env.onCommand;
+  await purgeDeletedChats(env);
+  Object.assign(env,{APP_ENV:'dev',BACKEND_READS_ENABLED:'true',BACKEND_WRITES_ENABLED:'true',
+    CHAT_TARGET:'isolated-v1',SIDE_EFFECTS_ENABLED:'false'});
+  await purgeDeletedChats(env);
+  assert.equal(calls.length,1);
+  sql.exec("INSERT INTO backend_environment VALUES(1,'dev')");
+  // If recording the acknowledgement fails, the same purge can be retried.
+  sql.exec("CREATE TRIGGER fail BEFORE UPDATE OF purged_at ON chat_directory BEGIN SELECT RAISE(ABORT,'TEST_FAILURE'); END;");
+  await purgeDeletedChats(env);
+  assert.equal(state().purged_at,null);
+  assert.equal(state().purge_attempt,1);
+  assert.deepEqual(warn.mock.calls.map(c=>c.arguments),[[{code:'CHAT_PURGE_DEFERRED'}]]);
+  sql.exec('DROP TRIGGER fail');
+  await purgeDeletedChats(env);
+  assert.ok(state().purged_at);
+  assert.equal(state().purge_attempt,2);
+  await purgeDeletedChats(env);
+  await remove();
+  assert.equal(calls.length,3);
+  for (const {action,binding,input} of calls) {
+    assert.equal(action,'deleteConversation');
+    assert.deepEqual(input,{conversationId});
+    assert.deepEqual({...binding,expiresAt:alice.expiresAt},{...original,title:''});
+  }
+  assert.throws(()=>sql.exec("UPDATE chat_directory SET purged_at=NULL WHERE conversation_id='import'"),/CHAT_DIRECTORY_CONFLICT/);
+  await denied(request('getConversation',{conversationId}),'NOT_FOUND');
+});
+
+test('scheduled purges bound each sweep and rotate a failing batch behind fresh tombstones',async t=>{
+  const warn=t.mock.method(console,'warn',()=>{});
+  const {env,sql,calls,history,activate}=fixture(t);
+  Object.assign(env,{APP_ENV:'dev',BACKEND_READS_ENABLED:'true',BACKEND_WRITES_ENABLED:'true',
+    CHAT_TARGET:'isolated-v1',SIDE_EFFECTS_ENABLED:'false'});
+  sql.exec("INSERT INTO backend_environment VALUES(1,'dev')");
+  for (let i=0;i<9;i++) {
+    history('id'+i);
+    activate('id'+i);
+  }
+  sql.exec('UPDATE chat_directory SET deleted_at=1');
+  env.onCommand=async ()=>({ok:false,code:'UNAVAILABLE'});
+  await purgeDeletedChats(env);
+  assert.equal(calls.length,8);
+  assert.equal(warn.mock.callCount(),8);
+  delete env.onCommand;
+  await purgeDeletedChats(env);
+  assert.equal(calls[8].id,'id8');
+  await purgeDeletedChats(env);
+  assert.equal(calls.length,17);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM chat_directory WHERE purged_at IS NULL').get().n,0);
 });

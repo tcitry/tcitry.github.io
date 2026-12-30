@@ -66,8 +66,9 @@ function turn(value:unknown):Turn {
   const {id:runId,order,prompt,answer,quote,status,phase,sources,toolCalls,createdAt,completedAt}=value;
   check(status==='queued' || status==='running' || status==='completed' || status==='failed' || status==='canceled');
   check(phase===null || phase==='thinking' || phase==='searching' || phase==='writing');
-  return {id:runId,order,prompt,answer,quote,status,phase,sources:sources.map(source),toolCalls,createdAt,completedAt,
-    error:status==='failed' && value.error ? '回答暂时无法完成，请稍后重新提问。' : null};
+  const error=status!=='failed' || !value.error ? null
+    : value.error==='回答已超时，请重新提问。' ? value.error : '回答暂时无法完成，请稍后重新提问。';
+  return {id:runId,order,prompt,answer,quote,status,phase,sources:sources.map(source),toolCalls,createdAt,completedAt,error};
 }
 
 export function createChatClient(session:Session) {
@@ -217,19 +218,25 @@ export function createChatClient(session:Session) {
   async function write<K extends keyof Writes>(action:K,args:Writes[K]) {
     session.signal.throwIfAborted();
     const key=args?.conversationId;
-    const input=args ?? {requestId:pendingCreate ??= crypto.randomUUID()};
+    const createId=action==='createConversation' ? (pendingCreate ??= crypto.randomUUID()) : undefined;
+    const input=args ?? {requestId:createId};
     try {
       const value=await session.assistant(action,input,AbortSignal.timeout(15000));
       if (action==='createConversation'||action==='sendMessage') check(id(value));
       else check(value===null);
-      if (action==='createConversation') pendingCreate=undefined;
+      if (createId && pendingCreate===createId) pendingCreate=undefined;
       if (key && action==='deleteConversation') {
         directory.forget(key);
         threads.get(key)?.forget(key);
       }
       return value;
     } catch(error) {
-      throw new ChatError(error);
+      const failure=new ChatError(error);
+      // The receipt may point to a conversation deleted after a lost reply.
+      // Retire only this attempt's key, keeping ambiguous failures replayable.
+      if (createId && pendingCreate===createId && (failure.message==='NOT_FOUND' || failure.message==='REQUEST_CONFLICT'))
+        pendingCreate=undefined;
+      throw failure;
     } finally {
       if (!session.signal.aborted && action!=='deleteConversation') {
         // A lost HTTP response may still have committed the request.

@@ -94,7 +94,8 @@ function ownership(snapshot, issuer) {
       }
       if (table === 'textAnnotations' && doc.type === 'underline') underline++;
     } else if (group === 'agent') {
-      if (Object.hasOwn(doc, 'userId')) own(doc.userId);
+      // Only a live application conversation establishes ownership. Component
+      // remnants and credentials stay in the sealed snapshot.
       if (table === 'threads') threads.set(id, doc.userId);
       if (table === 'messages') messages.push(doc);
     } else {
@@ -105,8 +106,7 @@ function ownership(snapshot, issuer) {
       limits.set(name, [doc.name, doc.key, doc.value, doc.ts]);
     }
   }
-  guard(threads.size === dialogs.size);
-  for (const [id, user] of threads) guard(user && dialogs.get(id) === user);
+  for (const [id, user] of dialogs) guard(user && threads.get(id) === user);
   for (const m of messages) guard(threads.has(m.threadId) && (!m.userId || m.userId === threads.get(m.threadId)));
   return { active, legacy, limits, stats: { active: active.size, legacy: legacy.size, limits: limits.size,
     threads: threads.size, messages: messages.length, underline } };

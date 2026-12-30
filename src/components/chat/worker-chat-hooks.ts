@@ -24,7 +24,8 @@ function messages(row:Turn) {
       status:streaming?'streaming':'success',_creationTime:row.createdAt};
   }
   const parts=[item('user',row.prompt,0)];
-  if (row.answer) parts.push(item('assistant',row.answer,1));
+  if (row.answer || (row.sources.length && ['completed','canceled','failed'].includes(row.status)))
+    parts.push(item('assistant',row.answer,1));
   return parts;
 }
 

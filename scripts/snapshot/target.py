@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from archive import canonical, sha
-from protected import run_tool
+from protected import run_tool, unseal
 
 HERE = Path(__file__).resolve().parent
 
@@ -75,13 +75,7 @@ def claim(directory, binding, mode):
     return sealed
 
 
-def recover(archive, meta, identity, target, mode):
-    require(set(target) == {'directory', 'issuer', 'deployment'} and target['deployment'] == meta['deployment'])
-    directory = Path(target['directory'])
-    encrypted_mount(directory)
-    os.umask(0o077)
-    binding = sha(canonical([archive.batch, archive.source, target['issuer'], target['deployment'], 1]).encode())
-    sealed_target = claim(directory, binding.encode(), mode)
+def isolated_runtime(directory):
     # Resolve version-manager shims before isolating HOME. Enable type stripping
     # for the shared quota codec on Node 22.12.
     node = run_tool(['node', '-p', 'process.execPath'], b'').decode().strip()
@@ -90,6 +84,40 @@ def recover(archive, meta, identity, target, mode):
                PATH=str(Path(node).parent) + ':/usr/bin:/bin', WRANGLER_LOG_PATH=str(directory / 'runtime.log'),
                CLOUDFLARE_DEV_REGISTRY_PATH=str(directory / 'registry'), WRANGLER_SEND_METRICS='false',
                CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV='false', CI='1')
+    return node, env
+
+
+def run_local(directory, payload, sealed):
+    node, env = isolated_runtime(directory)
+    raw = subprocess.run([node, '--experimental-strip-types', str(HERE / 'run-local.mjs')],
+                         input=canonical([payload, sealed]).encode(), env=env, cwd=HERE.parents[1],
+                         timeout=900, check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+    result, = [json.loads(line[9:]) for line in raw.splitlines() if line.startswith(b'VERIFIED ')]
+    return result
+
+
+def restore_chat(inputs, identity):
+    """Only the portable ciphertext and a separately retained digest, no source export."""
+    require(set(inputs) == {'directory', 'archive', 'sha256'})
+    os.umask(0o077)
+    directory, path = Path(inputs['directory']), Path(inputs['archive'])
+    encrypted_mount(directory)
+    require(not any(directory.iterdir()))
+    private_directory(path.parent)
+    require(path.stat().st_nlink == 1)
+    archive = json.loads(unseal(path, identity, inputs['sha256']))
+    result = run_local(directory, dict(rebuildChat=dict(archive=archive, checksum=archive['checksum'])), False)
+    require(set(result) == {'objects', 'verifiedTurns'} and all(type(n) is int for n in result.values()))
+    return result
+
+
+def recover(archive, meta, identity, target, mode):
+    require(set(target) == {'directory', 'issuer', 'deployment'} and target['deployment'] == meta['deployment'])
+    directory = Path(target['directory'])
+    encrypted_mount(directory)
+    os.umask(0o077)
+    binding = sha(canonical([archive.batch, archive.source, target['issuer'], target['deployment'], 1]).encode())
+    sealed_target = claim(directory, binding.encode(), mode)
     payload = dict(snapshot=archive.entries(), objects=archive.objects(), issuer=target['issuer'])
     # Each isolated recovery gets an independent random key. Keep only an
     # age-encrypted copy on this volume. Pass plaintext via the private pipe.
@@ -103,10 +131,20 @@ def recover(archive, meta, identity, target, mode):
         secret = run_tool(['age', '--decrypt', '-i', '-', str(wrapped)], identity)
         require(len(secret) == 32)
         payload['emailKey'] = secret.hex()
-    raw = subprocess.run([node, '--experimental-strip-types', str(HERE / 'run-local.mjs')],
-                         input=canonical([payload, sealed_target]).encode(), env=env, cwd=HERE.parents[1],
-                         timeout=900, check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
-    result, = [json.loads(line[9:]) for line in raw.splitlines() if line.startswith(b'VERIFIED ')]
+    result = run_local(directory, payload, sealed_target)
+    portable = directory / 'chat-history.json.age'
+    if 'privateChats' in result:
+        data = canonical(result.pop('privateChats')).encode()
+        require(all(type(n) is int for n in result['chat'].values()))
+        if not sealed_target and not portable.exists():
+            recipient = run_tool(['age-keygen', '-y'], identity).decode('ascii').strip()
+            exclusive(portable, run_tool(['age', '--encrypt', '-r', recipient], data))
+        require(not portable.is_symlink() and portable.is_file() and portable.stat().st_nlink == 1)
+        checksum = sha(portable.read_bytes())
+        require(unseal(portable, identity, checksum) == data)
+        result['chat']['ciphertext'] = checksum
+    else:
+        require(sealed_target and not portable.exists())
     summary = archive.summary()
     require(result['files'] == dict(files=summary['files'], bytes=summary['fileBytes'])
             and result['quarantined'] == 0 and summary['tables'].keys() == result['tables'].keys())
@@ -123,4 +161,6 @@ def recover(archive, meta, identity, target, mode):
         require(sealed.startswith(b'age-encryption.org/v1\n'))
         exclusive(path, sealed)
         require(run_tool(['age', '--decrypt', '-i', '-', str(path)], identity) == report)
+    if 'chat' in result:
+        del result['chat']['ciphertext']
     return dict(result, rows=summary['rows'], references=summary['references'])

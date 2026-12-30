@@ -75,6 +75,32 @@ test('ambiguous create can be retried and a successful create gets a fresh key o
   assert.equal(calls[0].args.requestId,calls[1].args.requestId);
   assert.notEqual(calls[1].args.requestId,calls[2].args.requestId);
 });
+test('a deleted or conflicting create receipt stops replaying after a definitive rejection',async t=>{
+  for (const [code,status] of [['NOT_FOUND',404],['REQUEST_CONFLICT',409]]) {
+    let lost;
+    const {client,calls}=fixture(t,(_action,{requestId})=>{
+      if (!lost) {lost=requestId; throw Error('OFFLINE');}
+      if (requestId===lost) return Response.json({code},{status});
+      return 'fresh';
+    });
+    await assert.rejects(client.write('createConversation'),{message:'UNAVAILABLE'});
+    await assert.rejects(client.write('createConversation'),{message:code});
+    assert.equal(calls[1].args.requestId,lost);
+    assert.equal(await client.write('createConversation'),'fresh');
+    assert.notEqual(calls[2].args.requestId,lost);
+  }
+});
+test('the legacy timeout notice survives while private failure details are replaced',async t=>{
+  const timeout='回答已超时，请重新提问。';
+  const {client}=fixture(t,action=>action==='getConversation'?detail:page([
+    turn(3,{status:'failed',error:timeout}),
+    turn(2,{status:'failed',error:timeout+' PRIVATE'}),
+    turn(1,{status:'completed',error:timeout}),
+  ]));
+  const read=watch(t,client.thread('chat'));
+  await flush();
+  assert.deepEqual(read().results.map(row=>row.error),[timeout,'回答暂时无法完成，请稍后重新提问。',null]);
+});
 test('stream snapshots and metadata share a request, resume after loss, and discard internal fields',async t=>{
   let rows=[turn(1,{answer:'partial',status:'running',phase:'writing',completedAt:null})];
   let offline=false;

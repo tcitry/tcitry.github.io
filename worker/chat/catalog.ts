@@ -12,6 +12,47 @@ export type Binding = {
 const bound = `FROM assistant_conversations c JOIN chat_directory d ON d.conversation_id=c.id
   WHERE c.id=? AND c.owner=? AND c.thread_id=? AND d.manifest IS ?`;
 const live = bound + ' AND d.deleted_at IS NULL';
+const deleted = bound + ' AND d.deleted_at IS NOT NULL';
+const pending = deleted + ' AND d.purged_at IS NULL';
+
+function keys(b: Binding) {
+  return [b.id,b.owner,b.threadId,b.manifest ?? null];
+}
+
+// The delete trigger also clears the application projection. An ambiguous
+// RPC outcome leaves a durable tombstone for the next scheduled sweep.
+export async function revokeChat(db: D1Database, b: Binding) {
+  const [, state] = await db.batch<{purged_at:number|null}>([
+    db.prepare(`UPDATE chat_directory SET deleted_at=? WHERE conversation_id=(SELECT c.id ${live})`)
+      .bind(Date.now(),...keys(b)),
+    db.prepare('SELECT d.purged_at ' + deleted).bind(...keys(b)),
+  ]);
+  if (!state.results.length) throw Error('NOT_FOUND');
+  return state.results[0].purged_at === null;
+}
+
+export async function acknowledgePurge(db: D1Database, b: Binding) {
+  await db.prepare(`UPDATE chat_directory SET purged_at=? WHERE conversation_id=(SELECT c.id ${pending})`)
+    .bind(Date.now(),...keys(b)).run();
+}
+
+export async function pendingPurges(env: Env) {
+  const {results} = await env.DB.withSession('first-primary').prepare(`
+    SELECT c.id,c.owner,c.thread_id AS threadId,c.title,c.updated_at AS updatedAt,d.version,d.manifest
+    FROM chat_directory d JOIN assistant_conversations c ON c.id=d.conversation_id
+    WHERE d.deleted_at IS NOT NULL AND d.purged_at IS NULL
+      AND EXISTS (SELECT 1 FROM backend_environment WHERE id=1 AND stage=?)
+    ORDER BY d.purge_attempt,d.deleted_at,d.conversation_id LIMIT 8`)
+    .bind(env.APP_ENV).all<Omit<Binding,'expiresAt'>>();
+  return results;
+}
+
+// Rotate failures behind other work so a bad binding cannot block the queue.
+export async function beginPurgeAttempt(db: D1Database, b: Binding) {
+  const result = await db.prepare(`UPDATE chat_directory SET purge_attempt=purge_attempt+1
+    WHERE conversation_id=(SELECT c.id ${pending})`).bind(...keys(b)).run();
+  return result.meta.changes===1;
+}
 
 export async function checkBinding(db: D1Database, {id, owner, threadId, manifest}: Binding, allowDeleted=false) {
   return !!await db.withSession('first-primary').prepare('SELECT 1 ' + (allowDeleted ? bound : live))

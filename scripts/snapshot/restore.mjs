@@ -268,7 +268,7 @@ const plain = rows => rows.map(row => ({ ...row }));
 function signature(query, fields) {
   return "(SELECT json_group_array(json_array(" + fields + ")) FROM (" + query + "))";
 }
-async function checkSchema(db, checkpoint, mapsStorage, plan) {
+async function checkSchema(db, checkpoint, mapsStorage, plan, auditImported = false) {
   const reference = new DatabaseSync(':memory:');
   try {
     reference.exec('PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY');
@@ -285,7 +285,7 @@ async function checkSchema(db, checkpoint, mapsStorage, plan) {
     const params = [];
     if (social) {
       for (const name of ['social_runtime', 'social_pending', 'social_import_batches',
-        ...(chat ? ['chat_directory'] : []),
+        ...(chat && !auditImported ? ['chat_directory'] : []),
         ...(mail ? ['email_runtime','email_reply_versions','email_unsubscribe_inbox','email_unsubscribe_progress'] : [])]) {
         const empty = 'NOT EXISTS (SELECT 1 FROM ' + name + ')';
         check((await db.prepare('SELECT ' + empty + ' AS ok').first())?.ok === 1, 'NOT_ISOLATED');
@@ -409,7 +409,7 @@ async function restore(db, plan, verifyOnly, allowImportedState) {
   const tracked = Boolean(await db.prepare(
     "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='import_checkpoint'").first());
   check(!tracked || checkpoint, 'SCHEMA');
-  let schema = await checkSchema(db, tracked, plan.mapsStorage, verifyOnly ? null : plan);
+  let schema = await checkSchema(db, tracked, plan.mapsStorage, verifyOnly ? null : plan, verifyOnly && allowImportedState);
   const completed = tracked ? await readCheckpoint(db, plan) : 0;
   if (verifyOnly) {
     check(!checkpoint || completed === plan.batches.length, 'INCOMPLETE');

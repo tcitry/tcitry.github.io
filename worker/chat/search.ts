@@ -86,28 +86,51 @@ async function chunks(url:string, query:string, signal:AbortSignal): Promise<unk
   }
 }
 
-function topicTerms(history:{content:string}[]) {
-  const text=history.map(message=>message.content).join(' ');
-  const terms=new Set<string>();
-  for (const match of text.matchAll(/`([^`\s]{2,80})`/g)) terms.add(match[1]);
-  for (const match of text.matchAll(/(?:[a-zA-Z0-9_-]+\/[a-zA-Z0-9._-]+|[A-Z][a-zA-Z0-9]+[A-Z][a-zA-Z0-9]+|[A-Z0-9]{2,}|[a-zA-Z][a-zA-Z0-9_-]{2,})/g)) {
-    if (!/^(a|an|the|is|are|was|were|be|been|this|that|these|those|and|or|but|of|to|in|on|at|for|with|as|it|its|from|by)$/i.test(match[0]))
-      terms.add(match[0]);
-  }
-  return [...terms].slice(0,12).join(' ').slice(0,200);
+type SearchQuery = {query:string; candidates:ReadonlySet<string>};
+const words = /[a-z0-9_.@/+%=-]+/gi;
+
+function sensitive(text:string) {
+  const value=text.normalize('NFKC');
+  return /@|:\/\/|www\.|\.[a-z]{2,}\/|%[a-f0-9]{2}|[\p{Cf}\p{Cc}]/iu.test(value)
+    || /(?:\p{Nd}[\s().+-]*){7}/u.test(value)
+    || /(?:\bbearer\s+|\b(?:password|api[_ -]?key|secret|token)\s*[:=]|(?:密码|密钥|令牌)\s*[:=])/i.test(value)
+    || /\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)|[a-z0-9_-]{32,}/i.test(value);
 }
 
-export function searchQuery(input:unknown, history:{content:string}[]) {
+// A follow-up can select a public topic but must never copy tokens from
+// private prompts, quotations or answers straight into a search request.
+function publicQuery({query,candidates}:SearchQuery,refs:References) {
+  if (!candidates.size || query.length>197) return query;
+  const remaining=new Set(candidates);
+  const topics:string[]=[];
+  let length=query.length;
+  for (const ref of refs.values()) {
+    for (const word of ref.title.match(words) ?? []) {
+      if (length+1+word.length<=200 && remaining.delete(word.toLowerCase())) {
+        topics.push(word);
+        length+=1+word.length;
+        if (topics.length===4 || !remaining.size) return [...topics,query].join(' ');
+      }
+    }
+  }
+  return [...topics,query].join(' ');
+}
+
+export function searchQuery(input:unknown, history:{content:string}[]):SearchQuery|null {
   if (!record(input) || Object.keys(input).length!==1 || typeof input.query!=='string') return null;
   const query=input.query.trim();
-  if (!query || query.length>200 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(query)) return null;
-  if (query.length<6 || /^(它|这个|那个|这|那|上面|前面|刚才|this|that|it)/i.test(query)) {
-    const terms=topicTerms(history);
-    // Leave room for the actual search term even when the context is long.
-    const prefix=terms.slice(0,Math.max(0,199-query.length)).trim();
-    if (prefix) return prefix+' '+query;
+  if (!query || query.length>200 || sensitive(query)) return null;
+  const candidates=new Set<string>();
+  if (/^(?:它|这个|那个|这|那|上面|前面|刚才|(?:this|that|it)\b)/i.test(query)) {
+    for (const message of history.slice(-2)) {
+      for (const word of message.content.match(words) ?? []) {
+        if (/^[a-z][a-z0-9.-]{1,30}$/i.test(word) && !sensitive(word)
+          && !/^(an|the|is|are|was|be|this|that|and|or|of|to|in|on|for|with|it|its|from|by)$/i.test(word))
+          candidates.add(word.toLowerCase());
+      }
+    }
   }
-  return query;
+  return {query,candidates};
 }
 
 export class PublicSearch {
@@ -123,11 +146,11 @@ export class PublicSearch {
     this.#bucket=bucket;
   }
 
-  async retrieve(query:string,signal:AbortSignal):Promise<Snippet[]> {
+  async retrieve(query:SearchQuery,signal:AbortSignal):Promise<Snippet[]> {
     const refs=this.#refs ?? await manifest(this.#bucket,signal);
     signal.throwIfAborted();
     this.#refs=refs;
-    const values=await chunks(this.#endpoint,query,signal);
+    const values=await chunks(this.#endpoint,publicQuery(query,refs),signal);
     signal.throwIfAborted();
     const added:Snippet[]=[];
     const sizes=new Map<string,number>();
