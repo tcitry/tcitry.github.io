@@ -49,8 +49,9 @@ function settings(target,bindings) {
     check(production ? text(flag)==='true' : ['true','false'].includes(text(flag)));
   }
   if (production) {
-    check(text('INDEXNOW_TARGET')==='cloudflare');
+    for (const name of ['INDEXNOW_TARGET','CHAT_TARGET','EMAIL_TARGET']) check(text(name)==='cloudflare');
     binding('INDEXNOW_RELEASE_SECRET','secret_text');
+    binding('EMAIL_TOKEN_KEY','secret_text');
   } else {
     check(text('CLOUDFLARE_EMAIL_ENABLED')==='false' && !map.has('INDEXNOW_RELEASE_SECRET') &&
       !map.has('CLOUDFLARE_EMAIL_API_TOKEN') && (!map.has('INDEXNOW_TARGET') || text('INDEXNOW_TARGET')!=='cloudflare'));
@@ -81,7 +82,10 @@ async function checkObjects(api,worker,objects) {
     const {result,result_info:info}=await api('/workers/durable_objects/namespaces?per_page=1000&page='+page);
     check(Array.isArray(result));
     for (const row of result) {
-      if (row.script!==worker || !objects.has(row.class)) continue;
+      // As in Wrangler, ignore preview and Workers for Platforms namespaces.
+      // Our preview is a separate Worker with its own regular namespaces.
+      if (row.script!==worker || row.preview!==undefined || row.dispatch_namespace!==undefined ||
+          !objects.has(row.class)) continue;
       const id=objects.get(row.class);
       check(row.use_sqlite===true && typeof row.id==='string' && row.id && !found.has(row.id) &&
         (id===undefined || row.id===id));
@@ -93,19 +97,33 @@ async function checkObjects(api,worker,objects) {
   check(!objects.size);
 }
 
+function checkQueueWorker(endpoint,worker,task) {
+  // Wrangler reads script or service and writes script_name. When more than
+  // one spelling is supplied, none may point to another deployment.
+  const names=['script','service','script_name'].filter(key=>Object.hasOwn(endpoint,key));
+  check(endpoint.type==='worker' && names.length && names.every(key=>endpoint[key]===worker));
+  check((endpoint.environment===undefined || endpoint.environment==='production') &&
+    (endpoint.queue_name===undefined || endpoint.queue_name===task));
+}
+
 async function checkQueues(api,worker) {
   const task=worker+'-tasks',dead=worker+'-dlq';
-  const {result:queues}=await api('/queues?name='+task+'&name='+dead);
-  check(Array.isArray(queues) && queues.length===2);
-  const queue=queues.find(q=>q.queue_name===task);
-  const dlq=queues.find(q=>q.queue_name===dead);
-  check(queue && dlq && queue.queue_id && dlq.queue_id && queue.queue_id!==dlq.queue_id);
-  check(queue.settings?.delivery_paused!==true && queue.producers?.length===1 && queue.consumers?.length===1 &&
+  async function lookup(name) {
+    const {result}=await api('/queues?page=1&name='+name);
+    check(Array.isArray(result) && result.length===1 && result[0].queue_name===name &&
+      typeof result[0].queue_id==='string' && result[0].queue_id);
+    return result[0];
+  }
+  const queue=await lookup(task),dlq=await lookup(dead);
+  check(queue.queue_id!==dlq.queue_id);
+  check((queue.settings?.delivery_paused===undefined || queue.settings.delivery_paused===false) &&
+    Array.isArray(queue.producers) && queue.producers.length===1 &&
+    Array.isArray(queue.consumers) && queue.consumers.length===1 &&
     (queue.producers_total_count??1)===1 && (queue.consumers_total_count??1)===1);
   const [producer]=queue.producers,[consumer]=queue.consumers;
-  check(producer.type==='worker' && producer.script===worker && consumer.type==='worker' &&
-    consumer.script_name===worker && consumer.dead_letter_queue===dead &&
-    (consumer.queue_name??task)===task && consumer.settings?.max_retries===3);
+  checkQueueWorker(producer,worker,task);
+  checkQueueWorker(consumer,worker,task);
+  check(consumer.dead_letter_queue===dead && consumer.settings?.max_retries===3);
   check((dlq.consumers_total_count??dlq.consumers?.length)===0 && !dlq.consumers?.length);
 }
 

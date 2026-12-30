@@ -146,6 +146,9 @@ test('Cloudflare preview uploads only an isolated version and checks the exact a
   const { code, output, steps, events: [check, upload, verify] } = await run();
   assert.equal(code, 0, output);
   assert.deepEqual(steps, ['target', 'versions', 'scripts/verify-deployment.mjs']);
+  const shared = await (await fixture(t,true))({AI_SEARCH_PUBLIC_URL:env.PREVIEW_AI_SEARCH_PUBLIC_URL});
+  assert.equal(shared.code,0);
+  assert.deepEqual(shared.steps,steps);
   const origin = 'https://feature-new-tcitry-blog-preview.fixture.workers.dev';
   assert.equal(check.target.origin, origin);
   assert.equal(check.target.databaseId, env.PREVIEW_BLOG_BACKEND_D1_ID);
@@ -177,7 +180,7 @@ test('freeze skips publication and invalid configuration fails before an upload'
   assert.ok(!missing.steps.includes('deploy'));
   const preview = await fixture(t, true);
   for (const overrides of [{ PREVIEW_BLOG_BACKEND_D1_ID: env.BLOG_BACKEND_D1_ID },
-    { PREVIEW_CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_API_TOKEN }, { AI_SEARCH_PUBLIC_URL: env.PREVIEW_AI_SEARCH_PUBLIC_URL },
+    { PREVIEW_CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_API_TOKEN },
     { PREVIEW_CLOUDFLARE_API_TOKEN: '' }, { WORKERS_CI_BRANCH: 'feature/other' }]) {
     const result = await preview(overrides);
     assert.equal(result.code, 1);

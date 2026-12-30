@@ -23,7 +23,7 @@ function fixture(t,stage='production') {
   if (production) sql.prepare("INSERT INTO index_now VALUES('fixture',1.5,?,?,?,'old',1,'snapshot',0,1)")
     .run('yindongliang.com','f'.repeat(32),JSON.stringify([['/', 'e'.repeat(64)]]));
   const vars={...config.vars,SITE_ORIGIN:origin,AI_SEARCH_PUBLIC_URL:'https://fixture.search.ai.cloudflare.com',
-    ...(production?{SIDE_EFFECTS_ENABLED:'true',INDEXNOW_TARGET:'cloudflare',
+    ...(production?{SIDE_EFFECTS_ENABLED:'true',INDEXNOW_TARGET:'cloudflare',CHAT_TARGET:'cloudflare',EMAIL_TARGET:'cloudflare',
       BACKEND_READS_ENABLED:'true',BACKEND_WRITES_ENABLED:'true'}:{})};
   const objects=config.durable_objects.bindings.map(({class_name},i)=>({
     id:'namespace-'+i,class:class_name,script:worker,use_sqlite:true,
@@ -31,14 +31,14 @@ function fixture(t,stage='production') {
   const bindings=[
     ...Object.entries(vars).map(([name,text])=>({name,text,type:'plain_text'})),
     {name:'CLERK_JWT_KEY',type:'secret_text'},
-    ...(production?[{name:'INDEXNOW_RELEASE_SECRET',type:'secret_text'}]:[]),
+    ...(production?[{name:'INDEXNOW_RELEASE_SECRET',type:'secret_text'},{name:'EMAIL_TOKEN_KEY',type:'secret_text'}]:[]),
     {name:'DB',type:'d1',database_id:databaseId},
     {name:'TASKS',type:'queue',queue_name:worker+'-tasks'},
     ...config.durable_objects.bindings.map((obj,i)=>({...obj,type:'durable_object_namespace',namespace_id:objects[i].id})),
     ...config.r2_buckets.map(({binding,bucket_name})=>({name:binding,type:'r2_bucket',bucket_name})),
   ];
   const queue={queue_name:worker+'-tasks',queue_id:'a'.repeat(32),settings:{delivery_paused:false},
-    producers:[{type:'worker',script:worker}],consumers:[{type:'worker',script_name:worker,
+    producers:[{type:'worker',script:worker}],consumers:[{type:'worker',script:worker,
       dead_letter_queue:worker+'-dlq',settings:{max_retries:3}}]};
   const dead={queue_name:worker+'-dlq',queue_id:'b'.repeat(32),consumers_total_count:0};
   const db={name:worker+'-db',uuid:databaseId};
@@ -65,7 +65,8 @@ function fixture(t,stage='production') {
     assert.equal(body,undefined);
     if (path==='/workers/scripts/'+worker+'/settings') return ok({bindings});
     if (path==='/d1/database/'+databaseId) return ok(db);
-    if (path==='/queues?name='+worker+'-tasks&name='+worker+'-dlq') return ok([dead,queue]);
+    if (path==='/queues?page=1&name='+worker+'-tasks') return ok([queue]);
+    if (path==='/queues?page=1&name='+worker+'-dlq') return ok([dead]);
     for (const [i,item] of objects.entries()) {
       if (path==='/workers/durable_objects/namespaces?per_page=1000&page='+(i+1))
         return ok([item],{page:i+1,total_pages:objects.length});
@@ -86,7 +87,7 @@ for (const stage of ['production','preview']) test(stage+' verifies settings, D1
   const {run,calls,binding,objects,sql}=fixture(t,stage);
   const before=sql.prepare('SELECT * FROM index_now').all();
   await run();
-  assert.equal(calls.length,10);
+  assert.equal(calls.length,11);
   assert.equal(calls.filter(c=>c.body).length,1);
   if (stage==='preview') assert.doesNotMatch(JSON.stringify(calls),/index_now|production|yindongliang\.com/);
   const db=binding('DB');
@@ -118,6 +119,8 @@ test('missing, extra, ambiguous, foreign, disabled and plaintext bindings cannot
     ['REALTIME',{class_name:'ChatSession'}],['TASKS',{queue_name:'foreign'}],['CHAT_REFERENCES',{bucket_name:'other'}],
     ['ATTACHMENTS',{jurisdiction:'eu'}],['CLERK_JWT_KEY',{type:'plain_text',text:'private-fixture'}],
     ['INDEXNOW_RELEASE_SECRET',{type:'plain_text',text:'private-fixture'}],['INDEXNOW_TARGET',{text:'shadow'}],
+    ['EMAIL_TOKEN_KEY',{type:'plain_text',text:'private-fixture'}],['EMAIL_TARGET',{text:'shadow'}],
+    ['CHAT_TARGET',{text:'isolated-v1'}],
     ['CLERK_FRONTEND_API_URL',{text:'https://other.invalid'}],['SITE_ORIGIN',{text:'https://other.invalid'}],
     ['APP_ENV',{text:'preview'}],['AI_SEARCH_PUBLIC_URL',{text:'https://wrong.search.ai.cloudflare.com'}],
     ...['BACKEND_READS_ENABLED','BACKEND_WRITES_ENABLED','SIDE_EFFECTS_ENABLED'].map(key=>[key,{text:'false'}])]) {
@@ -132,9 +135,12 @@ test('missing, extra, ambiguous, foreign, disabled and plaintext bindings cannot
     bindings.push(extra);
     await reject();
   }
-  const {bindings,reject}=fixture(t);
-  bindings.splice(bindings.findIndex(b=>b.name==='CLERK_JWT_KEY'),1);
-  await reject();
+  for (const name of ['CLERK_JWT_KEY','CHAT_TARGET','EMAIL_TARGET','EMAIL_TOKEN_KEY']) {
+    const {bindings,reject,calls}=fixture(t);
+    bindings.splice(bindings.findIndex(b=>b.name===name),1);
+    await reject();
+    assert.equal(calls.length,1);
+  }
 });
 
 test('a preview cannot enable live submissions, acquire mail credentials or read a foreign database',async t=>{
@@ -167,12 +173,64 @@ test('production requires a single imported checkpoint with a valid proof and ex
   await reject();
 });
 
+test('both local SQLite classes resolve without namespace IDs and ignore preview and dispatch namespaces',async t=>{
+  for (const stage of ['preview','production']) {
+    const {objects,binding,run,reject}=fixture(t,stage);
+    delete binding('CHAT').namespace_id;
+    delete binding('REALTIME').namespace_id;
+    const [first,second]=objects;
+    objects.unshift({...first,id:'preview-class',preview:{id:'foreign'}},
+      {...second,id:'dispatch-class',dispatch_namespace:'foreign'});
+    await run();
+    first.use_sqlite=false;
+    await reject();
+    first.use_sqlite=true;
+    second.id=first.id;
+    await reject();
+    second.id='unique';
+    for (const item of [first,second]) {
+      for (const key of ['preview','dispatch_namespace']) {
+        item[key]='foreign';
+        await reject();
+        delete item[key];
+      }
+    }
+  }
+});
+
+test('GET queue owners may use script, service or script_name, and every provided name must agree',async t=>{
+  for (const field of ['producers','consumers']) {
+    const {queue,target,run,reject}=fixture(t);
+    const owner=queue[field][0];
+    delete owner.script;
+    await reject();
+    for (const name of ['script','service','script_name']) {
+      owner[name]=target.worker;
+      await run();
+      owner[name]='foreign';
+      await reject();
+      delete owner[name];
+    }
+    Object.assign(owner,{script:target.worker,service:target.worker,script_name:target.worker,
+      queue_name:queue.queue_name,environment:'production'});
+    await run();
+    for (const name of ['script','service','script_name','queue_name','environment','type']) {
+      const previous=owner[name];
+      owner[name]='foreign';
+      await reject();
+      owner[name]=previous;
+    }
+  }
+});
+
 test('private buckets, both local namespaces and queue ownership are independently verified',async t=>{
   for (const mutate of [
     f=>f.objects[1].script='foreign', f=>f.objects[0].use_sqlite=false, f=>f.objects[0].id='swapped',
     f=>f.buckets.references.custom.domains.push({enabled:true}), f=>f.buckets.attachments.managed.enabled=true,
     f=>delete f.buckets.references.managed.enabled, f=>f.queue.settings.delivery_paused=true,
-    f=>f.queue.producers[0].script='other', f=>f.queue.consumers[0].script_name='other',
+    f=>f.queue.settings.delivery_paused='true', f=>f.queue.producers.push(f.queue.producers[0]),
+    f=>f.queue.consumers.length=0, f=>f.queue.producers_total_count=2, f=>f.queue.queue_id=f.dead.queue_id,
+    f=>f.queue.queue_name='foreign', f=>delete f.queue.consumers[0].settings,
     f=>f.queue.consumers[0].dead_letter_queue='other', f=>f.queue.consumers[0].settings.max_retries=0,
     f=>f.queue.consumers_total_count=2, f=>f.dead.consumers_total_count=1, f=>f.dead.queue_name='foreign',
   ]) {

@@ -19,7 +19,7 @@
 | 用途 | 生产 | 预览 |
 | --- | --- | --- |
 | 读者登录 | `PUBLIC_CLERK_PUBLISHABLE_KEY` 使用正式实例 | `PREVIEW_PUBLIC_CLERK_PUBLISHABLE_KEY` 使用测试实例 |
-| 公开搜索 | `AI_SEARCH_PUBLIC_URL` | `PREVIEW_AI_SEARCH_PUBLIC_URL` 独立端点 |
+| 公开搜索 | `AI_SEARCH_PUBLIC_URL` | `PREVIEW_AI_SEARCH_PUBLIC_URL` 显式指定公开只读端点，可共用现有公开搜索资源 |
 | 绑定目标 | `BLOG_BACKEND_WORKER`、`BLOG_BACKEND_D1_ID` | `PREVIEW_BLOG_BACKEND_WORKER`、`PREVIEW_BLOG_BACKEND_D1_ID` |
 | 部署身份 | `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN` | `PREVIEW_CLOUDFLARE_ACCOUNT_ID`、`PREVIEW_CLOUDFLARE_API_TOKEN`，只授权预览资源 |
 | 站点 | 既有正式域名 | `PREVIEW_WORKERS_SUBDOMAIN` 只填子域标签，预先创建独立的 tcitry-blog-preview |
@@ -27,7 +27,7 @@
 
 先配置目标后端。Worker 名以环境名结尾，数据库、附件桶、引用桶、任务队列及死信队列分别使用该名称追加 `-db`、`-attachments`、`-references`、`-tasks`、`-dlq`。后端的 `SITE_ORIGIN` 必须匹配站点来源，预览使用分支别名对应的完整 HTTPS 来源。不同来源的分支需要各自匹配的后端配置。Clerk 发行方、JWT 验签密钥、搜索端点、环境、读写与外部投递开关均在部署前检查。发布进程需要能读取目标设置、D1 环境标记、两个 SQLite Durable Object 命名空间、桶公开状态和队列配置。任一不符即停止。预览不挂生产路由，不上传引用或搜索语料，不调用 IndexNow。
 
-生产还需通过主分支新旧版本判断、历史网址比对、AI Search 预检和 D1 快照检查。生产开启外部投递时使用 `INDEXNOW_TARGET=cloudflare`。站点只经 `BACKEND` 服务绑定访问相应后端。上传前后复算制品摘要，通过线上版本、HTML、历史地址、404、Feed、sitemap、robots、Markdown、Pagefind 和旧聊天入口检查后，再向私有 R2 更新公开文章的引用元数据，调用签名发布入口并同步公开语料。不要向引用桶写入会话、私有文档或归档。若语料同步未完成，先确认当前线上版本仍匹配，再按[现有发布流程](continuous-deployment.md)补跑。
+生产还需通过主分支新旧版本判断、历史网址比对、AI Search 预检和 D1 快照检查。生产后端需同时选择 `CHAT_TARGET=cloudflare` 和 `EMAIL_TARGET=cloudflare`，配置 `EMAIL_TOKEN_KEY`。发信开关独立控制。生产开启外部投递时使用 `INDEXNOW_TARGET=cloudflare`。站点只经 `BACKEND` 服务绑定访问相应后端。上传前后复算制品摘要，通过线上版本、HTML、历史地址、404、Feed、sitemap、robots、Markdown、Pagefind 和旧聊天入口检查后，再向私有 R2 更新公开文章的引用元数据，调用签名发布入口并同步公开语料。不要向引用桶写入会话、私有文档或归档。若语料同步未完成，先确认当前线上版本仍匹配，再按[现有发布流程](continuous-deployment.md)补跑。
 
 ## 冻结、补跑和故障处理
 
