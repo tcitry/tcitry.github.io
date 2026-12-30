@@ -18,7 +18,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
+      - name: Check whether content publishing is frozen
+        id: gate
+        env:
+          BLOG_PUBLISH_FROZEN: ${{ vars.BLOG_PUBLISH_FROZEN }}
+        run: |
+          case "$BLOG_PUBLISH_FROZEN" in
+            1)
+              echo 'state=pending' >> "$GITHUB_OUTPUT"
+              echo 'Content update pending. After unfreezing, run this workflow once on main to build the latest Blog main including all pending updates.' >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            0|'')
+              echo 'state=publish' >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo '::error::BLOG_PUBLISH_FROZEN must be 1, 0 or unset. No build requested.'
+              exit 1
+              ;;
+          esac
       - name: Request a Cloudflare production build
+        if: steps.gate.outputs.state == 'publish'
         env:
           CLOUDFLARE_DEPLOY_HOOK: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK }}
         run: |
@@ -28,23 +47,26 @@ jobs:
           import re
           import subprocess
 
-          hook = os.environ.get('CLOUDFLARE_DEPLOY_HOOK', '')
+          hook = os.environ.pop('CLOUDFLARE_DEPLOY_HOOK', '')
           if not re.fullmatch(r'https://api\.cloudflare\.com/client/v4/workers/builds/deploy_hooks/[A-Za-z0-9_-]+', hook):
               raise SystemExit('::error::Set CLOUDFLARE_DEPLOY_HOOK to the production Deploy Hook URL in repository secrets.')
 
           # No checkout, content payload, redirect following or automatic POST retry.
           result = subprocess.run([
-              'curl', '--fail', '--silent', '--show-error',
+              'curl', '--disable', '--fail', '--silent', '--show-error',
               '--connect-timeout', '10', '--max-time', '30',
-              '--request', 'POST', hook,
-          ], capture_output=True, text=True)
+              '--request', 'POST', '--write-out', r'\n%{http_code}', '--config', '-',
+          ], input=f'url = "{hook}"\n', capture_output=True, text=True)
           if result.returncode:
               raise SystemExit('::error::Cloudflare build request failed. Check the Deploy Hook and Cloudflare Builds before retrying.')
           try:
-              accepted = json.loads(result.stdout).get('success') is True
+              body, _, status = result.stdout.rpartition('\n')
+              accepted = bool(re.fullmatch(r'2[0-9]{2}', status)) and json.loads(body).get('success') is True
           except (ValueError, AttributeError):
               accepted = False
           if not accepted:
               raise SystemExit('::error::Cloudflare did not confirm the build request. Check Cloudflare Builds before retrying.')
           print('Cloudflare accepted the build request. Follow the actual build and deployment status in Cloudflare Builds.')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              print('Latest Blog main build requested. Confirm the published version in Cloudflare Builds.', file=summary)
           PY

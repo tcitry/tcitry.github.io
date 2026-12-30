@@ -1,5 +1,6 @@
 import { chatRequest, purgeDeletedChats } from './chat/directory';
 import { chatEnabled } from './chat/enabled';
+import { indexNowRequest } from './lib/index-now';
 export { ChatSession } from './chat/session';
 import { AccessError, authenticate, membership } from './lib/identity';
 import { bookmarkRequest } from './lib/bookmarks';
@@ -60,6 +61,8 @@ export default {
       return response;
     };
     const url = new URL(request.url);
+    if (url.pathname==='/indexnow/release' || url.pathname.startsWith('/indexnow-'))
+      return indexNowRequest(request,env);
     const health = url.pathname === '/api/v1/health';
     const chat = /^\/api\/v1\/assistant\/(createConversation|listConversations|getConversation|sendMessage|listThreadMessages|cancel|deleteConversation)$/.exec(url.pathname)?.[1];
     if (chat) {

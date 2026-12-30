@@ -298,6 +298,18 @@ test('the seventh migration checkpoints every source namespace and verifies all 
   assert.equal(state.batches, batches);
 });
 
+test('an active upstream publication blocks restore, an expired lease is retained exactly', async t => {
+  const {db,sql,count}=fixture(t,'dev',true);
+  const row={host:'example.invalid',key:'fixture',status:'unchanged',count:0,updatedAt:1,
+    snapshot:JSON.stringify([['/','a'.repeat(64)]]),lease:'fixture-lease',expires:Date.now()+120000};
+  const checkpoint=()=>snapshot(entry('indexNow','checkpoint',row));
+  await assert.rejects(restoreApplication(db,checkpoint()),/ACTIVE_INDEXNOW_LEASE/);
+  assert.equal(count('index_now'),0);
+  row.expires=2;
+  await restoreApplication(db,checkpoint());
+  assert.deepEqual({...sql.prepare('SELECT host,key,snapshot,lease,expires,status,count,updated_at AS updatedAt FROM index_now').get()},row);
+});
+
 test('paginated readback includes multi-byte rows over 1 MB, large checkpoints and ordered resume', async t => {
   const { db, sql, state, count } = fixture(t, 'dev', true);
   const note = '合成记录'.repeat(90_000);

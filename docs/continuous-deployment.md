@@ -1,5 +1,7 @@
 # 构建与发布
 
+下文记录切换前的默认路径。选择 `BLOG_BACKEND=cloudflare` 时，请按 [Cloudflare 发布路径与发布冻结](cloudflare-publication.md) 配置独立后端、预览、封存和内容补跑。
+
 `tcitry-blog` 通过 Cloudflare Workers Static Assets 发布，生产 Worker 名为 `tcitry-blog`。`main` 是唯一生产分支；命令定义以 `package.json` 为准。
 
 ## 环境与分支

@@ -142,7 +142,7 @@ test('SplitRequired cannot be treated as a complete page even with a valid curso
   }
 });
 
-test('pinned manifest covers all application and mounted component schema declarations', () => {
+test('Convex source only: pinned manifest covers all application and mounted component schema declarations', () => {
   const source = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
   const tables = file => [...source(file).matchAll(/\b(\w+):\s*defineTable\(/g)].map(m => m[1]);
   const base = 'node_modules/@convex-dev/';

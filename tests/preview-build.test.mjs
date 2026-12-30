@@ -13,9 +13,9 @@ const productionKey = 'pk_live_' + Buffer.from('clerk.test.invalid$').toString('
 
 function baseEnv(directory, log, npm) {
   return {
-    PATH: `${path.join(directory, 'bin')}${path.delimiter}${process.env.PATH}`,
+    PATH: path.join(directory, 'bin'),
     TMPDIR: path.join(directory, 'tmp'),
-    HOME: process.env.HOME,
+    HOME: directory,
     npm_execpath: npm,
     FIXTURE_LOG: log,
     BLOG_CONTENT_REPOSITORY: 'test-owner/private-content',
@@ -51,11 +51,17 @@ async function fixture(t) {
     },
   }));
   const log = path.join(directory, 'commands.jsonl');
+  const readerEnv = `
+    backend: process.env.BLOG_BACKEND, siteEnvironment: process.env.PUBLIC_SITE_ENV,
+    clerkKey: process.env.PUBLIC_CLERK_PUBLISHABLE_KEY, search: process.env.AI_SEARCH_PUBLIC_URL,
+    proToken: !!process.env.HEROUI_AUTH_TOKEN, contentToken: !!process.env.BLOG_READ_TOKEN,
+    restricted: Object.keys(process.env).filter(name =>
+      /CONVEX|INDEXNOW|CLOUDFLARE_|^(PREVIEW_)?CF_|CLERK_SECRET|CLERK_JWT|BLOG_BACKEND_(WORKER|D1_ID)|SENTRY_|GITHUB_TOKEN/.test(name)),`;
   await writeFile(path.join(directory, 'bin/git'), `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 if (args.includes('clone')) fs.mkdirSync(args.at(-1), { recursive: true });
-fs.appendFileSync(process.env.FIXTURE_LOG, JSON.stringify({ command: 'git', args, siteEnvironment: process.env.PUBLIC_SITE_ENV }) + '\\n');
+fs.appendFileSync(process.env.FIXTURE_LOG, JSON.stringify({ command: 'git', args, ${readerEnv} }) + '\\n');
 if (args.includes('rev-parse')) console.log('e'.repeat(40));
 `, { mode: 0o700 });
   const npm = path.join(directory, 'npm.mjs');
@@ -63,7 +69,8 @@ if (args.includes('rev-parse')) console.log('e'.repeat(40));
 import fs from 'node:fs';
 const args = process.argv.slice(2);
 const script = args.at(-1);
-fs.appendFileSync(process.env.FIXTURE_LOG, JSON.stringify({ command: 'npm', args, siteEnvironment: process.env.PUBLIC_SITE_ENV,
+fs.appendFileSync(process.env.FIXTURE_LOG, JSON.stringify({ command: 'npm', args, ${readerEnv}
+  contentPin: process.env.BLOG_CONTENT_COMMIT ?? null,
   clerk: process.env.PUBLIC_CLERK_PUBLISHABLE_KEY?.slice(0, 7) ?? null,
   convex: process.env.PUBLIC_CONVEX_URL ?? null,
   convexDeployKey: process.env.CONVEX_DEPLOY_KEY ?? null }) + '\\n');
@@ -98,6 +105,61 @@ test('preview build rejects main and misconfigured PREVIEW_* values before any c
   assert.equal(productionKeyResult.code, 1);
   assert.match(productionKeyResult.output, /pk_test/);
   assert.deepEqual(mainBranch.commands, []);
+});
+
+test('Cloudflare preview rejects main, production Clerk and missing preview values before checkout', async t => {
+  const context = await fixture(t);
+  delete context.env.PREVIEW_PUBLIC_CONVEX_URL;
+  delete context.env.PREVIEW_CONVEX_DEPLOY_KEY;
+  for (const [overrides, expected] of [
+    [{ WORKERS_CI_BRANCH: 'main' }, /must not run on main/],
+    [{ PREVIEW_PUBLIC_CLERK_PUBLISHABLE_KEY: productionKey }, /pk_test/],
+    [{ PREVIEW_PUBLIC_CLERK_PUBLISHABLE_KEY: '' }, /PREVIEW_PUBLIC_CLERK_PUBLISHABLE_KEY/],
+    [{ PREVIEW_AI_SEARCH_PUBLIC_URL: '' }, /PREVIEW_AI_SEARCH_PUBLIC_URL/],
+  ]) {
+    const result = await context.run({
+      BLOG_BACKEND: 'cloudflare', PUBLIC_CLERK_PUBLISHABLE_KEY: productionKey,
+      AI_SEARCH_PUBLIC_URL: 'https://production.search.ai.cloudflare.com/search', ...overrides,
+    });
+    assert.equal(result.code, 1);
+    assert.match(result.output, expected);
+    assert.deepEqual(result.commands, []);
+  }
+});
+
+test('Cloudflare preview seals only the isolated preview reader without Convex or deploy credentials', async t => {
+  const context = await fixture(t);
+  delete context.env.PREVIEW_PUBLIC_CONVEX_URL;
+  delete context.env.PREVIEW_CONVEX_DEPLOY_KEY;
+  const result = await context.run({
+    BLOG_BACKEND: 'cloudflare', PUBLIC_CLERK_PUBLISHABLE_KEY: productionKey,
+    AI_SEARCH_PUBLIC_URL: 'https://production.search.ai.cloudflare.com/search',
+    BLOG_BACKEND_WORKER: 'fixture-production', BLOG_BACKEND_D1_ID: 'production-id',
+    PREVIEW_BLOG_BACKEND_WORKER: 'fixture-preview', PREVIEW_BLOG_BACKEND_D1_ID: 'preview-id',
+    CLOUDFLARE_API_TOKEN: 'production-token', PREVIEW_CLOUDFLARE_API_TOKEN: 'preview-token',
+    CLERK_SECRET_KEY: 'production-clerk-secret', INDEXNOW_RELEASE_SECRET: 'production-signing-secret',
+    PUBLIC_SENTRY_DSN: 'production-sentry', GITHUB_TOKEN: 'fixture-github-token',
+  });
+  assert.equal(result.code, 0, result.output);
+  const steps = result.commands.filter(command => command.command === 'npm');
+  assert.deepEqual(steps.map(step => step.args), [
+    ['run', 'setup:cloudflare'], ['run', 'build'], ['run', 'check:cloudflare'], ['run', 'test:cloudflare'], ['run', 'finalize-preview-build'],
+  ]);
+  assert.deepEqual(steps.map(step => step.contentPin), [null, null, null, null, 'e'.repeat(40)]);
+  for (const command of result.commands) {
+    const script = command.command === 'npm' ? command.args.at(-1) : undefined;
+    const reader = ['build', 'check:cloudflare', 'finalize-preview-build'].includes(script);
+    assert.equal(command.clerkKey, reader ? previewKey : undefined);
+    assert.equal(command.search, reader ? context.env.PREVIEW_AI_SEARCH_PUBLIC_URL : undefined);
+    assert.equal(command.backend, script === 'test:cloudflare' ? undefined : 'cloudflare');
+    assert.equal(command.siteEnvironment, script === 'test:cloudflare' ? undefined : 'preview');
+    assert.equal(command.contentToken, command.args.includes('clone'));
+    assert.equal(command.proToken, script === 'setup:cloudflare');
+    assert.deepEqual(command.restricted, []);
+  }
+  assert.match(result.output, /Preview build verified/);
+  assert.doesNotMatch(result.output, /production-|preview-token|fixture-github-token|pk_live_/);
+  assert.deepEqual(await readdir(path.join(context.directory, 'tmp')), []);
 });
 
 test('preview build ignores ambient production credentials and maps staging reader values through npm', async t => {

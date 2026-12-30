@@ -1,5 +1,4 @@
-// Isolated build only. Resolve both ./reader-hooks and ./reader-hooks-panels
-// here, then mount the reader subtree under a single WorkerReaderProvider.
+// Cloudflare reader surfaces, including the launcher outside the sidebar.
 import {
   createContext, useCallback, useContext, useLayoutEffect, useState, useSyncExternalStore, type ReactNode,
 } from 'react';
@@ -34,21 +33,42 @@ function tabStorage() {
   catch { return null; }
 }
 
+type Bound = Pick<Binding, 'client' | 'storage'>;
+type Shared = {users: number; ready: Promise<Bound>; close: () => void};
+const shared = new WeakMap<Session, Shared>();
+
+// Keep one draft handoff and one set of event streams across React roots.
+// Otherwise comments can consume a selection before the notes panel opens.
+function createBinding(session: Session | null): Shared {
+  const lifetime = new AbortController();
+  let client: Binding['client'] = null;
+  const ready = bindReaderDrafts(session, tabStorage(), lifetime.signal).then(storage => {
+    if (!lifetime.signal.aborted && !session?.signal.aborted) client = session && createWorkerReader(session);
+    return {client, storage};
+  });
+  return {users: 0, ready, close() {
+    lifetime.abort();
+    client?.close();
+    resetAnnotationSaveState();
+    delete document.documentElement.dataset.pendingAnnotation;
+  }};
+}
+
 function BoundReader({session, identity, children, onRetry, onSignIn = noop}: Props & {identity: string | null}) {
-  const [bound, setBound] = useState<Pick<Binding, 'client' | 'storage'> | null>(null);
+  const [bound, setBound] = useState<Bound | null>(null);
   useLayoutEffect(() => {
-    const lifetime = new AbortController();
-    let reader: Binding['client'] = null;
-    void bindReaderDrafts(session, tabStorage(), lifetime.signal).then(storage => {
-      if (lifetime.signal.aborted || session?.signal.aborted) return;
-      reader = session && createWorkerReader(session);
-      setBound({client: reader, storage});
+    const binding = (session && shared.get(session)) ?? createBinding(session);
+    if (session) shared.set(session, binding);
+    binding.users++;
+    let mounted = true;
+    void binding.ready.then(value => {
+      if (mounted && !session?.signal.aborted) setBound(value);
     });
     return () => {
-      lifetime.abort();
-      reader?.close();
-      resetAnnotationSaveState();
-      delete document.documentElement.dataset.pendingAnnotation;
+      mounted = false;
+      if (--binding.users) return;
+      if (session) shared.delete(session);
+      binding.close();
     };
   }, [session]);
   if (!bound) return null;

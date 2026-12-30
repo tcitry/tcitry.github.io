@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
+import { cloudflareReader, releaseEnvironment } from './reader-config.mjs';
 
 const execute = promisify(execFile);
 const isCommit = value => typeof value === 'string' && value.length === 40 && /^[a-f0-9]+$/.test(value);
@@ -43,13 +44,14 @@ export async function runWorkersContentBuild({
   const abort = () => controller.abort();
   process.once('SIGINT', abort);
   process.once('SIGTERM', abort);
-  const env = sanitizeBaseEnv({ ...process.env, BLOG_DIR: checkout, PUBLIC_SITE_ENV: siteEnvironment });
+  const cloudflare=cloudflareReader();
+  const env = sanitizeBaseEnv({ ...(cloudflare ? releaseEnvironment(process.env) : process.env), BLOG_DIR: checkout, PUBLIC_SITE_ENV: siteEnvironment });
   delete env.BLOG_READ_TOKEN;
   delete env.BLOG_CONTENT_REPOSITORY;
   delete env.BLOG_CONTENT_COMMIT;
   delete env.HEROUI_AUTH_TOKEN;
   delete env.GIT_ASKPASS;
-  const deploySecrets = Object.keys(env).filter(name => /^(?:CLOUDFLARE_|CF_|CONVEX_|CLERK_)/.test(name)
+  const deploySecrets = Object.keys(env).filter(name => /^(?:CLOUDFLARE_|CF_|CONVEX_|CLERK_|INDEXNOW_|PREVIEW_(?:CONVEX_|CLOUDFLARE_|CF_|INDEXNOW_))/.test(name)
     || ['GITHUB_TOKEN', 'GH_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT'].includes(name));
   const sensitive = [contentToken, proToken, repository, requestedCommit, checkout,
     ...deploySecrets.map(name => env[name])].filter(Boolean).flatMap(value => [value, encodeURIComponent(value)]);
@@ -107,13 +109,17 @@ export async function runWorkersContentBuild({
 
     for (const step of npmSteps) {
       if (step.verifyRevisions) await verifyRevisions();
-      const args = step.script === 'test' ? ['test'] : ['run', step.script];
+      const script=cloudflare && ['setup','check','test'].includes(step.script) ? step.script+':cloudflare' : step.script;
+      const args = script === 'test' ? ['test'] : ['run', script];
       const commandEnv = { ...env,
         ...(step.script === 'setup' ? { HEROUI_AUTH_TOKEN: proToken } : {}),
         ...((step.script === 'verify:release' || step.script === 'finalize-preview-build') ? { BLOG_CONTENT_COMMIT: contentCommit } : {}),
         ...(step.env ?? {}),
       };
-      if (step.script === 'test') delete commandEnv.PUBLIC_SITE_ENV;
+      if (step.script === 'test') {
+        delete commandEnv.PUBLIC_SITE_ENV;
+        delete commandEnv.BLOG_BACKEND;
+      }
       await run(`Running npm ${args.join(' ')}`, process.env.npm_execpath ? process.execPath : 'npm',
         process.env.npm_execpath ? [process.env.npm_execpath, ...args] : args, commandEnv);
     }

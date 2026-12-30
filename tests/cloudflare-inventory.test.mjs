@@ -107,7 +107,7 @@ test('HTTP verbs, direct scheduler jobs and per-user limits match source', () =>
   assert.deepEqual(rows.filter(row => /^\d+$/.test(row[1])).sort(), limits.slice().sort());
 });
 
-test('application schema, mounted components, component tables and files are inventoried', () => {
+test('Convex source only: application schema, mounted components, component tables and files are inventoried', () => {
   const tables = path => [...read(path).matchAll(/\b(\w+):\s*defineTable\(/g)].map(m => m[1]);
   const section = inventory.split('| 应用表 |')[1].split('\n\n')[0];
   const application = section.split('\n').slice(2).map(line => line.split('|')[1].trim());

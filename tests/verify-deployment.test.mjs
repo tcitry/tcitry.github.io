@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { assertPublishedCorpus } from '../scripts/lib/ai-search-published.mjs';
 import {
   assetReferences,
+  assertCloudflareBundle,
+  assertCloudflareHtml,
+  assertCloudflareMarker,
+  assertCloudflareScript,
+  assertPublishedMarkdown,
   assertHtmlIndexing,
   assertNotFound,
   assertPublishedHtmlPage,
@@ -21,6 +30,59 @@ const stalePage = '/_astro/page.NG88OkOd.js';
 const livePage = '/_astro/page.D-Bdcy3v.js';
 const sharedCss = '/_astro/shared.AAAAAAAA.css';
 const json = body => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+
+test('Cloudflare client checks reject legacy URLs, tokens and mixed generation chunks without scanning article text', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'client-bundle-'));
+  t.after(() => rm(directory, {recursive: true, force: true}));
+  const routes = ['me', 'bookmarks', 'reader', 'attachments', 'social', 'email', 'assistant'];
+  const bundle = names => names.map(name => 'fetch("/api/v1/' + name + '/")').join(';');
+  await writeFile(path.join(directory, 'reader.js'), bundle(routes.slice(0, -1)));
+  await assert.rejects(assertCloudflareBundle(directory), /Missing same-origin API clients: assistant/);
+  await writeFile(path.join(directory, 'chat.mjs'), bundle(['assistant']));
+  await assertCloudflareBundle(directory);
+  await writeFile(path.join(directory, 'old.js'), 'const client = new ConvexReactClient(url)');
+  await assert.rejects(assertCloudflareBundle(directory), /Old backend/);
+  for (const code of ['fetch("https://fixture.convex.site/")', 'const host = "https://fixture.convex.cloud"',
+    'session.getToken({template:"convex"})', 'claims?.aud==="convex"', 'import.meta.env.PUBLIC_CONVEX_URL']) {
+    assert.throws(() => assertCloudflareScript(code, 'script'), /Old backend/);
+    assert.throws(() => assertCloudflareHtml('<script type="module">' + code + '</script>', 'page'), /Old backend/);
+    assertCloudflareHtml('<code>' + code + '</code>', 'article');
+  }
+  assertCloudflareScript('document.querySelector("[data-convex-comments]")', 'script');
+});
+
+test('one backend and route history format must match across the public marker and search synchronization', async () => {
+  const revision = {siteCommit:'a'.repeat(40), contentCommit:'b'.repeat(40), routeHistoryVersion:1, backend:'cloudflare'};
+  const corpus = {revision, corpusHash:'c'.repeat(64), environment:'production'};
+  const expected = {version:1, ...revision, corpusHash:corpus.corpusHash, environment:corpus.environment};
+  const wait = marker => waitForPublishedRelease({origin:'https://example.invalid', expected, attempts:1, fetchImpl:async () => json(marker)});
+  assertCloudflareMarker(expected, 'production');
+  assert.throws(() => assertCloudflareMarker(expected, 'preview'), /Wrong Cloudflare release environment/);
+  assert.throws(() => assertCloudflareMarker({...expected, routeHistoryVersion:0}, 'production'), /history format/);
+  await wait(expected);
+  await assertPublishedCorpus(corpus, {fetchImpl: async () => json(expected)});
+  for (const stale of [{...expected, backend:undefined}, {...expected, corpusHash:'d'.repeat(64)}, {...expected, environment:'preview'}]) {
+    await assert.rejects(wait(stale), /backend differs|marker mismatch/);
+    await assert.rejects(assertPublishedCorpus(corpus, {fetchImpl: async () => json(stale)}), /no longer the current/);
+  }
+});
+
+test('published Markdown matches both original paths, canonical header, content and crawler policy', () => {
+  const body = '# Example';
+  const response = {status:200, body, headers:new Headers({
+    'content-type':'text/markdown; charset=utf-8', 'x-robots-tag':'noindex, follow',
+    link:'<https://yindongliang.com/docs/example/>; rel="canonical"',
+  })};
+  for (const route of ['/docs/example.md','/docs/example/index.md']) {
+    assertPublishedMarkdown(response, route, body);
+    assert.throws(() => assertPublishedMarkdown(response, route, '# Previous'), /differs/);
+    for (const header of ['content-type','x-robots-tag','link']) {
+      const headers = new Headers(response.headers);
+      headers.delete(header);
+      assert.throws(() => assertPublishedMarkdown({...response,headers}, route, body));
+    }
+  }
+});
 const html = (assets, extras = '') => `${assets.map(asset => asset.endsWith('.css')
   ? `<link rel="stylesheet" href="${asset}">`
   : `<script type="module" src="${asset}"></script>`).join('')}${extras}`;
