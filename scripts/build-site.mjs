@@ -122,7 +122,9 @@ export async function buildSite({root, environment = process.env.PUBLIC_SITE_ENV
     let backend;
     const marker=path.join(output,'blog-release.json');
     if(await statIfPresent(marker)) backend=JSON.parse(await readRegular(marker,65536)).backend;
-    if((backend==='cloudflare')!==(process.env.BLOG_BACKEND==='cloudflare')) previous.names=[];
+    // Workers Builds seals just this revision. A failed prior verification may
+    // have left the same backend marker alongside an unapproved old bundle.
+    if (process.env.BLOG_BACKEND==='cloudflare' || backend==='cloudflare') previous.names=[];
   }
   report({phase: 'input', available: previous.available, previous: previous.names.length, tracked: previous.tracked});
   const scratch = await mkdtemp(path.join(generated, 'preview-build-'));

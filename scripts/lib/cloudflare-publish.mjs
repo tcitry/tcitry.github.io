@@ -33,6 +33,9 @@ export function deploymentPlan(config,manifest,env,branch) {
   const subdomain=env.PREVIEW_WORKERS_SUBDOMAIN;
   if(preview) {
     assert.ok(/^[a-z0-9][a-z0-9-]{0,62}$/.test(subdomain??'') && subdomain,'Set the preview workers.dev subdomain');
+    assert.ok(token!==env.CLOUDFLARE_API_TOKEN && (!env.AI_SEARCH_PUBLIC_URL ||
+      new URL(reader.aiSearchUrl).origin!==new URL(env.AI_SEARCH_PUBLIC_URL).origin),
+      'Use a dedicated preview API token and search endpoint');
     assert.ok(reader.clerkPublishableKey.startsWith('pk_test_') && databaseId!==env.BLOG_BACKEND_D1_ID,
       'Preview cannot share production data or authentication');
   } else {

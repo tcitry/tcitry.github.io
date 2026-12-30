@@ -1,5 +1,7 @@
 # Workers Builds 预览部署
 
+下文记录切换前的默认路径。选择 `BLOG_BACKEND=cloudflare` 时，请按 [Cloudflare 发布路径与发布冻结](cloudflare-publication.md) 配置独立后端、预览、封存和内容补跑。
+
 非 `main` 分支的 push 和 pull request 可以通过 Cloudflare Workers Builds 生成 **Version URL** 预览。预览 Worker 不承接生产流量，前端连接 **共享 staging Convex** 与 **Clerk development（`pk_test_`）**，且 **不会** 同步 AI Search 索引或写入生产 Convex（`hushed-mallard-700`）。
 
 ## 命令

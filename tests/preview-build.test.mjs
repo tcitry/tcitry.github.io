@@ -116,6 +116,7 @@ test('Cloudflare preview rejects main, production Clerk and missing preview valu
     [{ PREVIEW_PUBLIC_CLERK_PUBLISHABLE_KEY: productionKey }, /pk_test/],
     [{ PREVIEW_PUBLIC_CLERK_PUBLISHABLE_KEY: '' }, /PREVIEW_PUBLIC_CLERK_PUBLISHABLE_KEY/],
     [{ PREVIEW_AI_SEARCH_PUBLIC_URL: '' }, /PREVIEW_AI_SEARCH_PUBLIC_URL/],
+    [{ PREVIEW_AI_SEARCH_PUBLIC_URL: 'https://production.search.ai.cloudflare.com' }, /PREVIEW_AI_SEARCH_PUBLIC_URL/],
   ]) {
     const result = await context.run({
       BLOG_BACKEND: 'cloudflare', PUBLIC_CLERK_PUBLISHABLE_KEY: productionKey,

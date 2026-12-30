@@ -11,7 +11,7 @@
     "setup": "node scripts/setup.mjs",
     "setup:cloudflare": "node scripts/setup-cloudflare.mjs",
     "check:cloudflare": "npm run check:public && npm run migration:check",
-    "test:cloudflare": "node --test --test-skip-pattern='^Convex source only: ' tests/workers-build.test.mjs tests/preview-build.test.mjs tests/verify-deployment.test.mjs tests/content-update-workflow.test.mjs tests/cloudflare-*.test.mjs tests/indexnow-pages.test.mjs tests/route-redirects.test.mjs && node tests/fixtures/index-now-workerd.mjs",
+    "test:cloudflare": "node --test --test-skip-pattern='^Convex source only: ' tests/build-site.test.mjs tests/workers-build.test.mjs tests/preview-build.test.mjs tests/verify-deployment.test.mjs tests/content-update-workflow.test.mjs tests/cloudflare-*.test.mjs tests/indexnow-pages.test.mjs tests/route-redirects.test.mjs && node tests/fixtures/index-now-workerd.mjs",
     "migration:audit": "node scripts/cloudflare-source-audit.mjs",
     "migration:snapshot": "node scripts/check-cloudflare-snapshot.mjs",
     "migration:social-maintenance": "node --experimental-strip-types scripts/social-maintenance.mjs",
