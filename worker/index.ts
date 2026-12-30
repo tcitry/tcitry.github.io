@@ -90,20 +90,27 @@ export default {
       const allowed=(production || preview) && env.BLOG_SITE_ORIGIN===url.origin && !crawlerRoute;
       const missing=()=>new Response(null,{status:404,headers:{'cache-control':'no-store'}});
       const unavailable=()=>new Response(null,{status:503,headers:{'cache-control':'no-store'}});
-      if (pathname.startsWith('/indexnow-') || pathname==='/indexnow/release') {
+      const crossSite=(request.headers.has('origin') && request.headers.get('origin')!==url.origin)
+        || request.headers.get('sec-fetch-site')==='cross-site';
+      if ((pathname.startsWith('/indexnow-') && pathname!=='/indexnow-pages.json') || pathname.startsWith('/indexnow/')) {
         const hook=pathname==='/indexnow/release';
-        if (!allowed || !production || url.search || request.headers.has('upgrade') ||
-            (hook ? request.method!=='POST' || request.body :
+        if (!allowed || !production || crossSite || url.search || request.headers.has('upgrade') ||
+            (hook ? request.method!=='POST' || (request.body && request.headers.get('content-length')!=='0') :
               !/^\/indexnow-[a-f0-9]{32}\.txt$/.test(pathname) || !['GET','HEAD'].includes(request.method)))
           return missing();
         if (!env.BACKEND) return unavailable();
         const headers=new Headers();
+        if (hook && request.body) {
+          // workerd can supply an empty stream for a zero-length HTTP POST.
+          try { if (!(await request.body.getReader().read()).done) return missing(); }
+          catch { return missing(); }
+        }
         if (hook) for (const name of ['x-indexnow-release','x-indexnow-signature'])
           headers.set(name,request.headers.get(name) ?? '');
         return env.BACKEND.fetch(new Request(url,{method:request.method,headers,redirect:'manual'})).catch(unavailable);
       }
       if (pathname.startsWith('/api/v1/') || /^\/email\/unsubscribe\/?$/.test(pathname)) {
-        if (!allowed) return missing();
+        if (!allowed || (pathname.startsWith('/api/') && crossSite)) return missing();
         if (!env.BACKEND) return unavailable();
         if (!pathname.startsWith('/api/')) return emailSite(request,{ASSETS:env.ASSETS,EMAIL_BACKEND:env.BACKEND},url.origin);
         return env.BACKEND.fetch(request).catch(unavailable);

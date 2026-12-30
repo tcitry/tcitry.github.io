@@ -47,7 +47,7 @@ jobs:
           import re
           import subprocess
 
-          hook = os.environ.get('CLOUDFLARE_DEPLOY_HOOK', '')
+          hook = os.environ.pop('CLOUDFLARE_DEPLOY_HOOK', '')
           if not re.fullmatch(r'https://api\.cloudflare\.com/client/v4/workers/builds/deploy_hooks/[A-Za-z0-9_-]+', hook):
               raise SystemExit('::error::Set CLOUDFLARE_DEPLOY_HOOK to the production Deploy Hook URL in repository secrets.')
 

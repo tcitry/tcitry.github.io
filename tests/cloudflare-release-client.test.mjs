@@ -3,6 +3,7 @@ import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {build} from 'vite';
 import {cloudflareClient} from '../scripts/lib/cloudflare-client.mjs';
+import {assertCloudflareScript} from '../scripts/verify-deployment.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const entries = ['chat/mount-chat','chat/mount-launcher','comments/mount-comments','email/EmailUnsubscribe','auth/GoogleOneTapPrompt']
@@ -19,13 +20,14 @@ test('Cloudflare release resolves the existing islands to Worker adapters, inclu
   const chunks = result.output.filter(item => item.type==='chunk');
   const names = chunks.flatMap(chunk => Object.keys(chunk.modules));
   for (const expected of [
+    'auth/ServiceBoundary.tsx','auth/worker-service-errors.ts',
     'auth/WorkerServices.tsx','auth/worker-session.ts','reader/WorkerAnnotations.tsx','reader/worker-reader.ts',
     'reader/worker-reader-drafts.ts','comments/worker-attachments.ts','chat/worker-chat.ts',
     'social/worker-social.ts','social/worker-social-errors.ts','email/worker-email.ts',
     'chat/AgentChat.tsx','chat/AssistantWorkspace.tsx','consultations/ConsultationsPanel.tsx','reader/MyPanel.tsx',
   ]) assert.ok(names.some(path => path.endsWith('/components/' + expected)), expected);
   for (const chunk of chunks) {
-    assert.doesNotMatch(chunk.code,/PUBLIC_CONVEX|\.convex\.(cloud|site)|(?:template|aud)\W+["']convex["']/i);
+    assertCloudflareScript(chunk.code,chunk.fileName);
     for (const path of [...chunk.imports,...chunk.dynamicImports,...Object.keys(chunk.modules)])
       assert.doesNotMatch(path, /(?:^|\/)(?:convex|@convex-dev)(?:\/|$)/);
   }

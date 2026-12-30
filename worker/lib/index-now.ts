@@ -171,9 +171,19 @@ export async function indexNowRequest(request: Request, env: Config): Promise<Re
       return found ? response(200,request.method==='GET'?proof[1]:null) : response(404);
     }
     if (url.pathname!=='/indexnow/release' || request.method!=='POST') return response(404);
-    if (request.body) return response(403);
     const release = await authorize(request,env.INDEXNOW_RELEASE_SECRET);
     if (!release) return response(403);
+    // HTTP ingress can expose an empty stream with Content-Length: 0,
+    // whereas a bodyless service binding Request can have a null body.
+    const length = request.headers.get('content-length');
+    if (length!==null && length!=='0') return response(403);
+    if (request.body) {
+      if (length!=='0') return response(403);
+      const reader = request.body.getReader();
+      try {
+        if (!(await reader.read()).done) return response(403);
+      } finally { reader.releaseLock(); }
+    }
     return await publish(env.DB,release.marker,release.pages);
   } catch { return response(503); }
 }

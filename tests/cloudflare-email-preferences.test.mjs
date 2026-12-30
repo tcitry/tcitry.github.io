@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { sourceReplayer } from '../scripts/email-source-replay.mjs';
+
 import { PRODUCTION_CONVEX_URL } from '../scripts/reader-config.mjs';
 
 const root = new URL('../',import.meta.url);
@@ -336,13 +336,14 @@ test('an unresolved or rotated target token stops the release and cannot silentl
   assert.equal(row(bob).likes,0);
 });
 
-test('rollback directs master-only and full opt-outs to the guarded mutation and checks acknowledged saves', async t => {
+test('Convex source only: rollback directs master-only and full opt-outs to the guarded mutation and checks acknowledged saves', async t => {
   const {env,create,call,runtime}=fixture(t);
   const token=await create();
   const batch=await freezeEmail(env);
   await call(null,'updateByToken',{token,enabled:false});
   await oneClick(env,token,null);
   const seen=[];
+  const {sourceReplayer}=await import('../scripts/email-source-replay.mjs');
   const config={PUBLIC_CONVEX_URL:PRODUCTION_CONVEX_URL,
     CONVEX_DEPLOY_KEY:'prod:'+new URL(PRODUCTION_CONVEX_URL).hostname.split('.')[0]+'|dummy'};
   assert.throws(()=>sourceReplayer({...config,PUBLIC_CONVEX_URL:'https://other.invalid'}));

@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import test from 'node:test';
+import { assertCloudflareTarget } from '../scripts/lib/cloudflare-target.mjs';
+import { createLocalRegistry, buildBackendConfig } from '../scripts/cloudflare-environment.mjs';
+
+const env={CLOUDFLARE_ACCOUNT_ID:'f'.repeat(32),CLOUDFLARE_API_TOKEN:'private-fixture'};
+const prefix='https://api.cloudflare.com/client/v4/accounts/'+env.CLOUDFLARE_ACCOUNT_ID;
+
+function fixture(t,stage='production') {
+  const registry=createLocalRegistry(),production=stage==='production';
+  const config=buildBackendConfig(stage,registry);
+  const {worker,databaseId,clerkIssuer:issuer}=registry[stage];
+  const origin=production?'https://yindongliang.com':'https://preview.example.invalid';
+  const target={stage,worker,databaseId,issuer,origin,aiSearchUrl:'https://fixture.search.ai.cloudflare.com/search'};
+  const sql=new DatabaseSync(':memory:');
+  t.after(()=>sql.close());
+  for (const file of ['0001_environment','0002_application']) {
+    sql.exec(readFileSync(new URL('../migrations/'+file+'.sql',import.meta.url),'utf8'));
+  }
+  sql.prepare('INSERT INTO backend_environment VALUES(1,?)').run(stage);
+  if (production) sql.prepare("INSERT INTO index_now VALUES('fixture',1.5,?,?,?,'old',1,'snapshot',0,1)")
+    .run('yindongliang.com','f'.repeat(32),JSON.stringify([['/', 'e'.repeat(64)]]));
+  const vars={...config.vars,SITE_ORIGIN:origin,AI_SEARCH_PUBLIC_URL:'https://fixture.search.ai.cloudflare.com',
+    ...(production?{SIDE_EFFECTS_ENABLED:'true',INDEXNOW_TARGET:'cloudflare',
+      BACKEND_READS_ENABLED:'true',BACKEND_WRITES_ENABLED:'true'}:{})};
+  const objects=config.durable_objects.bindings.map(({class_name},i)=>({
+    id:'namespace-'+i,class:class_name,script:worker,use_sqlite:true,
+  }));
+  const bindings=[
+    ...Object.entries(vars).map(([name,text])=>({name,text,type:'plain_text'})),
+    {name:'CLERK_JWT_KEY',type:'secret_text'},
+    ...(production?[{name:'INDEXNOW_RELEASE_SECRET',type:'secret_text'}]:[]),
+    {name:'DB',type:'d1',database_id:databaseId},
+    {name:'TASKS',type:'queue',queue_name:worker+'-tasks'},
+    ...config.durable_objects.bindings.map((obj,i)=>({...obj,type:'durable_object_namespace',namespace_id:objects[i].id})),
+    ...config.r2_buckets.map(({binding,bucket_name})=>({name:binding,type:'r2_bucket',bucket_name})),
+  ];
+  const queue={queue_name:worker+'-tasks',queue_id:'a'.repeat(32),settings:{delivery_paused:false},
+    producers:[{type:'worker',script:worker}],consumers:[{type:'worker',script_name:worker,
+      dead_letter_queue:worker+'-dlq',settings:{max_retries:3}}]};
+  const dead={queue_name:worker+'-dlq',queue_id:'b'.repeat(32),consumers_total_count:0};
+  const db={name:worker+'-db',uuid:databaseId};
+  const buckets=Object.fromEntries(['attachments','references'].map(suffix=>[suffix,{
+    managed:{enabled:false},custom:{domains:[]},
+  }]));
+  const calls=[];
+  async function request(url,options) {
+    const {headers,body,method,redirect,signal}=options;
+    assert.ok(url.startsWith(prefix+'/') && signal instanceof AbortSignal);
+    assert.equal(redirect,'error');
+    assert.equal(headers.authorization,'Bearer '+env.CLOUDFLARE_API_TOKEN);
+    const path=url.slice(prefix.length);
+    const query=path==='/d1/database/'+databaseId+'/query';
+    assert.equal(method,query?'POST':'GET');
+    calls.push({path,body});
+    const ok=(result,result_info)=>Response.json({success:true,result,result_info,errors:[]});
+    if (query) {
+      const {sql:statement}=JSON.parse(body);
+      assert.match(statement,/^SELECT /);
+      assert.doesNotMatch(statement,/;|\b(?:update|insert|delete|drop|create|alter)\b/i);
+      return ok([{success:true,results:sql.prepare(statement).all()}]);
+    }
+    assert.equal(body,undefined);
+    if (path==='/workers/scripts/'+worker+'/settings') return ok({bindings});
+    if (path==='/d1/database/'+databaseId) return ok(db);
+    if (path==='/queues?name='+worker+'-tasks&name='+worker+'-dlq') return ok([dead,queue]);
+    for (const [i,item] of objects.entries()) {
+      if (path==='/workers/durable_objects/namespaces?per_page=1000&page='+(i+1))
+        return ok([item],{page:i+1,total_pages:objects.length});
+    }
+    for (const suffix of Object.keys(buckets)) for (const domain of ['managed','custom']) {
+      if (path==='/r2/buckets/'+worker+'-'+suffix+'/domains/'+domain) return ok(buckets[suffix][domain]);
+    }
+    throw Error('unexpected call');
+  }
+  const run=(fn=request)=>assertCloudflareTarget(target,env,fn);
+  const binding=name=>bindings.find(item=>item.name===name);
+  const reject=async(fn)=>assert.rejects(run(fn),error=>
+    /^Cloudflare target preflight failed \([A-Za-z0-9 ]+\)\.$/.test(error.message) && !error.cause);
+  return {run,reject,bindings,binding,objects,sql,db,calls,queue,dead,buckets,target,request};
+}
+
+for (const stage of ['production','preview']) test(stage+' verifies settings, D1, both SQLite namespaces, bucket privacy and queue wiring',async t=>{
+  const {run,calls,binding,objects,sql}=fixture(t,stage);
+  const before=sql.prepare('SELECT * FROM index_now').all();
+  await run();
+  assert.equal(calls.length,10);
+  assert.equal(calls.filter(c=>c.body).length,1);
+  if (stage==='preview') assert.doesNotMatch(JSON.stringify(calls),/index_now|production|yindongliang\.com/);
+  const db=binding('DB');
+  db.id=db.database_id;
+  delete db.database_id;
+  delete binding('CHAT').namespace_id;
+  objects.reverse();
+  await run();
+  assert.deepEqual(sql.prepare('SELECT * FROM index_now').all(),before);
+});
+
+test('a cross-stage target or malformed credentials fail before the first account request',async t=>{
+  for (const patch of [{stage:'dev'},{worker:'other-preview'},{worker:'../worker-production'},
+    {databaseId:'../other'},{origin:'https://other.example.invalid'},{issuer:'https://test.clerk.accounts.dev'}]) {
+    const {target,calls,reject}=fixture(t);
+    Object.assign(target,patch);
+    await reject();
+    assert.deepEqual(calls,[]);
+  }
+  let requests=0;
+  for (const patch of [{CLOUDFLARE_ACCOUNT_ID:'bad'},{CLOUDFLARE_API_TOKEN:'a\nb'}]) {
+    await assert.rejects(assertCloudflareTarget(fixture(t).target,{...env,...patch},async()=>{requests++;}));
+  }
+  assert.equal(requests,0);
+});
+
+test('missing, extra, ambiguous, foreign, disabled and plaintext bindings cannot pass',async t=>{
+  for (const [name,patch] of [['DB',{id:'other'}],['CHAT',{script_name:'other'}],['CHAT',{environment:'dev'}],
+    ['REALTIME',{class_name:'ChatSession'}],['TASKS',{queue_name:'foreign'}],['CHAT_REFERENCES',{bucket_name:'other'}],
+    ['ATTACHMENTS',{jurisdiction:'eu'}],['CLERK_JWT_KEY',{type:'plain_text',text:'private-fixture'}],
+    ['INDEXNOW_RELEASE_SECRET',{type:'plain_text',text:'private-fixture'}],['INDEXNOW_TARGET',{text:'shadow'}],
+    ['CLERK_FRONTEND_API_URL',{text:'https://other.invalid'}],['SITE_ORIGIN',{text:'https://other.invalid'}],
+    ['APP_ENV',{text:'preview'}],['AI_SEARCH_PUBLIC_URL',{text:'https://wrong.search.ai.cloudflare.com'}],
+    ...['BACKEND_READS_ENABLED','BACKEND_WRITES_ENABLED','SIDE_EFFECTS_ENABLED'].map(key=>[key,{text:'false'}])]) {
+    const {binding,reject,calls}=fixture(t);
+    Object.assign(binding(name),patch);
+    await reject();
+    assert.equal(calls.length,1);
+  }
+  for (const extra of [{name:'DB',type:'d1'},{name:'ARCHIVES',type:'r2_bucket'},
+    {name:'CONVEX_DEPLOY_KEY',type:'secret_text'}]) {
+    const {bindings,reject}=fixture(t);
+    bindings.push(extra);
+    await reject();
+  }
+  const {bindings,reject}=fixture(t);
+  bindings.splice(bindings.findIndex(b=>b.name==='CLERK_JWT_KEY'),1);
+  await reject();
+});
+
+test('a preview cannot enable live submissions, acquire mail credentials or read a foreign database',async t=>{
+  for (const mutate of [
+    f=>f.binding('SIDE_EFFECTS_ENABLED').text='true',
+    f=>f.binding('CLOUDFLARE_EMAIL_ENABLED').text='true',
+    f=>f.bindings.push({name:'INDEXNOW_TARGET',type:'plain_text',text:'cloudflare'}),
+    f=>f.bindings.push({name:'INDEXNOW_RELEASE_SECRET',type:'secret_text'}),
+    f=>f.bindings.push({name:'CLOUDFLARE_EMAIL_API_TOKEN',type:'secret_text'}),
+    f=>f.db.name='other-production-db',
+    f=>f.db.uuid='other',
+  ]) {
+    const f=fixture(t,'preview');
+    mutate(f);
+    await f.reject();
+    assert.ok(f.calls.every(c=>!c.body));
+  }
+});
+
+test('production requires a single imported checkpoint with a valid proof and expired lease',async t=>{
+  for (const statement of ["UPDATE index_now SET expires=9007199254740991","UPDATE index_now SET key='invalid'",
+    "UPDATE index_now SET snapshot='[]'","UPDATE index_now SET host='other.invalid'",'DELETE FROM index_now',
+    "INSERT INTO index_now SELECT 'other',creation_time,'other.invalid',key,snapshot,lease,expires,status,count,updated_at FROM index_now"]) {
+    const {sql,reject}=fixture(t);
+    sql.exec(statement);
+    await reject();
+  }
+  const {sql,reject}=fixture(t,'preview');
+  sql.exec('DROP TRIGGER environment_no_update; UPDATE backend_environment SET stage=\'production\'');
+  await reject();
+});
+
+test('private buckets, both local namespaces and queue ownership are independently verified',async t=>{
+  for (const mutate of [
+    f=>f.objects[1].script='foreign', f=>f.objects[0].use_sqlite=false, f=>f.objects[0].id='swapped',
+    f=>f.buckets.references.custom.domains.push({enabled:true}), f=>f.buckets.attachments.managed.enabled=true,
+    f=>delete f.buckets.references.managed.enabled, f=>f.queue.settings.delivery_paused=true,
+    f=>f.queue.producers[0].script='other', f=>f.queue.consumers[0].script_name='other',
+    f=>f.queue.consumers[0].dead_letter_queue='other', f=>f.queue.consumers[0].settings.max_retries=0,
+    f=>f.queue.consumers_total_count=2, f=>f.dead.consumers_total_count=1, f=>f.dead.queue_name='foreign',
+  ]) {
+    const f=fixture(t);
+    mutate(f);
+    await f.reject();
+  }
+});
+
+test('errors and redirects cannot disclose secrets, raw API responses or configuration values',async t=>{
+  const {reject}=fixture(t);
+  for (const bad of [
+    ()=>{throw Error('private-fixture');},()=>new Response('private-fixture'),
+    ()=>Response.json({success:false,errors:[{message:'private-fixture'}]}),
+    ()=>Response.redirect('https://other.invalid'),()=>new Response(null,{status:403}),
+  ]) await reject(bad);
+});

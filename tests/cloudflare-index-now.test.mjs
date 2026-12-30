@@ -103,7 +103,7 @@ test('preview, shadow, offline, wrong database and foreign origin cannot contact
   assert.deepEqual(row(),before);
 });
 
-test('release authenticates exactly the sealed pair and timestamp, ignoring no trailing or supplied input',async t=>{
+test('release authenticates exactly the sealed pair and timestamp and rejects extra input',async t=>{
   const {row,calls,publish,live}=fixture(t);
   const before=row();
   for (const input of [{time:Date.now()-60001},{time:Date.now()+90000},
@@ -116,6 +116,16 @@ test('release authenticates exactly the sealed pair and timestamp, ignoring no t
   assert.equal((await publish({path:endpoint+'?test=1'})).status,404);
   assert.equal(calls.length,0);
   assert.deepEqual(row(),before);
+});
+
+test('an explicitly empty HTTP stream is accepted, but a body disguised as an empty request is rejected',async t=>{
+  const {publish,posts,calls}=fixture(t);
+  const headers={'content-length':'0'};
+  assert.equal((await publish({headers,body:'malformed'})).status,403);
+  assert.equal((await publish({headers:{'content-length':'1'}})).status,403);
+  assert.equal(calls.length,0);
+  assert.equal((await publish({headers,body:new Uint8Array()})).status,200);
+  assert.equal(posts.length,1);
 });
 
 test('a missing, foreign, malformed or actively leased legacy row cannot be reinitialised',async t=>{

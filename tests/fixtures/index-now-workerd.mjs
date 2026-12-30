@@ -23,8 +23,9 @@ async function exercise(DB, indexNowRequest) {
   const signed=[Date.now(),await hash(marker),await hash(after)].join(':');
   const mac=await crypto.subtle.importKey('raw',bytes(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
   const signature=hex(await crypto.subtle.sign('HMAC',mac,bytes(signed)));
-  const publish=()=>indexNowRequest(new Request(origin+'/indexnow/release',{method:'POST',
-    headers:{'x-indexnow-release':signed,'x-indexnow-signature':signature}}),env);
+  const publish=(stream=false)=>indexNowRequest(new Request(origin+'/indexnow/release',{method:'POST',
+    body:stream?new Uint8Array():undefined,headers:{'x-indexnow-release':signed,'x-indexnow-signature':signature,
+      ...(stream?{'content-length':'0'}:{})}}),env);
   const row=()=>DB.prepare('SELECT * FROM index_now WHERE host=?').bind(host).first();
   await DB.prepare("INSERT INTO backend_environment VALUES (1,'production')").run();
   await DB.prepare("INSERT INTO index_now VALUES ('imported',1.5,?,?,?,'old',1,'baseline',0,1)")
@@ -41,7 +42,7 @@ async function exercise(DB, indexNowRequest) {
     submissions++;
     return new Response(null,{status:submissions===1?429:202});
   };
-  check((await publish()).status===502 && (await row()).snapshot===before);
+  check((await publish(true)).status===502 && (await row()).snapshot===before);
   const responses=await Promise.all([publish(),publish()]);
   check(responses.some(r=>r.status===200) && responses.every(r=>[200,409].includes(r.status)));
   check((await publish()).status===200);

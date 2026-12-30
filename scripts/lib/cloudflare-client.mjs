@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 // graph available to the current writer until the coordinated cutover.
 const components = fileURLToPath(new URL('../../src/components/', import.meta.url)).replaceAll('\\', '/');
 const adapters = new Map([
+  ['./service-errors', 'auth/worker-service-errors.ts'],
   ['../social/social-hooks', 'social/worker-social-hooks.tsx'],
   ['../membership/useMembership', 'social/worker-social-hooks.tsx'],
   ['../social/social-session', 'auth/WorkerServices.tsx'],
