@@ -118,6 +118,12 @@ export async function buildSite({root, environment = process.env.PUBLIC_SITE_ENV
   }
 
   const previous = await previousGeneration(output, manifest);
+  if (hadOutput) {
+    let backend;
+    const marker=path.join(output,'blog-release.json');
+    if(await statIfPresent(marker)) backend=JSON.parse(await readRegular(marker,65536)).backend;
+    if((backend==='cloudflare')!==(process.env.BLOG_BACKEND==='cloudflare')) previous.names=[];
+  }
   report({phase: 'input', available: previous.available, previous: previous.names.length, tracked: previous.tracked});
   const scratch = await mkdtemp(path.join(generated, 'preview-build-'));
   const staging = path.join(scratch, 'dist');
