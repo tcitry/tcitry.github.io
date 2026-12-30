@@ -12,9 +12,9 @@ async function version(reader) {
   } finally { deadline.abort(); }
 }
 
-export async function verifySocialPilot({change,dev,origin,fixture}) {
+export async function verifySocialPilot({change,dev,origin,fixture,key}) {
   const flags = { BACKEND_WRITES_ENABLED:'true', BOOKMARK_PILOT:'isolated-v1',
-    ATTACHMENT_PILOT:'isolated-v1', SOCIAL_PILOT:'isolated-v1' };
+    ATTACHMENT_PILOT:'isolated-v1', SOCIAL_PILOT:'isolated-v1', EMAIL_TOKEN_KEY:key };
   const root = origin + '/api/v1/social/';
   const current = {pathname:'/docs/Linux/Golang/00-overview/'};
   const old = {pathname:'/docs/Golang/00-overview/'};

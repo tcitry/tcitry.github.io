@@ -26,15 +26,16 @@ const post = (body='Sample', extra={}) => ({pathname,body,requestId:randomUUID()
 const vote = (liked=true, extra={}) => ({pathname,liked,requestId:randomUUID(),...extra});
 const rejects = (promise, code) => assert.rejects(promise, error => error.message === code);
 
-function fixture(t) {
+function fixture(t, mail = false) {
   const sql = new DatabaseSync(':memory:');
   t.after(() => sql.close());
   sql.exec('PRAGMA foreign_keys=ON');
   const dir = new URL('../migrations/',import.meta.url);
-  for (const file of readdirSync(dir).filter(n => /^000[1-8]_/.test(n)).sort()) {
+  for (const file of readdirSync(dir).filter(n => /^000[1-9]_/.test(n)).sort()) {
     sql.exec(readFileSync(new URL(file,dir),'utf8'));
   }
-  sql.exec("INSERT INTO backend_environment VALUES(1,'dev'); INSERT INTO social_runtime VALUES(1,'isolated-v1')");
+  sql.prepare('INSERT INTO backend_environment VALUES(1,?)').run(mail?'production':'dev');
+  sql.exec("INSERT INTO social_runtime VALUES(1,'isolated-v1'); INSERT INTO email_runtime VALUES(1,'active',1)");
   const DB = {
     withSession(mode) { assert.equal(mode,'first-primary'); return this; },
     prepare(query) {
@@ -70,6 +71,9 @@ function fixture(t) {
     new Request('https://example.invalid/',{method:'POST',headers:{'x-request-id':randomUUID(),'content-type':'image/gif'},
       body:Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==','base64')}))).imageId;
   const env = {DB,ATTACHMENTS,CONSULTATION_ADMIN_TOKEN_IDENTIFIER:author.owner,
+    EMAIL_TOKEN_KEY:'ef'.repeat(32), EMAIL_TARGET:'cloudflare', APP_ENV:mail?'production':'dev', SITE_ORIGIN:'https://yindongliang.com',
+    BACKEND_READS_ENABLED:'true',BACKEND_WRITES_ENABLED:'true',CLOUDFLARE_EMAIL_ACCOUNT_ID:'a'.repeat(32),
+    CLOUDFLARE_EMAIL_API_TOKEN:'fixture',CLOUDFLARE_EMAIL_FROM:'example@example.test',
     CLOUDFLARE_EMAIL_ENABLED:'false',SIDE_EFFECTS_ENABLED:'false'};
   const call = (name,args={},user=alice) => commentRequest(env,user,
     name.includes('.') ? name : 'comments.'+name,args);
@@ -253,7 +257,7 @@ test('concurrent and late reaction retries cannot double-debit or recreate a rem
 });
 
 test('notification recipients come from the thread; self-replies and author duplicates are suppressed', async t => {
-  const {call,sql,count,one,env} = fixture(t);
+  const {call,sql,count,one,env} = fixture(t,true);
   const first = await call('add',post());
   const notification = id => sql.prepare('SELECT kind,recipient FROM notifications WHERE comment_id=? ORDER BY kind')
     .all(id).map(({kind,recipient})=>[kind,recipient]);
@@ -263,6 +267,7 @@ test('notification recipients come from the thread; self-replies and author dupl
   const byAuthor = await call('add',post('author',{parentId:first}),author);
   assert.deepEqual(notification(byAuthor),[['comment_reply',alice.owner]]);
   assert.equal(count('outbox'),0);
+  sql.exec("UPDATE email_preferences SET enabled=1,comment_reply=1,cached_email='test@example.invalid'");
   env.CLOUDFLARE_EMAIL_ENABLED='true';
   env.SIDE_EFFECTS_ENABLED='true';
   const toAuthor = await call('add',post('answer',{parentId:byAuthor}),bob);
@@ -285,8 +290,12 @@ test('notification recipients come from the thread; self-replies and author dupl
 });
 
 test('an aborted notification or outbox write rolls back the parent, quota, preferences and receipts', async t => {
-  const {sql,call,one,count,env,summary} = fixture(t);
+  const {sql,call,one,count,env,summary} = fixture(t,true);
   const parentId = await call('add',post());
+  const initial = one('SELECT * FROM email_preferences WHERE owner=?',alice.owner);
+  assert.equal(initial.enabled,0);
+  assert.equal(initial.comment_reply,0);
+  sql.exec("UPDATE email_preferences SET enabled=1,comment_reply=1");
   env.CLOUDFLARE_EMAIL_ENABLED='true';
   env.SIDE_EFFECTS_ENABLED='true';
   const input = post('reply',{parentId});
@@ -299,9 +308,9 @@ test('an aborted notification or outbox write rolls back the parent, quota, pref
   await call('add',input,bob);
   assert.equal(count('outbox'),1);
   const prefs = one('SELECT * FROM email_preferences WHERE owner=?',alice.owner);
-  assert.equal(prefs.enabled,0);
-  assert.equal(prefs.comment_reply,0);
-  assert.match(prefs.unsubscribe_token,/^[a-f0-9]{48}$/);
+  assert.equal(prefs.enabled,1);
+  assert.equal(prefs.comment_reply,1);
+  assert.match(prefs.unsubscribe_token,/^v1\.[a-f0-9]{64}\.[a-f0-9]{24}\.[a-f0-9]{128}$/);
   sql.prepare('UPDATE email_preferences SET enabled=1,comment_reply=1,email_disabled_at=42 WHERE owner=?').run(alice.owner);
   await call('add',post(),{...alice,email:'verified@example.invalid'});
   await call('add',post(),{...alice,email:undefined});

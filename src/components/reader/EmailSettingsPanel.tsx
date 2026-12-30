@@ -1,7 +1,6 @@
 import {useState} from 'react';
 import {Button} from '@heroui/react';
-import {useMutation, useQuery} from 'convex/react';
-import {api} from '../../../convex/_generated/api';
+import {api, EmailAccount, useMutation, useQuery} from '../email/email-hooks';
 import {AuthLoading} from '../auth/SignInPanel';
 import EmailPreferenceSwitch from './EmailPreferenceSwitch';
 import styles from './MyPanel.module.css';
@@ -15,6 +14,10 @@ const categories = [
 ];
 
 export default function EmailSettingsPanel() {
+  return <EmailAccount><EmailPreferences /></EmailAccount>;
+}
+
+function EmailPreferences() {
   const preferences = useQuery(api.emailPreferences.getMine, {});
   const update = useMutation(api.emailPreferences.updateMine);
   const [pending, setPending] = useState(false);

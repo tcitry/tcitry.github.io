@@ -11,12 +11,17 @@
 | #246 至 #449 之前 | Resend 使用当时的站点源，路径带末尾斜杠，仅带令牌 | 核实当期实际站点源与站点处理 POST 的能力。即使地址指向站点，也不能假设静态页面接收过 POST。 |
 | #449 至 #453 之前 | 改为旧后端的 HTTP 域名，路径无末尾斜杠，另带 `category=commentReply` | 该版 `getEmailProvider()` 固定返回空。核对当时是否有旧版在途任务或单独部署。 |
 | #453 起 | Cloudflare Email Service 适配器沿用旧后端域名 | 默认关闭。按后端部署时间及实际启用时段核对投递。 |
-| #459 起 | 一键退订头不变，正文区分开发与生产来源 | 开发环境测试邮件与生产证据分开。仅检查站点源会漏掉邮件头。 |
+| #459 至本次变更前 | 一键退订头不变，正文区分开发与生产来源 | 开发环境测试邮件与生产证据分开。仅检查站点源会漏掉邮件头。 |
+| 本次变更后 | 新头固定使用站点 `/email/unsubscribe`，带回复分类 | [站点入口](../worker/lib/email-site.ts)同时处理带斜杠的旧请求，保留原平台上的退订路径。 |
 
 1. 以每次**后端部署**为边界，关联发信开关变更记录、`emailSendLog`、旧服务商与新服务商的受理记录。对齐时间基准，单列跨版本在途任务。Git 合并日只定位模板。历史手动群发按各自模板另查，不能套用回复邮件的地址。
 2. 按环境、版本、域名归属和投递状态汇总。旧版可能存在 `resendId` 及联系同步字段，新版使用 `providerMessageId`。保留历史字段，禁止把原始失败原因、邮箱、完整链接或令牌写入日志。只用受控测试邮箱的原始邮件头交叉核实。
 3. 区分已投递、已受理待定、跳过、明确拒绝和结果未知。超时、未结算或缺少历史日志都不能推断为从未发出。结果未知的邮件先隔离核实，禁止补发。保留退订、禁发和同一收件人同一评论串十分钟的限频。
 4. 切换前将新邮件头指向自有 HTTPS 地址。若已发送的平台域名无法由站点接管，先保留受限退订转交，列明影响与待决取舍。**存在旧域依赖或证据缺失时，不得判定旧部署可关停。** 仅当核实无此类存量，或兼容冲突已有明确处理结论并通过验证，才能进入最终下线验收。
+
+### 历史影响与关停条件
+
+[早期模板](https://github.com/tcitry/tcitry.github.io/blob/dfea46c23c138344cdcfe5e61f2a12f0d32b99b1/convex/emailNotifications.ts#L74-L108)只在提交后留痕，[手工群发](https://github.com/tcitry/tcitry.github.io/blob/d610a7f274c9ddcb84ddcaa52cdb7f15a921bce6/docs/email-notifications.md#L63-L95)还可能走独立名单。[切换模板](https://github.com/tcitry/tcitry.github.io/blob/b7e6ec1f66f83426122f618c4f0a88e542fd7e1c/convex/emailNotifications.ts#L76-L109)和[后续版本](https://github.com/tcitry/tcitry.github.io/blob/311ecdaf5c1c944d2da2c41ba2256d94247dd3fe/convex/emailNotifications.ts#L76-L109)使用原平台域名。现存应用记录和当前配置无法排除旧头已投递。站点能长期控制自有域名，平台子域名依赖原部署存续。继续保留受限转交，待核齐外部记录，或由负责人明确接受丧失旧头的影响后再评审关停。正文链接不随之失效。操作步骤见[邮件切换与回退](email-notifications.md#切换与回退)。
 
 ### 旧链接的可复现检查
 
@@ -26,11 +31,13 @@
 node --test tests/cloudflare-legacy-links.test.mjs
 npm run test:reader -- convex/emailNotifications.test.ts convex/emailCloudflare.test.ts
 node tests/browser/email-settings.mjs
+node tests/fixtures/email-client-browser.mjs
+node --test tests/cloudflare-email-*.test.mjs
 ```
 
 - **文章**。前一项核对 34 组新旧文章键，以及公开跳转和退役逻辑对 POST 的放行。它不验证线上路由。演练还要逐项请求旧路径，检查最终页面、登录回跳、深分页定位和相同的评论 ID。保留已删除楼层的占位，不恢复正文。旧图片地址改由客户端按原图片 ID 重建，下载重新鉴权。
-- **正文 GET**。当前[前端](../src/components/email/EmailUnsubscribe.tsx)在提供有效分类时自动发起一次变更，浏览器夹具也断言一次。目标版保留链接并预选分类，改为读者显式确认。同步更改夹具，验证扫描、预取和加载时零写入，确认后仅一次。无分类时打开管理页。
-- **邮件头 POST**。通过实际站点入口分别测试有无末尾斜杠的历史 URL。携带合成令牌及 `List-Unsubscribe=One-Click` 请求体，断言无重定向、持久受理后返回 204。合法分类只关闭该项。无分类按[原 HTTP 处理器](../convex/http.ts)的全退分支验收，区别于前端 mutation 省略分类时的默认值。用重复请求、无效令牌、异常请求体测试幂等及拒绝路径。旧处理器把未知分类也当作全退，目标实现须单独评审这一分支。
+- **正文 GET**。[前端](../src/components/email/EmailUnsubscribe.tsx)只展示并预选分类。扫描、预取和加载均零写入，显式确认后才提交。无分类时打开管理页。
+- **邮件头 POST**。通过实际站点入口分别测试有无末尾斜杠的历史 URL。携带合成令牌及 `List-Unsubscribe=One-Click` 请求体，断言无重定向、持久受理后返回 204。合法分类只关闭该项。无分类按[原 HTTP 处理器](../convex/http.ts)的全退分支验收，区别于前端 mutation 省略分类时的默认值。用重复请求、无效令牌、异常请求体测试幂等及拒绝路径。未知、空白或重复分类返回 400，防止误退全部。
 - **隐私**。只用合成标记检查平台访问日志、追踪、Sentry、分析和外链 Referrer。不得出现完整令牌、查询串或正文。预览不得连接生产资源。个人评论、私信、附件和对话不得进入公开搜索。
 
 ## 用写入记录确定截止点

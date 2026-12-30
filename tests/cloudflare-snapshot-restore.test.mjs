@@ -8,6 +8,7 @@ import { restoreApplication } from '../scripts/snapshot/restore.mjs';
 const migrations = new URL('../migrations/', import.meta.url);
 const names = readdirSync(migrations).filter(name => /^000[1-6]_.*\.sql$/.test(name)).sort();
 const verify = { verifyOnly: true };
+const emailKey = 'ab'.repeat(32);
 
 function fixture(t, stage = 'dev', history = false) {
   const sql = new DatabaseSync(':memory:');
@@ -55,6 +56,15 @@ function fixture(t, stage = 'dev', history = false) {
   return { db, sql, state, count };
 }
 
+function emailFixture(t) {
+  const target = fixture(t, 'dev', true);
+  for (const name of ['0007_attachment_lifecycle.sql', '0008_social.sql', '0009_email.sql']) {
+    target.sql.exec(readFileSync(new URL(name, migrations), 'utf8'));
+    target.sql.prepare('INSERT INTO d1_migrations (name) VALUES (?)').run(name);
+  }
+  return target;
+}
+
 const snapshot = (...entries) => ({ batch: 's0', version: 1, sourceHash: 'd'.repeat(64), entries });
 const entry = (table, id, fields) => ({
   key: JSON.stringify(['root', table, id]),
@@ -67,20 +77,23 @@ const removed = { ...comment, body: '', authorName: '', imageIds: [], likeCount:
 const conversation = { owner: 'reader', threadId: 'thread', title: '', createdAt: 1, updatedAt: 2, activeRunId: 'run' };
 const run = { conversationId: 'chat', owner: 'reader', requestId: 'request', promptMessageId: 'prompt',
   promptOrder: 0, sources: [], status: 'running', createdAt: 1, deadlineAt: 2 };
+const gif = Buffer.from('R0lGODlhAgACAIAAAExpcTFRYSH5BAUAAAAALAAAAAACAAIAAAICjFMAOw==', 'base64');
 const image = entry('commentImages', 'pic', { owner: 'reader', storageId: 'file', purpose: 'comment',
-  commentId: 'child', contentType: 'image/png', size: 50, createdAt: 5 });
+  commentId: 'child', contentType: 'image/gif', size: gif.length, createdAt: 5 });
 const attachment = {
   object_key: 'snapshot/s0/' + createHash('sha256').update('["root","file"]').digest('hex'),
-  sha256: 'a'.repeat(64),
+  sha256: createHash('sha256').update(gif).digest('hex'),
 };
 const attachments = new Map([['file', attachment]]);
 
 test('all 19 tables round-trip together, restoring replies before sealing and runs before active pointers', async t => {
-  const { db, sql, state, count } = fixture(t, 'dev', true);
+  const { db, sql, state, count } = emailFixture(t);
+  const options = { emailKey, objects: [{ key: attachment.object_key.split('/').at(-1),
+    digest: attachment.sha256, body: gif.toString('base64') }] };
   const data = snapshot(
     { key: '["root","_schema","comments"]', body: 'ZmFrZQ==' },
     { key: '["root","_tables","comments"]', body: '10000' },
-    { key: '["root","_storage","file"]', body: '{}' },
+    entry('_storage', 'file', { size: gif.length, sha256: Buffer.from(attachment.sha256, 'hex').toString('base64') }),
     { key: '["agent","threads","thread"]', body: '{}' },
     { key: '["rateLimiter","rateLimits","same"]', body: '{}' },
     entry('assistantRuns', 'run', run), entry('assistantConversations', 'chat', conversation),
@@ -108,14 +121,14 @@ test('all 19 tables round-trip together, restoring replies before sealing and ru
     entry('textAnnotations', 'same', { ...page, type: 'underline', quote: 'test', prefix: '', suffix: '', createdAt: 1 }),
   );
   const summary = { rows: 21, tables: 19 };
-  assert.deepEqual(await restoreApplication(db, data, {attachments}), summary);
+  assert.deepEqual(await restoreApplication(db, data, options), summary);
   assert.equal(count('outbox') + count('operation_receipts') + count('rate_limit_charges'), 0);
   assert.equal(sql.prepare('SELECT count(*) AS n FROM comments WHERE deleted_at=10').get().n, 2);
   assert.equal(sql.prepare('SELECT active_run_id FROM assistant_conversations').get().active_run_id, 'run');
   assert.equal(sql.prepare('SELECT creation_time FROM bookmarks').get().creation_time, 1700000000123.875);
   sql.exec('PRAGMA query_only=ON');
-  assert.deepEqual(await restoreApplication(db, data, { ...verify, attachments }), summary);
-  await assert.rejects(restoreApplication(db, data, {attachments}), /SNAPSHOT_RESTORE_NOT_ISOLATED/);
+  assert.deepEqual(await restoreApplication(db, data, { ...verify, ...options }), summary);
+  await assert.rejects(restoreApplication(db, data, options), /SNAPSHOT_RESTORE_NOT_ISOLATED/);
   assert.equal(state.batches, 1);
 });
 
@@ -205,6 +218,46 @@ function stopBefore(state, number) {
     if (state.batches === number) throw Error('simulated interruption with private details');
   };
 }
+
+test('protected email restore resumes across fresh nonces and rejects a wrong key before writing', async t => {
+  const data = snapshot(...Array.from({ length: 110 }, (_, i) => entry('emailPreferences', 'p-' + i, {
+    owner: 'reader-' + i, enabled: true, commentReply: false, likes: true, newsletter: false,
+    newComment: false, unsubscribeToken: 'mock-unsubscribe-' + i, updatedAt: 1,
+  })));
+  const options = { ...checkpoint, objects: [], emailKey };
+  const { db, state, sql, count } = emailFixture(t);
+  const tokens = db => db.prepare('SELECT unsubscribe_token FROM email_preferences ORDER BY id').all()
+    .results.map(row => row.unsubscribe_token);
+  await assert.rejects(restoreApplication(fixture(t).db, data), /EMAIL_SCHEMA/);
+  await assert.rejects(restoreApplication(db, data, { objects: [] }), /EMAIL_KEY/);
+  assert.equal(state.batches, 0);
+  stopBefore(state, 3);
+  await assert.rejects(restoreApplication(db, data, options), /RESTORE_FAILED/);
+  const committed = tokens(db);
+  assert.equal(committed.length, 96);
+  const wrong = { ...options, emailKey: 'cd'.repeat(32) };
+  await assert.rejects(restoreApplication(db, data, wrong), error =>
+    error.message === 'SNAPSHOT_RESTORE_FAILED' && !error.cause && !error.stack.includes('mock-unsubscribe'));
+  assert.equal(state.batches, 3);
+  data.entries.reverse();
+  const expected = { rows: 110, tables: 19 };
+  assert.deepEqual(await restoreApplication(db, data, options), expected);
+  const restored = tokens(db);
+  assert.equal(restored.length, expected.rows);
+  assert.deepEqual(restored.slice(0, committed.length), committed);
+  assert.ok(restored.every(value => /^v1\.[a-f0-9]{64}\.[a-f0-9]{24}\.[a-f0-9]+$/.test(value)));
+  assert.equal(count('email_runtime') + count('email_reply_versions') + count('outbox'), 0);
+  assert.ok(!JSON.stringify(sql.prepare('SELECT * FROM email_preferences').all()).includes('mock-unsubscribe'));
+  const copy = emailFixture(t);
+  await restoreApplication(copy.db, data, options);
+  const [second] = tokens(copy.db);
+  assert.equal(second.split('.')[1], restored[0].split('.')[1]);
+  assert.notEqual(second.split('.')[2], restored[0].split('.')[2]);
+  sql.exec('PRAGMA query_only=ON');
+  await assert.rejects(restoreApplication(db, data, { ...wrong, ...verify }), /RESTORE_FAILED/);
+  assert.deepEqual(await restoreApplication(db, data, { ...options, ...verify }), expected);
+  assert.equal(state.batches, 4);
+});
 
 test('the seventh migration checkpoints every source namespace and verifies all metadata on resume', async t => {
   const { db, sql, state, count } = fixture(t, 'dev', true);

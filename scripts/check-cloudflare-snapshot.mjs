@@ -1,6 +1,7 @@
 // A synthetic fixture is the only input. There are no remote bindings,
 // production credentials, deploy scripts, or real application handlers here.
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -66,7 +67,8 @@ try {
     platform: 'node', format: 'esm', bundle: true, write: false });
   const { listAttachmentImages, readAttachment } = await import(
     'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
-  const payload = value => ({ ...value, issuer: 'https://issuer.invalid' });
+  const emailKey = randomBytes(32).toString('hex');
+  const payload = value => ({ ...value, issuer: 'https://issuer.invalid',emailKey });
   for (const input of [before, after]) {
     const isolated = await mkdtemp(join(dir, 'independent-'));
     const restored = await localRecovery(isolated, payload(input), false);
@@ -76,7 +78,8 @@ try {
     assert.equal(restored.limits, 1);
     assert.equal(restored.files.files, input.summary.files);
     assert.equal(restored.files.bytes, input.summary.fileBytes);
-    assert.equal(restored.application.rows, 24);
+    assert.equal(restored.application.rows, 28);
+    assert.deepEqual(restored.email,{preferences:1,disabled:1,logs:2,throttles:1});
     assert.deepEqual(restored.storage, { groups: { root: 7, agent: 2, rateLimiter: 1 },
       boundImages: 4, unboundImages: 1, agentFiles: 2, orphans: 4, shared: 1, repeatedReferences: 1 });
     assert.equal(restored.underline, 1);
@@ -129,8 +132,12 @@ try {
   for (const [name, { APP, FILES }, {snapshot, objects}] of [['precopy', primary, before], ['recovery', backup, after]]) {
     await server.getWorker(name).applyD1Migrations('APP');
     await APP.prepare("INSERT INTO backend_environment VALUES(1,'dev')").run();
-    application = await restoreApplication(APP, snapshot, { objects });
-    assert.deepEqual(application, { rows: 24, tables: 19 });
+    await assert.rejects(restoreApplication(APP,snapshot,{objects}),/EMAIL_KEY/);
+    application = await restoreApplication(APP, snapshot, { objects,emailKey });
+    assert.deepEqual(application, { rows: 28, tables: 19 });
+    const token = await APP.prepare('SELECT unsubscribe_token FROM email_preferences').first('unsubscribe_token');
+    assert.ok(token.startsWith('v1.') && !token.includes('legacy-synthetic'));
+    await assert.rejects(restoreApplication(APP,snapshot,{objects,verifyOnly:true,emailKey:randomBytes(32).toString('hex')}),/RESTORE_FAILED/);
     const social = await verifySocial(APP, snapshot);
     assert.equal(social.threads,1);
     assert.equal(social.messages,2);
@@ -141,8 +148,8 @@ try {
     assert.equal(social.deleted,name==='recovery'?1:0);
     assert.equal(social.replyEdges,1);
     assert.equal(await APP.prepare('SELECT count(*) AS n FROM social_pending').first('n'),0);
-    assert.deepEqual(await restoreApplication(APP, snapshot, { objects, verifyOnly: true }), application);
-    await assert.rejects(restoreApplication(APP, snapshot, { objects }), /NOT_ISOLATED/);
+    assert.deepEqual(await restoreApplication(APP, snapshot, { objects, emailKey,verifyOnly: true }), application);
+    await assert.rejects(restoreApplication(APP, snapshot, { objects,emailKey }), /NOT_ISOLATED/);
     assert.equal(await APP.prepare("SELECT image_ids FROM comments WHERE id='child'").first('image_ids'),
       '["second","photo"]');
     assert.equal(await APP.prepare("SELECT image_ids FROM consultation_messages WHERE id='message'").first('image_ids'),

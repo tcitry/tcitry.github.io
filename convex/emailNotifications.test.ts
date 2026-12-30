@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
 import {convexTest} from "convex-test";
+import {EMAIL_PRODUCTION_DEPLOYMENT} from "./emailShared";
 import {afterEach, beforeEach, describe, expect, test, vi} from "vitest";
 import * as providers from "./emailProvider";
 import {api, internal} from "./_generated/api";
@@ -72,7 +73,7 @@ async function sendReplyEmail(t: ReturnType<typeof setup>["t"], targetPathname: 
 beforeEach(() => {
   vi.stubEnv("CONSULTATION_ADMIN_TOKEN_IDENTIFIER", `${issuer}|author`);
   vi.stubEnv("SITE_URL", "https://yindongliang.com");
-  vi.stubEnv("CONVEX_CLOUD_URL", "https://hushed-mallard-700.convex.cloud");
+  vi.stubEnv("CONVEX_CLOUD_URL", EMAIL_PRODUCTION_DEPLOYMENT);
   vi.stubEnv("CONVEX_SITE_URL", "https://example.convex.site");
   send.mockReset().mockResolvedValue({status: "sent", messageId: "email_123"});
   vi.spyOn(providers, "getEmailProvider").mockReturnValue({send});
@@ -86,7 +87,7 @@ afterEach(() => {
 });
 
 describe("email link destinations", () => {
-  test("local development links use the frontend, one-click stays on Convex", async () => {
+  test("local mocked development links stay on the isolated site", async () => {
     vi.stubEnv("CONVEX_CLOUD_URL", "https://example.convex.cloud");
     vi.stubEnv("SITE_URL", "http://127.0.0.1:4321");
     const mail = await sendReplyEmail(setup().t, pathname, "Example");
@@ -95,7 +96,7 @@ describe("email link destinations", () => {
       expect(body).toContain("http://127.0.0.1:4321/email/unsubscribe/?token=token-alice");
       expect(body).not.toContain("yindongliang.com");
     }
-    expect(mail.headers["List-Unsubscribe"]).toContain("https://example.convex.site/email/unsubscribe?");
+    expect(mail.headers["List-Unsubscribe"]).toContain("http://127.0.0.1:4321/email/unsubscribe?");
   });
 
   test.each(["", "https://yindongliang.com", "http://example.test", "http://127.0.0.1:4321.evil.test"])(
@@ -182,7 +183,7 @@ describe("comment reply emails", () => {
     const payload = send.mock.calls[0][0];
     expect(payload.idempotencyKey).toBe(`comment-reply:${notificationId}`);
     expect(payload.to).toBe("alice@example.test");
-    expect(payload.headers["List-Unsubscribe"]).toBe("<https://example.convex.site/email/unsubscribe?token=token-alice&category=commentReply>");
+    expect(payload.headers["List-Unsubscribe"]).toBe("<https://yindongliang.com/email/unsubscribe?token=token-alice&category=commentReply>");
     expect(payload.html).toContain("https://yindongliang.com/email/unsubscribe/?token=token-alice");
     expect(payload.subject).toContain("可信文章标题");
     expect(payload.text).toContain("Thanks friend");
@@ -342,10 +343,72 @@ describe("unsubscribe token", () => {
     expect(await t.query(api.emailPreferences.getByToken, {token})).toMatchObject({enabled: true, commentReply: false, newsletter: true});
   });
 
+  test("site relay accepts a no-category full opt-out and repeats without editing a timestamp", async () => {
+    vi.useFakeTimers({toFake:["Date"]});
+    const {alice,t} = setup();
+    await alice.mutation(api.emailPreferences.updateMine,{enabled:true,commentReply:true,newsletter:true});
+    const row = () => t.run(ctx=>ctx.db.query("emailPreferences").unique());
+    const token = (await row())!.unsubscribeToken;
+    const relay = (category:string|null) => t.fetch("/email/unsubscribe",{method:"POST",
+      headers:{"Content-Type":"application/json"},body:JSON.stringify({token,category})});
+    expect((await relay("unknown")).status).toBe(400);
+    expect((await row())!.enabled).toBe(true);
+    expect((await relay(null)).status).toBe(204);
+    const first = await row();
+    expect(first).toMatchObject({enabled:false,commentReply:false,newsletter:false});
+    vi.setSystemTime(Date.now()+1000);
+    expect((await relay(null)).status).toBe(204);
+    expect(await row()).toEqual(first);
+  });
+
+  test("a retired platform endpoint forwards only to the target, without a local fallback", async () => {
+    const {alice,t} = setup();
+    await alice.mutation(api.emailPreferences.updateMine,{enabled:true,commentReply:true});
+    const token = (await t.run(ctx=>ctx.db.query("emailPreferences").unique()))!.unsubscribeToken;
+    vi.stubEnv("EMAIL_UNSUBSCRIBE_TARGET","cloudflare");
+    const send = vi.fn().mockResolvedValueOnce(new Response(null,{status:302})).mockResolvedValue(new Response(null,{status:204}));
+    vi.stubGlobal("fetch",send);
+    const request = () => t.fetch("/email/unsubscribe?token="+token+"&category=commentReply",{
+      method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:"List-Unsubscribe=One-Click"});
+    expect((await request()).status).toBe(503);
+    expect((await request()).status).toBe(204);
+    expect(send).toHaveBeenCalledWith("https://yindongliang.com/api/v1/email/one-click",expect.objectContaining({
+      body:JSON.stringify({token,category:"commentReply"}),redirect:"manual",
+    }));
+    await expect(t.mutation(api.emailPreferences.unsubscribeByToken,{token,all:true})).rejects.toThrow();
+    expect(await alice.query(api.emailPreferences.getMine,{})).toMatchObject({enabled:true,commentReply:true});
+  });
+
+  test("frozen source replay stays internal, checks shutdown, preserves other flags and confirms duplicates", async () => {
+    const {alice,t}=setup();
+    await alice.mutation(api.emailPreferences.updateMine,{enabled:true,commentReply:true,newsletter:true});
+    const row=()=>t.run(ctx=>ctx.db.query("emailPreferences").unique());
+    const token=(await row())!.unsubscribeToken;
+    const replay=(category:"enabled"|"commentReply"|null, value=token)=>
+      t.mutation(internal.emailPreferences.replayFrozenOptOut,{token:value,category});
+    expect(await replay("enabled")).toBe(false);
+    vi.stubEnv("EMAIL_UNSUBSCRIBE_TARGET","cloudflare");
+    vi.stubEnv("CLOUDFLARE_EMAIL_ENABLED","true");
+    expect(await replay(null)).toBe(false);
+    vi.stubEnv("CLOUDFLARE_EMAIL_ENABLED","false");
+    expect(await replay(null,"unknown")).toBe(false);
+    expect(await replay("enabled")).toBe(true);
+    const saved=await row();
+    expect(saved).toMatchObject({enabled:false,commentReply:true,newsletter:true});
+    expect(await replay("enabled")).toBe(true);
+    expect(await row()).toEqual(saved);
+    expect(await replay("commentReply")).toBe(true);
+    expect(await row()).toMatchObject({commentReply:false,newsletter:true});
+    expect(await replay(null)).toBe(true);
+    expect(await row()).toMatchObject({enabled:false,commentReply:false,newsletter:false});
+  });
+
   test("invalid tokens cannot modify preferences", async () => {
     const {alice, t} = setup();
     await alice.mutation(api.emailPreferences.updateMine, {enabled: true, newsletter: true});
-    expect((await t.fetch("/email/unsubscribe?token=bad", {method: "POST"})).status).toBe(404);
+    expect((await t.fetch("/email/unsubscribe?token=bad", {method: "POST"})).status).toBe(400);
+    expect((await t.fetch("/email/unsubscribe", {method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({token:"bad",category:null})})).status).toBe(404);
     expect(await alice.query(api.emailPreferences.getMine, {})).toMatchObject({enabled: true, newsletter: true});
   });
 });

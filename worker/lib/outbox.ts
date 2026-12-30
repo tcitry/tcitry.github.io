@@ -16,6 +16,7 @@ export interface OutboxMessage {
 interface Options {
   enabled?: boolean;
   now?: () => number;
+  kind?: 'comment-reply';
 }
 
 interface Job extends OutboxMessage {
@@ -78,10 +79,11 @@ export async function dispatchOutbox(db: D1Database, queue: { send(message: Outb
   const { now = Date.now, limit = 20 } = options;
   check(Number.isInteger(limit) && limit >= 1 && limit <= 20);
   const start = timestamp(now());
+  const filter = options.kind === 'comment-reply' ? " AND kind='comment-reply'" : '';
   // A worker may have called an external provider before dying. Never reclaim
   // its delivery lease for a second call, even when the Queue retries.
   const expired = await db.prepare(`UPDATE outbox SET status='unknown', next_at=NULL, updated_at=?
-    WHERE id IN (SELECT id FROM outbox WHERE status='inflight' AND next_at<=?
+    WHERE id IN (SELECT id FROM outbox WHERE status='inflight' AND next_at<=?${filter}
                  ORDER BY next_at, id LIMIT ?)`).bind(start, start, limit).run();
   counts.unknown = expired.meta.changes;
 
@@ -89,7 +91,7 @@ export async function dispatchOutbox(db: D1Database, queue: { send(message: Outb
       status=CASE WHEN dispatch_attempts>=? THEN 'dead' ELSE 'queued' END,
       next_at=CASE WHEN dispatch_attempts>=? THEN NULL ELSE ? END,
       dispatch_attempts=min(dispatch_attempts+1, ?)
-    WHERE id IN (SELECT id FROM outbox WHERE status IN ('ready','queued') AND next_at<=?
+    WHERE id IN (SELECT id FROM outbox WHERE status IN ('ready','queued') AND next_at<=?${filter}
                  ORDER BY next_at, id LIMIT ?)
     RETURNING id, generation, status, dispatch_attempts AS attempts`)
     .bind(start, MAX_DISPATCHES, MAX_DISPATCHES, start + ACK_TIMEOUT, MAX_DISPATCHES, start, limit)
@@ -128,7 +130,7 @@ export async function consumeOutbox(db: D1Database, message: OutboxMessage,
   const { id, generation } = message;
   const job = await db.prepare(`UPDATE outbox SET status='inflight', next_at=?, updated_at=?,
       delivery_attempts=delivery_attempts+1
-    WHERE id=? AND generation=? AND status='queued'
+    WHERE id=? AND generation=? AND status='queued'${options.kind === 'comment-reply' ? " AND kind='comment-reply'" : ''}
     RETURNING id, generation, event_key AS key, kind, resource_id AS resourceId, revision,
               delivery_attempts AS deliveryAttempts`).bind(until, start, id, generation).first<Job>();
   if (!job) return 'ignored';

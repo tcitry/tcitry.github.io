@@ -4,7 +4,8 @@ import {isThirdPartyNoise} from './src/scripts/sentry-noise.mjs';
 import {setupProjectAnalytics} from './src/scripts/project-analytics';
 
 // The DSN is a public ingestion address. Upload credentials stay in build secrets.
-if (import.meta.env.PUBLIC_SITE_ENV === 'production' && window.location.hostname === 'yindongliang.com') {
+if (import.meta.env.PUBLIC_SITE_ENV === 'production' && window.location.hostname === 'yindongliang.com' &&
+    !document.documentElement.hasAttribute('data-private-email') && !/^\/email\/unsubscribe(?:\/|$)/i.test(location.pathname)) {
   Sentry.init({
     dsn: 'https://2d586cd4bb2209030ebb9bc1022f7da1@o721268.ingest.us.sentry.io/4512049347035136',
     environment: 'production',

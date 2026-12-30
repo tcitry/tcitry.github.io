@@ -6,6 +6,7 @@ import { storageMap } from './storage-map.mjs';
 import { verifySocial } from './social.mjs';
 import { stageSnapshot } from './stage.mjs';
 import { restoreApplication } from './restore.mjs';
+import { emailTokenDigest, openEmailToken } from '../../worker/lib/email-token.ts';
 
 const sha = raw => createHash('sha256').update(raw).digest('hex');
 const guard = ok => { if (!ok) throw Error('RECOVERY_MISMATCH'); };
@@ -82,7 +83,9 @@ function ownership(snapshot, issuer) {
     if (group === 'root') {
       for (const field of ['owner', 'recipient', 'senderIdentity']) {
         if (!Object.hasOwn(doc, field)) continue;
-        if (table === 'emailSendLog' && doc.status === 'skipped' && field === 'recipient' && doc[field] === '') continue;
+        if (table==='emailSendLog' && field==='recipient' && doc[field]==='' &&
+          (doc.status==='skipped' || (doc.status==='failed' && !doc.notificationId &&
+            ['email.bounced','email.complained'].includes(doc.reason)))) continue;
         own(doc[field]);
       }
       if (table === 'assistantConversations') {
@@ -146,7 +149,28 @@ async function seed(db, model, verifyOnly) {
   }
 }
 
-export async function recoverGeneration({ DB, APP, FILES }, { snapshot, objects, issuer }, verifyOnly = false) {
+async function verifyEmail(db,snapshot,emailKey) {
+  const counts = {preferences:0,disabled:0,logs:0,throttles:0};
+  const env = {EMAIL_TOKEN_KEY:emailKey};
+  for (const {key,body} of snapshot.entries) {
+    const [group,table,id] = JSON.parse(key);
+    if (group!=='root') continue;
+    if (table==='emailSendLog') counts.logs++;
+    if (table==='emailThreadThrottle') counts.throttles++;
+    if (table!=='emailPreferences') continue;
+    const doc=JSON.parse(body);
+    const digest=await emailTokenDigest(env,doc.unsubscribeToken);
+    const saved=await db.prepare("SELECT id,owner,unsubscribe_token FROM email_preferences "+
+      "WHERE substr(unsubscribe_token,1,3)='v1.' AND substr(unsubscribe_token,4,64)=?").bind(digest).first();
+    guard(saved?.id===id && saved.owner===doc.owner &&
+      await openEmailToken(env,saved.owner,saved.unsubscribe_token)===doc.unsubscribeToken);
+    counts.preferences++;
+    if (doc.emailDisabledAt!==undefined) counts.disabled++;
+  }
+  return counts;
+}
+
+export async function recoverGeneration({ DB, APP, FILES }, { snapshot, objects, issuer, emailKey }, verifyOnly = false) {
   guard(typeof verifyOnly === 'boolean' && DB !== APP);
   guard((await APP.prepare('SELECT stage FROM backend_environment WHERE id=1').first())?.stage === 'dev');
   const model = ownership(snapshot, issuer);
@@ -163,6 +187,8 @@ export async function recoverGeneration({ DB, APP, FILES }, { snapshot, objects,
   const exists = await APP.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='import_checkpoint'").first();
   const done = exists && (await APP.prepare('SELECT completed=batches AS done FROM import_checkpoint WHERE id=1').first())?.done === 1;
   const options = indexed ? { objects, checkpoint: true } : { attachments: storage.imageMap, checkpoint: true };
+  const mail = await APP.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='email_runtime'").first();
+  if (mail) options.emailKey = emailKey;
   const audit = { ...options, verifyOnly: true, allowImportedState: true };
   await restoreApplication(APP, recovered, verifyOnly || done ? audit : options);
   if (!verifyOnly) await seed(APP, model, false);
@@ -177,5 +203,6 @@ export async function recoverGeneration({ DB, APP, FILES }, { snapshot, objects,
   guard(Object.values(effects).every(n => n === 0));
   return { tables, files, application, ...model.stats, effects, quarantined: 0,
     ...(current ? {social} : {}),
+    ...(mail ? {email:await verifyEmail(APP,snapshot,emailKey)} : {}),
     ...(indexed && files.files ? { storage: storage.counts } : {}) };
 }

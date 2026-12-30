@@ -4,11 +4,14 @@ import { routeRedirectResponse, routeRetirementResponse } from './route-redirect
 import { withContext7AskLink } from '../src/lib/context7-ask.mjs';
 import { withAgentAsset } from '../src/lib/markdown-routes.mjs';
 import { siteOrigin } from '../src/lib/public-url.mjs';
+import { emailSite } from './lib/email-site';
 
 interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
   A7S_SECRET_KEY?: string;
   PUBLIC_CONVEX_URL?: string;
+  EMAIL_BACKEND?: {fetch(request:Request): Promise<Response>};
+  EMAIL_RELAY_ONLY?: string;
 }
 interface WorkerContext {
   waitUntil(task: Promise<unknown>): void;
@@ -77,6 +80,17 @@ export default {
       request = new Request(url, request);
     }
     const { pathname } = url;
+    // Stage the frozen inbox for the old platform before flipping the site
+    // and UI. A staged binding must not activate any other preference route.
+    const relayOnly = env.EMAIL_RELAY_ONLY === 'true';
+    if (pathname === '/email/unsubscribe/' || pathname === '/email/unsubscribe') {
+      return emailSite(request,relayOnly ? {ASSETS:env.ASSETS,PUBLIC_CONVEX_URL:env.PUBLIC_CONVEX_URL} : env,siteOrigin);
+    }
+    if (url.origin === siteOrigin && /^\/api\/v1\/email\/(getMine|updateMine|getByToken|updateByToken|unsubscribeByToken|one-click)$/.test(pathname)
+        && (!relayOnly || pathname==='/api/v1/email/one-click')
+        && env.EMAIL_BACKEND && request.method === 'POST' && !url.search) {
+      return env.EMAIL_BACKEND.fetch(request);
+    }
     // A single root key file proves host ownership. Never reflect an arbitrary
     // filename, forward visitor headers, or send verification requests to analytics.
     const proof = /^\/indexnow-([a-f0-9]{32})\.txt$/.exec(pathname);

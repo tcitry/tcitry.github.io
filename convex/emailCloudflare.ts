@@ -1,4 +1,5 @@
 import {env} from "./_generated/server";
+import {DEFAULT_SITE_URL, siteUrl} from "./emailShared";
 import type {EmailProvider, EmailResult} from "./emailProvider";
 
 const unavailable = {status: "failed", reason: "unavailable"} as const;
@@ -38,7 +39,7 @@ function deliveryResult(body: unknown, to: string): EmailResult {
 }
 
 export function cloudflareEmailProvider(): EmailProvider | null {
-  if (env.CLOUDFLARE_EMAIL_ENABLED !== "true") return null;
+  if (env.CLOUDFLARE_EMAIL_ENABLED !== "true" || env.EMAIL_UNSUBSCRIBE_TARGET || siteUrl()!==DEFAULT_SITE_URL) return null;
   const account = env.CLOUDFLARE_EMAIL_ACCOUNT_ID;
   const token = env.CLOUDFLARE_EMAIL_API_TOKEN;
   const from = env.CLOUDFLARE_EMAIL_FROM;

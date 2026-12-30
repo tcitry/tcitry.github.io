@@ -17,7 +17,7 @@
     "migration:clerk": "node scripts/check-clerk-development.mjs",
     "migration:env": "node scripts/cloudflare-environment.mjs",
     "migration:check": "node scripts/check-cloudflare-backend.mjs",
-    "migration:test": "node --test tests/cloudflare-*.test.mjs && npm run migration:check",
+    "migration:test": "node --test tests/cloudflare-*.test.mjs && npm run migration:check && node tests/fixtures/email-delivery-workerd.mjs",
     "theme:verify": "node scripts/theme-package.mjs",
     "prepare:content": "node scripts/prepare-content.mjs && node scripts/export-ai-search.mjs",
     "prepare:assets": "node scripts/prepare-assets.mjs",

@@ -30,7 +30,7 @@ function Bound({session, children}: Props) {
     };
   }, [session]);
   if (!client || session?.signal.aborted) return null;
-  return <SocialContext.Provider value={{client, signedIn: !!session}}>
+  return <SocialContext.Provider value={{client, signedIn: !!session, session}}>
     {session ? <WorkerAttachmentProvider session={session}>{children}</WorkerAttachmentProvider> : children}
   </SocialContext.Provider>;
 }

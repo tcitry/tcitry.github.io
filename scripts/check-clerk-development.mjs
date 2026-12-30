@@ -1,6 +1,6 @@
 // Explicit integration check. Never point this at the site's shared Clerk application.
 import { spawnSync } from 'node:child_process';
-import { createPublicKey } from 'node:crypto';
+import { createPublicKey, randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -75,7 +75,7 @@ async function main() {
   Object.assign(config.vars, { CLERK_FRONTEND_API_URL:issuer, SITE_ORIGIN:origin, CLERK_JWT_KEY:key,
     CLERK_PRO_PLAN_SLUG:'pro', CONSULTATION_ADMIN_TOKEN_IDENTIFIER:issuer + '|' + ids[1], BACKEND_READS_ENABLED:'true',
     BACKEND_WRITES_ENABLED:'true', BOOKMARK_PILOT:'isolated-v1', ATTACHMENT_PILOT:'isolated-v1',
-    SOCIAL_PILOT:'isolated-v1' });
+    SOCIAL_PILOT:'isolated-v1', EMAIL_TARGET:'isolated-v1', EMAIL_TOKEN_KEY:randomBytes(32).toString('hex') });
   const configPath = join(tmp,'test.json');
   await writeFile(configPath, JSON.stringify(config), { mode:0o600 });
   const server = createTestHarness({ root:tmp, workers:[{ configPath }] });
@@ -92,6 +92,7 @@ async function main() {
       DB.prepare("INSERT INTO consultation_threads VALUES('history',1,?,'Fixture','waiting',1,1,'initial-request-id')").bind(owner),
       DB.prepare("INSERT INTO consultation_messages VALUES('initial',1,'history','member','Fixture',1,'initial-request-id',?,NULL)").bind(owner),
       DB.prepare("INSERT INTO social_runtime VALUES(1,'isolated-v1')"),
+      DB.prepare("INSERT INTO email_runtime VALUES(1,'active',1)"),
     ]);
     for (const subject of ids) {
       await DB.prepare("INSERT INTO identity_map VALUES(?,?,?,'import',0)")
@@ -129,7 +130,8 @@ async function main() {
         return route.fulfill({contentType:'text/event-stream',body:'data: {"version":0}\n\n'});
       }
       const social = /^\/api\/v1\/social\/[A-Za-z]+\.[A-Za-z]+$/.test(url.pathname);
-      if (!account && !reader && !bookmarks && !attachment && !social) return route.fulfill({status:404,body:''});
+      const mail = /^\/api\/v1\/email\/(getMine|updateMine)$/.test(url.pathname);
+      if (!account && !reader && !bookmarks && !attachment && !social && !mail) return route.fulfill({status:404,body:''});
       let relay = 'headers';
       try {
         const source = await req.allHeaders();
@@ -223,6 +225,18 @@ async function main() {
         },ids[i]);
         check(ok,'MISSING_TEST_PROFILE');
       }
+      step = 'mail-' + (i + 1);
+      const preferenceCheck = await page.evaluate(async admin=>{
+        const send = (action,input) => window.fixture.email(action,input,AbortSignal.timeout(10000));
+        const before = await send('getMine',{});
+        const after = await send('updateMine',{enabled:true,commentReply:true,newComment:true});
+        const saved = await send('getMine',{});
+        return !before.enabled && !before.commentReply && !before.commentReplyDeliveryEnabled &&
+          after.isAdmin===admin && after.newComment===admin && saved.enabled && saved.commentReply &&
+          !saved.commentReplyDeliveryEnabled && !('unsubscribeToken' in saved);
+      },i===1);
+      check(preferenceCheck,'EMAIL_PREFERENCE_MISMATCH');
+      console.log('Real test account passed isolated email preference and delivery-off checks',i+1);
       step = 'social-' + (i + 1);
       const social = await page.evaluate(async ({admin, pro}) => {
         const client = window.fixture;
@@ -331,6 +345,8 @@ async function main() {
       await page.evaluate(() => sessionStorage.clear());
     }
     check(await DB.prepare('SELECT count(*) AS n FROM bookmarks').first('n') === 2, 'INCORRECT_BOOKMARK_COUNT');
+    check(await DB.prepare("SELECT count(*) AS n FROM email_preferences WHERE enabled=1 AND comment_reply=1 AND substr(unsubscribe_token,1,3)='v1.'").first('n')===2 &&
+      await DB.prepare("SELECT count(*) AS n FROM email_send_log").first('n')===0,'EMAIL_ISOLATION');
     check(await DB.prepare("SELECT count(DISTINCT owner) AS n FROM comment_images WHERE purpose='consultation'").first('n') === 2 &&
       await DB.prepare("SELECT count(*) AS n FROM attachment_uploads WHERE state='retired'").first('n') === 2,
       'INCORRECT_UPLOAD_COUNT');

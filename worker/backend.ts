@@ -7,6 +7,9 @@ import { commentRequest } from './lib/comments';
 import { consultationRequest } from './lib/consultations';
 import { flushSocial, socialEnabled, socialReady, socialSubscription } from './lib/social-events';
 import { socialOperations, socialStatus } from '../src/lib/social-operations';
+import { emailRequest, oneClick } from './lib/email-preferences';
+import { consumeEmail, dispatchEmail } from './lib/email-queue';
+import { optOut } from '../src/lib/email-one-click';
 import { attachmentUrl, readAttachment } from './lib/attachment-access';
 import { discardAttachment, uploadAttachment } from './lib/attachment-lifecycle';
 import { admitReaderWrite, flushBookmarks, pilotEnabled, subscribe } from './lib/bookmark-room';
@@ -62,6 +65,41 @@ export default {
     const health = url.pathname === '/api/v1/health';
     const member = url.pathname === '/api/v1/me/membership';
     const role = url.pathname === '/api/v1/me/consultation-role';
+    const email = /^\/api\/v1\/email\/(getMine|updateMine|getByToken|updateByToken|unsubscribeByToken|one-click)$/.exec(url.pathname)?.[1];
+    if (email) {
+      const config = env as Env & { EMAIL_TARGET?:string; EMAIL_TOKEN_KEY?:string; SITE_ORIGIN?:string };
+      const isolated = pilotEnabled(env) && config.EMAIL_TARGET==='isolated-v1';
+      const target = env.APP_ENV==='production' && config.EMAIL_TARGET==='cloudflare'
+        && env.BACKEND_READS_ENABLED==='true' && env.BACKEND_WRITES_ENABLED==='true'
+        && config.SITE_ORIGIN==='https://yindongliang.com';
+      if (!(isolated || target) || request.method!=='POST' || url.search || request.headers.has('upgrade'))
+        return respond(404,'NOT_FOUND');
+      const link = email==='one-click';
+      if (url.origin!==config.SITE_ORIGIN || (!link && request.headers.get('origin')!==url.origin) ||
+        (request.headers.has('sec-fetch-site') && request.headers.get('sec-fetch-site')!=='same-origin'))
+        return respond(403,'FORBIDDEN');
+      try {
+        if (!/^[a-f0-9]{64}$/.test(config.EMAIL_TOKEN_KEY ?? '') || !await env.DB.withSession('first-primary')
+          .prepare("SELECT 1 FROM backend_environment WHERE id=1 AND stage=?").bind(env.APP_ENV).first())
+          return respond(503,'UNAVAILABLE');
+        const user = email==='getMine' || email==='updateMine' ? await authenticate(request,env) : null;
+        const input = await jsonInput(request,4096);
+        if (link) {
+          const {token,category} = optOut(input);
+          await oneClick(env,token,category);
+          return new Response(null,{status:204,headers:{'cache-control':'private, no-store','referrer-policy':'no-referrer'}});
+        }
+        const data = await emailRequest(env,user,email,input);
+        return respond(200,'OK',data);
+      } catch (error) {
+        if (error instanceof AccessError) return respond(error.status,error.message);
+        const code = error instanceof Error ? error.message : '';
+        if (code==='INVALID_TOKEN') return respond(404,code);
+        if (code==='INVALID_INPUT') return respond(400,code);
+        if (code==='UNAUTHENTICATED') return respond(401,code);
+        return respond(503,'UNAVAILABLE');
+      }
+    }
     const social = /^\/api\/v1\/social\/([A-Za-z.]+)$/.exec(url.pathname)?.[1];
     if (social && socialEnabled(env)) {
       const events = social === 'events';
@@ -204,12 +242,11 @@ export default {
       return respond(503, 'UNAVAILABLE');
     }
   },
-  async queue(batch) {
-    // Never acknowledge work that has not been performed.
-    console.info({ code: 'QUEUE_PAUSED', count: batch.messages.length });
-    batch.retryAll();
+  async queue(batch,env) {
+    await consumeEmail(env,batch);
   },
   async scheduled(_controller, env) {
+    await dispatchEmail(env);
     if (pilotEnabled(env)) await Promise.all([flushBookmarks(env), flushSocial(env)]);
   },
 } satisfies ExportedHandler<Env>;

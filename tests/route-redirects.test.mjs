@@ -144,7 +144,7 @@ test('Worker entry redirects before ASSETS, preserves API 404s and forwards othe
 
 test('canonical HTML and pure assets use asset-first routing, misses fall back to the Worker', async () => {
   const { assets } = JSON.parse(await readFile(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
-  assert.deepEqual(assets.run_worker_first, ['/api/*', '/*.md', '/_a7s/*', '/404/']);
+  assert.deepEqual(assets.run_worker_first, ['/api/*', '/*.md', '/_a7s/*', '/404/', '/email/unsubscribe', '/email/unsubscribe/']);
   assert.equal(assets.not_found_handling ?? 'none', 'none', 'Browser navigation misses must reach the Worker');
   assert.equal(assets.html_handling, 'force-trailing-slash');
 });
@@ -188,7 +188,8 @@ test('rewritten crawler visits use the same canonical page and send one sanitize
   const missing = await fetchPage('/_a7s/missing/');
   assert.equal(missing.status, 404);
   assert.equal(await missing.text(), 'custom missing');
-  for (const path of ['/email/unsubscribe/', '/api/missing', '/favicon.ico']) await fetchPage('/_a7s'+path);
+  // The bundled email entry has its own crawler and privacy test.
+  for (const path of ['/api/missing', '/favicon.ico']) await fetchPage('/_a7s'+path);
   assert.equal((await fetchPage('/_a7s'+hit, 'GPTBot', {}, {ASSETS:env.ASSETS})).status, 200);
   assert.equal(events.length, 1);
   await fetchPage('/_a7s/', 'Mozilla/5.0', {'signature-agent':'"https://example.com"'});

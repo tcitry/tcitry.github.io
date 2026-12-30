@@ -13,6 +13,7 @@ const app = defineApp({ env: {
   CLOUDFLARE_ACCOUNT_ID: v.optional(v.string()),
   CLOUDFLARE_API_TOKEN: v.optional(v.string()),
   CLOUDFLARE_EMAIL_ENABLED: v.optional(v.string()),
+  EMAIL_UNSUBSCRIBE_TARGET: v.optional(v.string()),
   CLOUDFLARE_EMAIL_ACCOUNT_ID: v.optional(v.string()),
   CLOUDFLARE_EMAIL_API_TOKEN: v.optional(v.string()),
   CLOUDFLARE_EMAIL_FROM: v.optional(v.string()),

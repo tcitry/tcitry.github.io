@@ -1,4 +1,5 @@
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { generateKeyPairSync, sign, randomBytes } from 'node:crypto';
+import { openEmailToken } from '../../worker/lib/email-token.ts';
 import assert from 'node:assert/strict';
 import { verifyBookmarkPilot } from './cloudflare-bookmark-pilot.mjs';
 import { verifyReaderPilot } from './cloudflare-reader-pilot.mjs';
@@ -93,7 +94,52 @@ export async function verifySessions(harness, workers, registry, dir) {
   await verifyBookmarkPilot({ change, dev, origin, fixture });
   await verifyReaderPilot({ change, dev, origin, fixture });
   await verifyAttachmentPilot({ change, dev, origin, fixture, issuer });
-  await verifySocialPilot({ change, dev, origin, fixture });
+  const key = randomBytes(32).toString('hex');
+  await verifySocialPilot({ change, dev, origin, fixture,key });
+  const mail = {BACKEND_WRITES_ENABLED:'true',BOOKMARK_PILOT:'isolated-v1',
+    EMAIL_TARGET:'isolated-v1',EMAIL_TOKEN_KEY:key};
+  const request = async (name,body,status,headers={})=>{
+    const response = await dev().fetch(origin+'/api/v1/email/'+name,{method:'POST',body:JSON.stringify(body),
+      headers:{origin,'content-type':'application/json',...headers}});
+    assert.equal(response.status,status,name);
+    assert.match(response.headers.get('cache-control'),/private, no-store/);
+    const data=await response.text();
+    assert.doesNotMatch(data,/unsubscribeToken|unsubscribe_token|v1\.[0-9a-f]{64}|Bearer |eyJhbGci|synthetic-session/);
+    return data ? JSON.parse(data) : null;
+  };
+  await request('getMine',{},404);
+  await change(mail);
+  const target = (await dev().getEnv()).DB;
+  const headers = {authorization:'Bearer '+fixture.sign({sub:'author',email:'test@example.invalid',email_verified:true})};
+  await request('getMine',{},503,headers);
+  await target.prepare("INSERT INTO email_runtime VALUES(1,'active',1)").run();
+  await request('getMine',{},401);
+  await request('getMine',{},403,{origin:'https://other.invalid'});
+  await request('getByToken?token=synthetic-only',{},404);
+  await request('updateMine',{owner:admin},400,headers);
+  const person = await request('updateMine',{enabled:true,commentReply:true,newsletter:true},200,headers);
+  assert.equal(person.cachedEmail,'test@example.invalid');
+  assert.equal(person.commentReplyDeliveryEnabled,false);
+  const credential = await target.prepare('SELECT unsubscribe_token FROM email_preferences WHERE owner=?')
+    .bind(admin).first('unsubscribe_token');
+  const token = await openEmailToken({EMAIL_TOKEN_KEY:key},admin,credential);
+  assert.equal((await request('getByToken',{token},200)).commentReply,true);
+  await request('one-click',{token,category:'unknown'},400);
+  await request('one-click',{token:'synthetic-only',category:null},404);
+  for (let i=0;i<2;i++) await request('one-click',{token,category:'commentReply'},204);
+  const after = await request('getMine',{},200,headers);
+  assert.equal(after.commentReply,false);
+  assert.equal(after.newsletter,true);
+  await target.prepare("UPDATE email_runtime SET mode='frozen' WHERE id=1").run();
+  await request('updateByToken',{token,enabled:true},503);
+  await request('one-click',{token,category:null},204);
+  await request('one-click',{token,category:null},204);
+  assert.equal((await request('getByToken',{token},200)).newsletter,false);
+  assert.equal(await target.prepare('SELECT count(*) AS n FROM email_unsubscribe_inbox').first('n'),1);
+  assert.equal(await target.prepare('SELECT count(*) AS n FROM email_send_log').first('n'),0);
+  assert.ok(!JSON.stringify(harness.getLogs()).includes(token));
+  await change({});
+  console.log('Private email reads, single-writer opt-out, freeze and isolated sessions passed.');
   // Simulate a development Worker pointing at the wrong isolated binding.
   await harness.update({ root: dir, workers: [workers[0], { ...workers[1], vars: {
     ...vars, APP_ENV: 'dev', BACKEND_WRITES_ENABLED: 'true', BOOKMARK_PILOT: 'isolated-v1',

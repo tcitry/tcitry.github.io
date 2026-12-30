@@ -1,10 +1,10 @@
 import {createContext, useContext, useMemo, useSyncExternalStore} from 'react';
-import type {createWorkerSocial} from './worker-social';
+import type {createWorkerSocial, Session} from './worker-social';
 import type {Args, Lists, Queries, Rows, Writes} from './worker-social-model';
 import {SocialError} from './worker-social-errors';
 
 export {api} from './worker-social-model';
-export const SocialContext = createContext<{client: ReturnType<typeof createWorkerSocial>; signedIn: boolean} | null>(null);
+export const SocialContext = createContext<{client: ReturnType<typeof createWorkerSocial>; signedIn: boolean; session: Session | null} | null>(null);
 export function socialConfigured() {return true;}
 
 function useBinding() {

@@ -120,7 +120,7 @@ try {
         if (new URL(request.url).pathname === '/test-queue') {
           await exerciseOperation(env.DB);
           let retries = 0;
-          await backend.queue({ messages: [{}], retryAll() { retries++; } });
+          await backend.queue({ messages: [{}], retryAll() { retries++; } },env);
           return new Response(String(retries));
         }
         const response = await backend.fetch(request, env);
