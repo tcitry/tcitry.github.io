@@ -73,7 +73,7 @@ async function main() {
   config.d1_databases[0].migrations_dir = join(root,'migrations');
   Object.assign(config.vars, { CLERK_FRONTEND_API_URL:issuer, SITE_ORIGIN:origin, CLERK_JWT_KEY:key,
     CLERK_PRO_PLAN_SLUG:'pro', CONSULTATION_ADMIN_TOKEN_IDENTIFIER:issuer + '|' + ids[1], BACKEND_READS_ENABLED:'true',
-    BACKEND_WRITES_ENABLED:'true', BOOKMARK_PILOT:'isolated-v1' });
+    BACKEND_WRITES_ENABLED:'true', BOOKMARK_PILOT:'isolated-v1', ATTACHMENT_PILOT:'isolated-v1' });
   const configPath = join(tmp,'test.json');
   await writeFile(configPath, JSON.stringify(config), { mode:0o600 });
   const server = createTestHarness({ root:tmp, workers:[{ configPath }] });
@@ -113,25 +113,26 @@ async function main() {
       const bookmarks = /^\/api\/v1\/bookmarks\/(get|set|list)$/.test(url.pathname);
       const reader = /^\/api\/v1\/reader\/(getReadingMark|setReadingMark|clearReadingMark|listReadingMarks|listPageTextAnnotations|listTextAnnotations|createTextAnnotation|deleteTextAnnotation)$/.test(url.pathname);
       const account = url.pathname.startsWith('/api/v1/me/');
+      const attachment = /^\/api\/v1\/attachments\/(comment|consultation)(\/[a-zA-Z0-9_-]+)?$/.test(url.pathname);
       // route.fulfill buffers the response. Only the workerd pilot checks live
       // invalidations. Let this browser process a single handshake and EOF.
       if (/^\/api\/v1\/(reader|bookmarks)\/events$/.test(url.pathname)) {
         return route.fulfill({contentType:'text/event-stream',body:'data: {"version":0}\n\n'});
       }
-      if (!account && !reader && !bookmarks) return route.fulfill({status:404,body:''});
+      if (!account && !reader && !bookmarks && !attachment) return route.fulfill({status:404,body:''});
       let relay = 'headers';
       try {
         const source = await req.allHeaders();
         // Forward only the request fields the isolated backend consumes.
         // HTTP/2 pseudo-headers and browser credentials must not be replayed.
-        const headers = Object.fromEntries(['authorization', 'origin', 'sec-fetch-site', 'content-type', 'accept']
+        const headers = Object.fromEntries(['authorization', 'origin', 'sec-fetch-site', 'content-type', 'accept', 'x-request-id']
           .filter(name => Object.hasOwn(source, name)).map(name => [name, source[name]]));
         relay = 'worker';
-        const res = await worker.fetch(url.href, { method:req.method(), headers, body:req.postData() ?? undefined });
+        const res = await worker.fetch(url.href, { method:req.method(), headers, body:req.postDataBuffer() ?? undefined });
         // Drain the first response before dispatching the two negative probes.
         // No workerd response stream should outlive its request here.
         relay = 'read';
-        const body = await res.text();
+        const body = Buffer.from(await res.arrayBuffer());
         if (account && res.status === 200 && active >= 0 && !verified.has(active)) {
           relay = 'forbidden';
           const forbidden = await worker.fetch(url.href, {
@@ -159,6 +160,7 @@ async function main() {
     const start = origin + '/?fixture=account#reply';
     await page.goto(start);
     await page.waitForFunction(() => window.Clerk?.loaded, null, {timeout:25000});
+    let previousImage;
     for (const [i,email] of testEmails.entries()) {
       active = i;
       step = 'login-' + (i + 1);
@@ -195,6 +197,28 @@ async function main() {
         verified.has(i) && result.membership.configured && result.membership.isPro === expectedPro[i] &&
         result.membership.isAdmin === (i === 1), 'SESSION_MISMATCH');
       check(page.url() === start, 'RETURN_URL_CHANGED');
+      step = 'attachments-' + (i + 1);
+      previousImage = await page.evaluate(async previous => {
+        const client = window.makeAttachments(window.fixture);
+        const bytes = Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='), c => c.charCodeAt(0));
+        const file = new File([bytes], 'fixture.gif', {type:'image/gif'});
+        if (previous) {
+          const denied = await client.download('consultation', previous).then(() => false, () => true);
+          if (!denied) throw Error('CROSS_SESSION_IMAGE');
+        }
+        const key = crypto.randomUUID();
+        const id = await client.upload('consultation', file, key);
+        if (await client.upload('consultation', file, key) !== id) throw Error('DUPLICATE_UPLOAD');
+        const blob = await client.download('consultation', id);
+        const data = new Uint8Array(await blob.arrayBuffer());
+        if (blob.type !== file.type || data.length !== bytes.length || !data.every((b,j) => b === bytes[j])) {
+          throw Error('IMAGE_CHANGED');
+        }
+        const draft = await client.upload('comment', file, crypto.randomUUID());
+        await client.discard('comment', draft);
+        if (await client.download('comment', draft).then(() => true, () => false)) throw Error('DISCARD_FAILED');
+        return id;
+      }, previousImage);
       step = 'bookmarks-' + (i + 1);
       const isolated = await page.evaluate(async () => {
         const api = window.makeBookmarks(window.fixture);
@@ -231,6 +255,10 @@ async function main() {
       await page.evaluate(() => sessionStorage.clear());
     }
     check(await DB.prepare('SELECT count(*) AS n FROM bookmarks').first('n') === 2, 'INCORRECT_BOOKMARK_COUNT');
+    check(await DB.prepare("SELECT count(DISTINCT owner) AS n FROM comment_images WHERE purpose='consultation'").first('n') === 2 &&
+      await DB.prepare("SELECT count(*) AS n FROM attachment_uploads WHERE state='retired'").first('n') === 2,
+      'INCORRECT_UPLOAD_COUNT');
+    console.log('Real test accounts passed authenticated image uploads, byte checks, replay, discard and session isolation.');
     check(await DB.prepare('SELECT count(DISTINCT owner) AS n FROM reading_marks').first('n') === 2,
       'INCORRECT_READING_MARK_COUNT');
     check(await DB.prepare("SELECT count(DISTINCT owner) AS n FROM text_annotations WHERE type='note'").first('n') === 2 &&

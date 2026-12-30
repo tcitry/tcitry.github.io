@@ -1,18 +1,15 @@
 import {useEffect, useRef, useState, type ChangeEvent} from 'react';
-import {useAuth} from '@clerk/react';
 import {Button} from '@heroui/react';
 import {Picture, Xmark} from '@gravity-ui/icons';
-import {useMutation} from 'convex/react';
-import {api} from '../../../convex/_generated/api';
 import type {Id} from '../../../convex/_generated/dataModel';
-import {commentImageTypes as acceptedTypes, commentImageLimit, ImageUploadError, uploadCommentImage} from '../comments/comment-image-upload';
+import {commentImageTypes as acceptedTypes, commentImageLimit, ImageUploadError} from '../comments/attachment-shared';
+import {useAttachmentActions} from '../comments/attachment-hooks';
 import styles from './ConsultationsPanel.module.css';
 
 type DraftImage = {key: string; file: File; preview: string; imageId?: Id<'commentImages'>; status: 'selected' | 'uploading' | 'ready' | 'failed'};
 
 export function useConsultationImages() {
-  const {getToken} = useAuth();
-  const discard = useMutation(api.commentImages.discard);
+  const {discard, upload: uploadImage} = useAttachmentActions('consultation');
   const [items, setItems] = useState<DraftImage[]>([]);
   const [error, setError] = useState('');
   const current = useRef(items);
@@ -56,7 +53,7 @@ export function useConsultationImages() {
         if (item.imageId) continue;
         update(current.current.map(image => image.key === item.key ? {...image, status: 'uploading'} : image));
         try {
-          const imageId = await uploadCommentImage(item.file, getToken, {purpose: 'consultation', signal: request.signal});
+          const imageId = await uploadImage(item.file, item.key, request.signal);
           if (request.signal.aborted) {
             void discardRef.current({imageId}).catch(() => {});
             throw new ImageUploadError('ABORTED');

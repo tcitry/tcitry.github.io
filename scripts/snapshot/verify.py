@@ -51,21 +51,18 @@ def read_archive(path, meta, identity, declared):
 
 
 def node(script, data=b''):
-    return subprocess.run(['node', '--input-type=module', '-e', script], input=data, timeout=90, check=True,
+    return subprocess.run(['node', '--experimental-strip-types', '--input-type=module', '-e', script], input=data, timeout=90, check=True,
                           cwd=here.parents[1], env={'PATH': os.environ['PATH']},
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
 
 
 def sql_check(archive):
-    objects = {key: dict(object_key='snapshot/' + archive.batch + '/' +
-                         sha(canonical([group, key]).encode()), sha256=digest)
-               for (group, key), digest in archive.file_hashes.items() if group == 'root'}
-    payload = canonical([archive.entries(), list(objects.items())]).encode()
+    payload = canonical([archive.entries(), archive.objects()]).encode()
     report = node("""
         import {offlineCheck} from './scripts/snapshot/offline.mjs';
-        import {readFileSync} from 'node:fs';
-        const [snapshot,objects] = JSON.parse(readFileSync(0,'utf8'));
-        console.log(JSON.stringify(await offlineCheck(snapshot, new Map(objects))));
+        import {json} from 'node:stream/consumers';
+        const [snapshot,objects] = await json(process.stdin);
+        console.log(JSON.stringify(await offlineCheck(snapshot, objects)));
     """, payload)
     return json.loads(report)
 

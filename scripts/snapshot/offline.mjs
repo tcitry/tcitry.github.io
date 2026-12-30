@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { restoreApplication } from './restore.mjs';
+import { migrations, restoreApplication } from './restore.mjs';
 import { stageSnapshot } from './stage.mjs';
 
 // Local, memory-only SQL validation. Never attach a database file or enable
@@ -33,7 +33,7 @@ function memoryBinding(sql) {
   };
 }
 
-export async function offlineCheck(snapshot, attachments = new Map()) {
+export async function offlineCheck(snapshot, objects = []) {
   const staging = new DatabaseSync(':memory:');
   const target = new DatabaseSync(':memory:');
   try {
@@ -41,13 +41,12 @@ export async function offlineCheck(snapshot, attachments = new Map()) {
     const app = memoryBinding(target);
     await stageSnapshot(db, snapshot);
     const checked = await stageSnapshot(db, snapshot, { verifyOnly: true });
-    for (const migration of ['0001_environment', '0002_application', '0003_identity',
-      '0004_outbox', '0005_rate_limits', '0006_operation_receipts']) {
-      target.exec(readFileSync(new URL('../../migrations/' + migration + '.sql', import.meta.url), 'utf8'));
+    for (const migration of migrations) {
+      target.exec(readFileSync(new URL('../../migrations/' + migration, import.meta.url), 'utf8'));
     }
     target.exec("INSERT INTO backend_environment VALUES(1,'dev')");
-    await restoreApplication(app, snapshot, { attachments });
-    const result = await restoreApplication(app, snapshot, { attachments, verifyOnly: true });
+    await restoreApplication(app, snapshot, { objects });
+    const result = await restoreApplication(app, snapshot, { objects, verifyOnly: true });
     return { staged: checked.entries, ...result, outbox: target.prepare('SELECT count(*) AS n FROM outbox').get().n };
   } finally {
     target.close();

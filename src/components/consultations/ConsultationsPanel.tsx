@@ -6,7 +6,7 @@ import { api } from '../../../convex/_generated/api';
 import type { Id } from '../../../convex/_generated/dataModel';
 import { memberError, useMembership } from '../membership/useMembership';
 import CommentImages from '../comments/CommentImages';
-import {ImageUploadError} from '../comments/comment-image-upload';
+import {ImageUploadError} from '../comments/attachment-shared';
 import {ConsultationImagePicker, useConsultationImages} from './ConsultationImages';
 import {consultationMembershipAction, consultationMembershipNote} from './consultation-membership-note';
 import styles from './ConsultationsPanel.module.css';
@@ -57,7 +57,7 @@ function ThreadMessages({ threadId, inbox }: { threadId: Id<'consultationThreads
         <time dateTime={new Date(message.createdAt).toISOString()}>{time(message.createdAt)}</time>
       </div>
       {message.content && <p>{message.content}</p>}
-      <CommentImages images={message.images} label="咨询图片" />
+      <CommentImages images={message.images} purpose="consultation" label="咨询图片" />
     </article>)}
   </div>;
 }

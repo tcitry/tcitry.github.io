@@ -40,6 +40,34 @@ def snapshot_bytes(declared, final=False):
         ('rateLimiter', 'rateLimits'): [dict(_id='same', _creationTime=12.125, value=0.75,
                                              name='readerWrites', key='https://issuer.invalid|user_a', ts=123, shard=0)],
     }
+    # The small archive unit tests intentionally declare a reduced schema.
+    # Exercise every attachment path in the complete rehearsal.
+    full = 'consultationMessages' in declared['root'] and 'files' in declared['agent']
+    root_blobs = {'file': gif}
+    if full:
+        owner = base['owner']
+        child['imageIds'] = ['second', 'photo']
+        records['root', 'consultationThreads'] = [
+            dict(_id='thread', _creationTime=15.125, owner=owner, title='Test', status='closed',
+                 createdAt=15, updatedAt=16, requestId='thread-request')]
+        records['root', 'consultationMessages'] = [
+            dict(_id='message', _creationTime=16.25, threadId='thread', senderIdentity=owner,
+                 sender='member', content='Test', imageIds=['msg-z', 'msg-a'], createdAt=16,
+                 requestId='msg-request')]
+        for image_id in ['second', 'msg-a', 'msg-z', 'unbound']:
+            root_blobs[image_id] = gif
+            consultation = image_id.startswith('msg-')
+            refs = dict(threadId='thread', messageId='message') if consultation else (
+                dict(commentId='child') if image_id == 'second' else {})
+            records['root', 'commentImages'].append(
+                dict(_id=image_id, _creationTime=13.75, owner=owner, storageId=image_id, size=len(gif),
+                     contentType='image/gif', purpose='consultation' if consultation else 'comment',
+                     createdAt=13, **refs))
+        root_blobs['agent-raw'] = b'component file'
+        records['agent', 'files'] = [
+            dict(_id='component-' + key, _creationTime=13.75, storageId=key, refcount=0,
+                 hash=hashlib.sha256(root_blobs[key]).hexdigest(), lastTouchedAt=14)
+            for key in ['agent-raw', 'file']]
     with zipfile.ZipFile(result, 'w', zipfile.ZIP_DEFLATED) as z:
         def put(name, body):
             # Stable timestamps make it possible to replay an identical package.
@@ -55,12 +83,15 @@ def snapshot_bytes(declared, final=False):
                 put(prefix + name + '/documents.jsonl', lines(records.get((group, name), [])))
                 put(prefix + name + '/generated_schema.jsonl', '"uniform"\n')
             files = []
-            if group in ('root', 'agent'):
-                for obj in (['file', 'late'] if final else ['file', 'early']):
+            if group in ('root', 'agent') or full:
+                ids = list(root_blobs) if group == 'root' else ['file']
+                if group != 'rateLimiter':
+                    ids.append('late' if final else 'early')
+                for obj in ids:
                     content = (group + obj).encode() + b'\x00\xff'
-                    image = group == 'root' and obj == 'file'
-                    if image:
-                        content = gif
+                    if group == 'root' and obj in root_blobs:
+                        content = root_blobs[obj]
+                    image = content == gif
                     files.append(dict(_id=obj, _creationTime=101.125, size=len(content),
                                       internalId='dummy-' + obj, contentType='image/gif' if image else None,
                                       sha256=base64.b64encode(hashlib.sha256(content).digest()).decode()))
