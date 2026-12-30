@@ -1,4 +1,6 @@
-import { DurableObject } from 'cloudflare:workers';
+import { chatRequest } from './chat/directory';
+import { chatEnabled } from './chat/enabled';
+export { ChatSession } from './chat/session';
 import { AccessError, authenticate, membership } from './lib/identity';
 import { bookmarkRequest } from './lib/bookmarks';
 import { readerRequest } from './lib/reader';
@@ -23,10 +25,6 @@ function reply(status: number, code: string, head = false, data?: unknown) {
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
   } });
-}
-
-export class ChatSession extends DurableObject<Env> {
-  async fetch() { return reply(404, 'NOT_FOUND'); }
 }
 
 async function jsonInput(request: Request, maxBytes = 8192) {
@@ -63,6 +61,24 @@ export default {
     };
     const url = new URL(request.url);
     const health = url.pathname === '/api/v1/health';
+    const chat = /^\/api\/v1\/assistant\/(createConversation|listConversations|getConversation|sendMessage|listThreadMessages|cancel|deleteConversation)$/.exec(url.pathname)?.[1];
+    if (chat) {
+      if (!chatEnabled(env) || request.method!=='POST' || url.search || request.headers.has('upgrade'))
+        return respond(404,'NOT_FOUND');
+      try {
+        const user = await authenticate(request,env);
+        if (!await env.DB.withSession('first-primary').prepare(
+          'SELECT 1 FROM backend_environment WHERE id=1 AND stage=?').bind(env.APP_ENV).first())
+          return respond(503,'UNAVAILABLE');
+        return respond(200,'OK',await chatRequest(env,user,chat,await jsonInput(request,24576)));
+      } catch (error) {
+        if (error instanceof AccessError) return respond(error.status,error.message);
+        const code = error instanceof Error ? error.message : '';
+        const errors = {INVALID_INPUT:400,INVALID_ARGUMENT:400,UNAUTHENTICATED:401,NOT_FOUND:404,
+          BUSY:409,REQUEST_CONFLICT:409,RATE_LIMITED:429};
+        return Object.hasOwn(errors,code) ? respond(errors[code as keyof typeof errors],code) : respond(503,'UNAVAILABLE');
+      }
+    }
     const member = url.pathname === '/api/v1/me/membership';
     const role = url.pathname === '/api/v1/me/consultation-role';
     const email = /^\/api\/v1\/email\/(getMine|updateMine|getByToken|updateByToken|unsubscribeByToken|one-click)$/.exec(url.pathname)?.[1];

@@ -75,7 +75,7 @@ async function main() {
   Object.assign(config.vars, { CLERK_FRONTEND_API_URL:issuer, SITE_ORIGIN:origin, CLERK_JWT_KEY:key,
     CLERK_PRO_PLAN_SLUG:'pro', CONSULTATION_ADMIN_TOKEN_IDENTIFIER:issuer + '|' + ids[1], BACKEND_READS_ENABLED:'true',
     BACKEND_WRITES_ENABLED:'true', BOOKMARK_PILOT:'isolated-v1', ATTACHMENT_PILOT:'isolated-v1',
-    SOCIAL_PILOT:'isolated-v1', EMAIL_TARGET:'isolated-v1', EMAIL_TOKEN_KEY:randomBytes(32).toString('hex') });
+    SOCIAL_PILOT:'isolated-v1', EMAIL_TARGET:'isolated-v1', CHAT_TARGET:'isolated-v1', EMAIL_TOKEN_KEY:randomBytes(32).toString('hex') });
   const configPath = join(tmp,'test.json');
   await writeFile(configPath, JSON.stringify(config), { mode:0o600 });
   const server = createTestHarness({ root:tmp, workers:[{ configPath }] });
@@ -131,7 +131,8 @@ async function main() {
       }
       const social = /^\/api\/v1\/social\/[A-Za-z]+\.[A-Za-z]+$/.test(url.pathname);
       const mail = /^\/api\/v1\/email\/(getMine|updateMine)$/.test(url.pathname);
-      if (!account && !reader && !bookmarks && !attachment && !social && !mail) return route.fulfill({status:404,body:''});
+      const chat = /^\/api\/v1\/assistant\/(createConversation|getConversation|listConversations|listThreadMessages)$/.test(url.pathname);
+      if (!account && !reader && !bookmarks && !attachment && !social && !mail && !chat) return route.fulfill({status:404,body:''});
       let relay = 'headers';
       try {
         const source = await req.allHeaders();
@@ -225,6 +226,18 @@ async function main() {
         },ids[i]);
         check(ok,'MISSING_TEST_PROFILE');
       }
+      step = 'chat-' + (i + 1);
+      check(await page.evaluate(async ()=>{
+        const rpc=(action,input)=>window.fixture.assistant(action,input,AbortSignal.timeout(15000));
+        const before=await rpc('listConversations',{limit:10});
+        const conversationId=await rpc('createConversation',{requestId:crypto.randomUUID()});
+        const opened=await rpc('getConversation',{conversationId});
+        const turns=await rpc('listThreadMessages',{conversationId,limit:10});
+        const list=await rpc('listConversations',{limit:10});
+        return before.page.length===0 && opened.id===conversationId && opened.activeRun===null &&
+          turns.page.length===0 && list.page.length===1 && list.page[0].id===conversationId;
+      }),'CHAT_ISOLATION');
+      console.log('Independent Clerk account opened only its own Agent',i+1);
       step = 'mail-' + (i + 1);
       const preferenceCheck = await page.evaluate(async admin=>{
         const send = (action,input) => window.fixture.email(action,input,AbortSignal.timeout(10000));

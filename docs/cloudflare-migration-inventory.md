@@ -135,14 +135,14 @@ DEV-3124 · 源码基线 `27541f043`。下文区分现有行为与拟建接口�
 
 | 类型 | 来源 | 参数 | 拟建接口 | 客户端 | 结果、变更与验收 |
 | --- | --- | --- | --- | --- | --- |
-| M | assistant.createConversation | — | POST /api/v1/assistant/conversations | AgentChat | 同一主体创建会话和线程，不能留下孤立线程 |
-| Q | assistant.listConversations | paginationOpts | GET /api/v1/assistant/conversations | AgentChat | 本人 updatedAt ↓，仅 ID、标题、更新时间 |
-| Q | assistant.getConversation | conversationId | GET /api/v1/assistant/conversations/:conversationId | AgentChat | 本人读取线程和活动状态，跨账户 NOT_FOUND |
-| M | assistant.sendMessage | conversationId,prompt,requestId,quote? | POST /api/v1/assistant/conversations/:conversationId/messages | AgentChat | 问题和引文各 ≤2000 字，不可同时为空。同会话同请求返回原运行 ID，内容不符冲突，已有其他运行报 BUSY |
-| Q | assistant.listThreadMessages | threadId,paginationOpts,streamArgs | POST /api/v1/assistant/threads/:threadId/history | AgentChat | 本人轮次倒序分页，按 order、stepOrder 恢复显示顺序。流游标验证线程归属，纯增量可取零条历史，最多 50 个游标 |
-| Q | assistant.getRunStates | conversationId,orders | POST /api/v1/assistant/conversations/:conversationId/runs/read | AgentChat | 最多 50 个非负安全整数，按输入去重，返回阶段、引用、出处、终态与完成时间 |
-| M | assistant.cancel | conversationId | POST /api/v1/assistant/conversations/:conversationId/cancel | AgentChat | 本人停止生成，终止流、释放活动标记，迟到完成不得覆盖取消 |
-| M | assistant.deleteConversation | conversationId | DELETE /api/v1/assistant/conversations/:conversationId | AgentChat | 本人先停止运行，再删除会话、运行、线程及相关流，验证重连不复现 |
+| M | assistant.createConversation | — | POST /api/v1/assistant/createConversation | AgentChat | Worker 另收 requestId 幂等创建，D1 验证后才调用 Agent，见[会话切换](cloudflare-chat.md) |
+| Q | assistant.listConversations | paginationOpts | POST /api/v1/assistant/listConversations | AgentChat | 本人 updatedAt ↓，仅 ID、标题、更新时间 |
+| Q | assistant.getConversation | conversationId | POST /api/v1/assistant/getConversation | AgentChat | 本人读取线程和活动状态，跨账户 NOT_FOUND |
+| M | assistant.sendMessage | conversationId,prompt,requestId,quote? | POST /api/v1/assistant/sendMessage | AgentChat | 问题和引文各 ≤2000 字，不可同时为空。同会话同请求返回原运行 ID，内容不符冲突，已有其他运行报 BUSY |
+| Q | assistant.listThreadMessages | threadId,paginationOpts,streamArgs | POST /api/v1/assistant/listThreadMessages | AgentChat | Worker 按 conversationId、limit 和 cursor 读取可见轮次，按 order、stepOrder 恢复显示顺序，最多 50 轮 |
+| Q | assistant.getRunStates | conversationId,orders | POST /api/v1/assistant/listThreadMessages#run-state | AgentChat | 同页返回阶段、引文、出处、终态与完成时间，片段标记指响应字段，无独立网络请求 |
+| M | assistant.cancel | conversationId | POST /api/v1/assistant/cancel | AgentChat | 本人停止生成，终止流、释放活动标记，迟到完成不得覆盖取消 |
+| M | assistant.deleteConversation | conversationId | POST /api/v1/assistant/deleteConversation | AgentChat | 本人先停止运行，再删除会话、运行、线程及相关流，验证重连不复现 |
 
 拟用按会话隔离的 Durable Object 承接 AI 实时流，历史读取和流恢复共用权限检查。问题、运行与待生成任务一起落盘后才确认，断线仍生成，重连按游标续取，120 秒到期结算。保留 [现有检索预算和出处规则](ai-search.md)。只取同一用户、同一会话最近 32 轮中至多 4 个已完成候选，按轮次选择成功的最终非工具文本并附原引文。失败、取消和内部工具轨迹不进入后续上下文。匿名搜索继续使用 Pagefind。
 

@@ -15,5 +15,6 @@ export const socialAlias = {
     resolve(/^\.\.\/social\/social-errors$/, 'social/worker-social-errors.ts');
     resolve(/^\.\/reader-hooks(?:-panels)?$/, 'reader/worker-reader-hooks.tsx');
     resolve(/^(?:\.\/|\.\.\/email\/)email-hooks$/, 'email/worker-email-hooks.tsx');
+    resolve(/^\.\/chat-hooks$/, 'chat/worker-chat-hooks.ts');
   },
 };

@@ -17,7 +17,11 @@ test('standalone backend configurations isolate all physical resources and prohi
     assertBackendConfig(config, stage, registry);
     const [database] = config.d1_databases;
     const [attachments] = config.r2_buckets;
-    assert.equal(config.r2_buckets.length, 1);
+    assert.equal(config.r2_buckets.length, 2);
+    const refs = config.r2_buckets[1];
+    assert.equal(refs.binding,'CHAT_REFERENCES');
+    assert.equal(refs.remote,false);
+    assert.deepEqual(config.compatibility_flags,['nodejs_compat']);
     const archive = buildArchiveConfig(stage, registry);
     assertArchiveConfig(archive, stage, registry);
     const [archives] = archive.r2_buckets;
@@ -36,7 +40,7 @@ test('standalone backend configurations isolate all physical resources and prohi
     for (const binding of [database, attachments, archives, producer]) assert.equal(binding.remote, false);
     assert.equal(consumer.queue, producer.queue);
     for (const resource of [config.name, archive.name, database.database_name, database.database_id,
-      attachments.bucket_name, archives.bucket_name, producer.queue, consumer.dead_letter_queue]) {
+      attachments.bucket_name, refs.bucket_name, archives.bucket_name, producer.queue, consumer.dead_letter_queue]) {
       assert.ok(resource && !resources.has(resource));
       resources.add(resource);
     }

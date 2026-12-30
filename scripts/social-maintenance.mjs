@@ -22,6 +22,7 @@ const isolation = `EXISTS(SELECT 1 FROM backend_environment WHERE id=1 AND stage
   AND NOT EXISTS(SELECT 1 FROM email_runtime) AND NOT EXISTS(SELECT 1 FROM email_unsubscribe_inbox)
   AND NOT EXISTS(SELECT 1 FROM email_unsubscribe_progress)
   AND NOT EXISTS(SELECT 1 FROM email_reply_versions)
+  AND NOT EXISTS(SELECT 1 FROM chat_directory)
   AND NOT EXISTS(SELECT 1 FROM outbox) AND NOT EXISTS(SELECT 1 FROM operation_receipts)`;
 const schema = `SELECT type,name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'
   AND NOT (type='table' AND name IN ('_cf_KV','_cf_METADATA','d1_migrations','import_checkpoint')) ORDER BY name`;

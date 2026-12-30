@@ -10,7 +10,7 @@ const originalMigrations = [
   '0001_environment.sql', '0002_application.sql', '0003_identity.sql',
   '0004_outbox.sql', '0005_rate_limits.sql', '0006_operation_receipts.sql',
 ];
-export const migrations = [...originalMigrations, '0007_attachment_lifecycle.sql', '0008_social.sql', '0009_email.sql'];
+export const migrations = [...originalMigrations, '0007_attachment_lifecycle.sql', '0008_social.sql', '0009_email.sql', '0010_chat.sql'];
 const sourceTable = 'attachment_sources';
 const sourceKey = name => name === sourceTable ? 'object_key' : 'id';
 const tableName = name => identifier(name === sourceTable ? sourceTable : applicationTables[name]);
@@ -276,13 +276,16 @@ async function checkSchema(db, checkpoint, mapsStorage, plan) {
       "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='social_runtime'").first();
     const mail = social && await db.prepare(
       "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='email_runtime'").first();
-    const expectedMigrations = !mapsStorage ? originalMigrations : mail ? migrations : migrations.slice(0,social ? 8 : 7);
+    const chat = mail && await db.prepare(
+      "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='chat_directory'").first();
+    const expectedMigrations = !mapsStorage ? originalMigrations : migrations.slice(0,chat ? 10 : mail ? 9 : social ? 8 : 7);
     for (const name of expectedMigrations) reference.exec(readFileSync(new URL('../../migrations/' + name, import.meta.url), 'utf8'));
     if (checkpoint) reference.exec(checkpointSql);
     const clauses = [];
     const params = [];
     if (social) {
       for (const name of ['social_runtime', 'social_pending', 'social_import_batches',
+        ...(chat ? ['chat_directory'] : []),
         ...(mail ? ['email_runtime','email_reply_versions','email_unsubscribe_inbox','email_unsubscribe_progress'] : [])]) {
         const empty = 'NOT EXISTS (SELECT 1 FROM ' + name + ')';
         check((await db.prepare('SELECT ' + empty + ' AS ok').first())?.ok === 1, 'NOT_ISOLATED');
