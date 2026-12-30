@@ -21,7 +21,7 @@ async function initialize(db) {
   await db.batch(statements);
 }
 
-export async function localRecovery(directory, payload, verifyOnly) {
+export async function withLocalBindings(directory, exercise) {
   const runtime = await mkdtemp(join(directory, 'runtime-'));
   const configPath = join(runtime, 'wrangler.json');
   await writeFile(configPath, JSON.stringify({
@@ -36,20 +36,26 @@ export async function localRecovery(directory, payload, verifyOnly) {
     configPath, envFiles: [], remoteBindings: false, persist: { path: join(directory, 'state') },
   });
   try {
-    if (!verifyOnly) await initialize(proxy.env.APP);
-    const db=proxy.env.APP;
+    return await exercise(proxy.env);
+  } finally {
+    await proxy.dispose();
+  }
+}
+
+export function localRecovery(directory, payload, verifyOnly) {
+  return withLocalBindings(directory,async bindings=>{
+    const db=bindings.APP;
+    if (!verifyOnly) await initialize(db);
     if(payload.rebuildChat) {
       const {archive,checksum}=payload.rebuildChat;
       return await withArchiveChat(directory,bindings=>importChat(db,bindings,archive,checksum,'rebuild'));
     }
-    const report=await recoverGeneration(proxy.env, payload, verifyOnly);
+    const report=await recoverGeneration(bindings, payload, verifyOnly);
     const hasDirectory=await db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='chat_directory'").first();
     if(!hasDirectory) return report; // Sealed pre-chat generation.
     const {archive,audit}=chatArchive(payload.snapshot);
     const checked=await withArchiveChat(directory,bindings=>
       importChat(db,bindings,archive,archive.checksum,verifyOnly?'verify':'stage'));
     return {...report,chat:{...audit,...checked},privateChats:archive};
-  } finally {
-    await proxy.dispose();
-  }
+  });
 }
