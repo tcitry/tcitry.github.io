@@ -12,7 +12,7 @@ import { readDraftRoutes } from './draft-routes.mjs';
 import { generateRouteRedirects } from './route-redirects.mjs';
 import { publishedRouteHistory, routeLifecycle, migrationRoutes } from './route-lifecycle.mjs';
 import { publicHtmlRoutes } from './canonical-links.mjs';
-import { assertCanonical, assertComments, assertSitemapLocations, canonicalLinks, caseVariantDirectoryConflicts, sitemapLocations, assertPageIndexing, assertRecentUpdates, assertRobotsPolicy, assertXMLSiteURLs, assetReferences, parseRedirects, removedAuthRoutes } from './verify-deployment.mjs';
+import { assertCanonical, assertCloudflareBundle, assertCloudflareHtml, assertCloudflareMarker, assertComments, assertSitemapLocations, canonicalLinks, caseVariantDirectoryConflicts, sitemapLocations, assertPageIndexing, assertRecentUpdates, assertRobotsPolicy, assertXMLSiteURLs, assetReferences, parseRedirects, removedAuthRoutes } from './verify-deployment.mjs';
 import { docsSectionOverviewRedirects, emptyDocsSectionShellPaths, resolveDocsSectionRedirect } from '../src/lib/docs-section-shells.mjs';
 import { aggregationRobots, collapsedListingAliases, headerRobotsValue, includeInSitemap, pageNumberFromPath, renderAssetHeaders } from '../src/lib/seo-indexing.mjs';
 import { docsSectionRedirectPlan } from './docs-section-redirects.mjs';
@@ -26,6 +26,16 @@ const { values } = parseArgs({ options: { env: { type: 'string' }, help: { type:
 if (values.help) { console.log('Usage: node scripts/verify-build.mjs [--env production|preview]\nDefaults to PUBLIC_SITE_ENV, then preview.'); process.exit(0); }
 const environment = values.env || process.env.PUBLIC_SITE_ENV || 'preview';
 assert.ok(['production', 'preview'].includes(environment), 'Verification environment must be production or preview');
+const cloudflare = process.env.BLOG_BACKEND === 'cloudflare';
+const marker = JSON.parse(await readFile(path.join(output, 'blog-release.json'), 'utf8'));
+assert.equal(marker.backend, cloudflare ? 'cloudflare' : undefined, 'The verified release uses a different backend');
+if (cloudflare) {
+  assertCloudflareMarker(marker, environment);
+  const corpus = JSON.parse(await readFile(path.join(root, '.generated/ai-search/manifest.json'), 'utf8'));
+  assert.deepEqual(marker, { version: 1, ...corpus.revision, corpusHash: corpus.corpusHash, environment: corpus.environment },
+    'Public search corpus and release marker differ');
+  await assertCloudflareBundle(path.join(output, '_astro'));
+}
 const content = JSON.parse(await readFile(path.join(root, '.generated/content.json'), 'utf8'));
 const docsNavigation = buildDocsNavigation(content.pages);
 assert.deepEqual(content.diagnostics.warnings.filter(warning => warning.startsWith('Unresolved relref')), [], 'Every prose relref must resolve before publishing');
@@ -240,7 +250,9 @@ for (const url of ['/index.xml', '/posts/index.xml', '/weekly/index.xml', '/link
 assertRobotsPolicy(await readFile(path.join(output, 'robots.txt'), 'utf8'), environment);
 const sitemap = await readFile(path.join(output, 'sitemap.xml'), 'utf8');
 if (environment === 'production') {
-  const pages = JSON.parse(await readFile(path.join(output, 'indexnow-pages.json'), 'utf8'));
+  const inventory = await readFile(path.join(output, 'indexnow-pages.json'), 'utf8');
+  if (cloudflare) assert.ok(Buffer.byteLength(inventory) <= 900_000, 'IndexNow inventory exceeds the checkpoint limit');
+  const pages = JSON.parse(inventory);
   assert.deepEqual(pages.map(([pathname]) => publicURL(pathname)), sitemapLocations(sitemap));
   for (const row of pages) {
     assert.equal(row.length, 2);
@@ -381,6 +393,10 @@ const canonicals = new Map(await mapLimit(locations, sitemapReadConcurrency, asy
 assertSitemapLocations(locations, { canonicalOf: loc => canonicals.get(loc), redirects: [...redirects, ...workerRedirects] });
 const renderedPages = [];
 for (const route of allPublicRoutes) renderedPages.push({ source: route.url, url: route.url, html: await readFile(htmlPath(route.url), 'utf8') });
+if (cloudflare) {
+  for (const page of renderedPages) assertCloudflareHtml(page.html, page.url);
+  assertCloudflareHtml(notFound, '/404.html');
+}
 const links = await auditContentLinks({ pages: renderedPages, output, redirects: workerRedirects, canonicalRoutes: allPublicRoutes, site: 'https://yindongliang.com' });
 assert.deepEqual(links.errors, [], 'Every rendered internal page link must use the canonical destination and a valid fragment');
 assert.ok(redirects.some(rule => rule.from === '/page/1/' && rule.to === '/'), 'First-page redirect missing');
@@ -459,4 +475,4 @@ async function inspect(directory) {
 }
 await inspect(output); assert.deepEqual(errors, [], 'Only public generated artifacts can be deployed');
 await writeFile(path.join(root, '.generated/verification.json'), JSON.stringify({ environment, ...counts, contentLinks: links.checkedLinks, feeds: feeds.size, redirects: workerRedirects.length, staticRedirects: redirects.length, assets: assets.size, indexedPages, checkedAt: new Date().toISOString() }, null, 2));
-console.log(`Verified ${counts.routes} rendered routes; all ${counts.originalRoutes} original URLs retained; ${counts.comments} Convex comment pages, ${counts.math} math pages, ${counts.mermaid} Mermaid pages, ${counts.code} code pages, ${counts.blogMdx} imported Blog MDX pages. ${links.checkedLinks} internal article links, ${feeds.size} feeds, ${workerRedirects.length} Worker redirects (${redirects.length} static aliases), ${assets.size} assets, search, existing demos, MDX/React/Svelte and ${environment} indexing policy passed.`);
+console.log(`Verified ${counts.routes} rendered routes; all ${counts.originalRoutes} original URLs retained; ${counts.comments} comment pages, ${counts.math} math pages, ${counts.mermaid} Mermaid pages, ${counts.code} code pages, ${counts.blogMdx} imported Blog MDX pages. ${links.checkedLinks} internal article links, ${feeds.size} feeds, ${workerRedirects.length} Worker redirects (${redirects.length} static aliases), ${assets.size} assets, search, existing demos, MDX/React/Svelte and ${environment} indexing policy passed.`);

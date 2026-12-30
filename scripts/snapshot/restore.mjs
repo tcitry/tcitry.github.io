@@ -104,6 +104,9 @@ function project(snapshot, attachments) {
       check(attachment?.object_key?.startsWith('snapshot/' + batch + '/'), 'ATTACHMENT');
     }
     const row = toApplicationRow(name, doc, attachment);
+    // Never adopt a checkpoint while the source can still complete its
+    // submission. An expired lease is archived verbatim, not reset locally.
+    if (name==='indexNow') check(row.expires>=0 && row.expires<=Date.now(), 'ACTIVE_INDEXNOW_LEASE');
     check(row.id === id && equal(fromApplicationRow(name, row), doc), 'PROJECTION');
     records[name].set(id, { doc, row });
   }

@@ -16,6 +16,10 @@ const commit = directory => {
 try {
   const content = JSON.parse(await readFile(path.join(root, '.generated/content.json'), 'utf8'));
   const revision = { siteCommit: commit(root), contentCommit: commit(path.resolve(process.env.BLOG_DIR || path.join(homedir(), 'Blog'))) };
+  // The sync guard compares the entire published marker, including the route
+  // history format and selected backend, before every public index write.
+  revision.routeHistoryVersion = 1;
+  if (process.env.BLOG_BACKEND === 'cloudflare') revision.backend = 'cloudflare';
   if (process.env.BLOG_CONTENT_COMMIT) assert.equal(revision.contentCommit, process.env.BLOG_CONTENT_COMMIT, 'AI Search source must match BLOG_CONTENT_COMMIT');
   const environment = process.env.PUBLIC_SITE_ENV === 'production' ? 'production' : 'preview';
   const { documents, references, manifest } = createCorpus(content.pages, { revision, environment });

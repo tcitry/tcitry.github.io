@@ -10,6 +10,10 @@ interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
   A7S_SECRET_KEY?: string;
   PUBLIC_CONVEX_URL?: string;
+  BLOG_BACKEND?: string;
+  BLOG_STAGE?: string;
+  BLOG_SITE_ORIGIN?: string;
+  BACKEND?: {fetch(request:Request): Promise<Response>};
   EMAIL_BACKEND?: {fetch(request:Request): Promise<Response>};
   EMAIL_RELAY_ONLY?: string;
 }
@@ -80,6 +84,31 @@ export default {
       request = new Request(url, request);
     }
     const { pathname } = url;
+    if (env.BLOG_BACKEND==='cloudflare') {
+      const production=env.BLOG_STAGE==='production' && url.origin===siteOrigin;
+      const preview=env.BLOG_STAGE==='preview' && url.origin!==siteOrigin;
+      const allowed=(production || preview) && env.BLOG_SITE_ORIGIN===url.origin && !crawlerRoute;
+      const missing=()=>new Response(null,{status:404,headers:{'cache-control':'no-store'}});
+      const unavailable=()=>new Response(null,{status:503,headers:{'cache-control':'no-store'}});
+      if (pathname.startsWith('/indexnow-') || pathname==='/indexnow/release') {
+        const hook=pathname==='/indexnow/release';
+        if (!allowed || !production || url.search || request.headers.has('upgrade') ||
+            (hook ? request.method!=='POST' || request.body :
+              !/^\/indexnow-[a-f0-9]{32}\.txt$/.test(pathname) || !['GET','HEAD'].includes(request.method)))
+          return missing();
+        if (!env.BACKEND) return unavailable();
+        const headers=new Headers();
+        if (hook) for (const name of ['x-indexnow-release','x-indexnow-signature'])
+          headers.set(name,request.headers.get(name) ?? '');
+        return env.BACKEND.fetch(new Request(url,{method:request.method,headers,redirect:'manual'})).catch(unavailable);
+      }
+      if (pathname.startsWith('/api/v1/') || /^\/email\/unsubscribe\/?$/.test(pathname)) {
+        if (!allowed) return missing();
+        if (!env.BACKEND) return unavailable();
+        if (!pathname.startsWith('/api/')) return emailSite(request,{ASSETS:env.ASSETS,EMAIL_BACKEND:env.BACKEND},url.origin);
+        return env.BACKEND.fetch(request).catch(unavailable);
+      }
+    }
     // Stage the frozen inbox for the old platform before flipping the site
     // and UI. A staged binding must not activate any other preference route.
     const relayOnly = env.EMAIL_RELAY_ONLY === 'true';
