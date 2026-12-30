@@ -1,4 +1,4 @@
-import {ConvexError} from 'convex/values';
+import {SocialError, usernameTokenOptions} from '../social/social-errors';
 
 export const COMMENT_USERNAME_MIN = 4;
 export const COMMENT_USERNAME_MAX = 64;
@@ -41,12 +41,12 @@ export function clerkUsernameErrorMessage(error: unknown) {
 }
 
 export function isUsernameUnavailableError(error: unknown) {
-  return error instanceof ConvexError && typeof error.data === 'object' && error.data !== null &&
+  return error instanceof SocialError && typeof error.data === 'object' && error.data !== null &&
     'code' in error.data && error.data.code === 'USERNAME_UNAVAILABLE';
 }
 
 export function convexErrorMessage(error: unknown, fallback: string) {
-  if (error instanceof ConvexError && typeof error.data === 'object' && error.data !== null) {
+  if (error instanceof SocialError && typeof error.data === 'object' && error.data !== null) {
     if ('kind' in error.data && error.data.kind === 'RateLimited') return '评论操作过于频繁，请稍后再试。';
     if ('message' in error.data && typeof error.data.message === 'string') return error.data.message;
   }
@@ -60,8 +60,7 @@ export async function refreshClerkConvexToken(
   sessionClaims?: {aud?: unknown} | null,
 ) {
   try {
-    if (sessionClaims?.aud === 'convex') return await getToken({skipCache: true});
-    return await getToken({template: 'convex', skipCache: true});
+    return await getToken(usernameTokenOptions(sessionClaims));
   } catch {
     return null;
   }

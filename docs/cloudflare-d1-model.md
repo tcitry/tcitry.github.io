@@ -13,6 +13,8 @@
 
 ## 业务约束
 
+[0008](../migrations/0008_social.sql) 增加隔离运行标记、实时更新待投递表和历史补录批次。三表与历史源数据分开，初始化时均为空。详见[评论、咨询与通知](cloudflare-social.md)。
+
 | 表 | 约束与读取方式 |
 | --- | --- |
 | `bookmarks`、`reading_marks`、`reading_progress`、`private_notes` | 每个 `(owner, pathname)` 最多一行。阅读状态可筛选。旧滚动比例和整页笔记完整保留，不新增自动滚动。 |

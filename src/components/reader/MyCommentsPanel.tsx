@@ -1,7 +1,6 @@
 import {Component, useState, type ReactNode} from 'react';
 import {Button} from '@heroui/react';
-import {usePaginatedQuery} from 'convex/react';
-import {api} from '../../../convex/_generated/api';
+import {api, usePaginatedQuery} from '../social/social-hooks';
 import {AuthLoading} from '../auth/SignInPanel';
 import {commentBodyExcerpt} from '../comments/comment-markdown';
 import {ImageIcon} from '../comments/CommentIcons';

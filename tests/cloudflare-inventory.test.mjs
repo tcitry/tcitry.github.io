@@ -84,7 +84,7 @@ test('caller inventory includes both branches of conditional queries and mutatio
   const callers = new Map();
   for (const file of files('src/components')) {
     const code = read('src/components/' + file);
-    if (!code.includes('convex/_generated/api') && !/from ['"]\.\/reader-hooks(?:-panels)?['"]/.test(code)) continue;
+    if (!code.includes('convex/_generated/api') && !/from ['"](?:\.\/reader-hooks(?:-panels)?|\.\.\/social\/social-hooks)['"]/.test(code)) continue;
     for (const [, name] of code.matchAll(/\bapi\.(\w+\.\w+)\b/g)) {
       if (!callers.has(name)) callers.set(name, new Set());
       callers.get(name).add(file.split('/').at(-1).replace(/\.tsx?$/, ''));

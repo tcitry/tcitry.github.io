@@ -1,14 +1,12 @@
 import {createPortal} from 'react-dom';
 import {useEffect} from 'react';
 import {useAuth} from '@clerk/react';
-import {useConvexAuth, useQuery} from 'convex/react';
-import {ConvexProviderWithClerk} from 'convex/react-clerk';
-import {api} from '../../../convex/_generated/api';
-import useSessionConvexClient from '../auth/useSessionConvexClient';
+import {api, socialConfigured, useSocialAuth, useQuery} from '../social/social-hooks';
+import {LauncherSession} from '../social/social-session';
 import {formatUnreadCount, unreadLauncherLabel} from './unread-count';
 
 function UnreadBadge({launcher}: {launcher: HTMLElement}) {
-  const {isAuthenticated} = useConvexAuth();
+  const {isAuthenticated} = useSocialAuth();
   const count = useQuery(api.notifications.unreadCount, isAuthenticated ? {} : 'skip');
   useEffect(() => {
     launcher.setAttribute('aria-label', unreadLauncherLabel(count));
@@ -26,16 +24,8 @@ function UnreadBadge({launcher}: {launcher: HTMLElement}) {
   );
 }
 
-function UnreadSession({url, launcher}: {url: string; launcher: HTMLElement}) {
-  const client = useSessionConvexClient(url);
-  return <ConvexProviderWithClerk client={client} useAuth={useAuth}>
-    <UnreadBadge launcher={launcher} />
-  </ConvexProviderWithClerk>;
-}
-
 export default function LauncherUnread({launcher}: {launcher: HTMLElement}) {
-  const url = import.meta.env.PUBLIC_CONVEX_URL ?? '';
   const {isLoaded, isSignedIn, userId, sessionId} = useAuth();
-  if (!url || !isLoaded || !isSignedIn) return null;
-  return <UnreadSession key={`${userId}:${sessionId ?? ''}`} url={url} launcher={launcher} />;
+  if (!socialConfigured() || !isLoaded || !isSignedIn) return null;
+  return <LauncherSession key={`${userId}:${sessionId ?? ''}`}><UnreadBadge launcher={launcher} /></LauncherSession>;
 }

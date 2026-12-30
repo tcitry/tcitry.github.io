@@ -2,8 +2,7 @@ import {useEffect, useId, useRef, useState, type SubmitEvent} from 'react';
 import {useAuth, useSession, useUser} from '@clerk/react';
 import {Button, Card, Tooltip} from '@heroui/react';
 import {DropZone, useDropZonePickerContext} from '@heroui-pro/react';
-import {useConvexAuth, useMutation, usePaginatedQuery} from 'convex/react';
-import {api} from '../../../convex/_generated/api';
+import {api, useSocialAuth, useMutation, usePaginatedQuery} from '../social/social-hooks';
 import type {Id} from '../../../convex/_generated/dataModel';
 import {useRefreshConvexToken} from '../auth/convex-token-refresh';
 import CommentComposer, {type CommentComposerHandle} from './CommentComposer';
@@ -58,7 +57,7 @@ export default function CommentThread({pathname, title}: {pathname: string; titl
   const {getToken, sessionClaims, isLoaded, isSignedIn} = useAuth();
   const {session} = useSession();
   const {user, isLoaded: userLoaded} = useUser();
-  const {isAuthenticated} = useConvexAuth();
+  const {isAuthenticated} = useSocialAuth();
   const refreshConvexToken = useRefreshConvexToken();
   const listQuery = useCommentQueryRetry();
   const {results, status, loadMore} = usePaginatedQuery(api.comments.list, listQuery.skip ? 'skip' : {pathname}, {initialNumItems: 20});

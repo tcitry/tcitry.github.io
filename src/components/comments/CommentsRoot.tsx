@@ -1,10 +1,9 @@
 import {Component, useState, type ReactNode} from 'react';
 import {useAuth} from '@clerk/react';
 import {Button} from '@heroui/react';
-import {useConvexAuth, useMutation, useQuery} from 'convex/react';
-import {api} from '../../../convex/_generated/api';
+import {api, socialConfigured, useSocialAuth, useMutation, useQuery} from '../social/social-hooks';
 import BlogClerkProvider from '../auth/BlogClerkProvider';
-import ConvexSession from '../auth/ConvexSession';
+import SocialSession from '../social/social-session';
 import AuthSyncRetry from '../auth/AuthSyncRetry';
 import {convexAuthControlState, likeAuthPresentation} from '../auth/convex-auth-control';
 import CommentThread from './CommentThread';
@@ -38,7 +37,7 @@ class CommentsBoundary extends Component<{children: ReactNode; onRetry: () => vo
 
 function CommentsView({pathname, title, bookmarkable, onRetrySession}: CommentsProps & {onRetrySession: () => void}) {
   const {isLoaded, userId} = useAuth();
-  const {isAuthenticated, isLoading} = useConvexAuth();
+  const {isAuthenticated, isLoading} = useSocialAuth();
   const summaryQuery = useCommentQueryRetry();
   const summary = useQuery(api.comments.getSummary, summaryQuery.skip ? 'skip' : {pathname});
   const liked = useQuery(api.comments.getMyLike, isAuthenticated ? {pathname} : 'skip');
@@ -91,11 +90,11 @@ function CommentsView({pathname, title, bookmarkable, onRetrySession}: CommentsP
 
 export default function CommentsRoot({pathname, title, bookmarkable}: CommentsProps) {
   const [generation, setGeneration] = useState(0);
-  if (!import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY || !import.meta.env.PUBLIC_CONVEX_URL) {
+  if (!import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY || !socialConfigured()) {
     return <p className="blog-comments__hint">评论服务尚未开放。</p>;
   }
   const retrySession = () => setGeneration(value => value + 1);
-  return <BlogClerkProvider><ConvexSession key={generation}>
+  return <BlogClerkProvider><SocialSession key={generation}>
     <CommentsBoundary onRetry={retrySession}><CommentsView pathname={pathname} title={title} bookmarkable={bookmarkable} onRetrySession={retrySession} /></CommentsBoundary>
-  </ConvexSession></BlogClerkProvider>;
+  </SocialSession></BlogClerkProvider>;
 }

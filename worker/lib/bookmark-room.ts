@@ -25,7 +25,8 @@ export async function admitReaderWrite(env: Env, owner: string) {
 // pathnames, account identifiers or bookmark contents to the response stream.
 export function subscribe(env: Env, owner: string, expiresAt: number, scope = 'bookmarks') {
   return room(env, owner, scope).fetch('https://internal.invalid/subscribe', {
-    headers: { 'x-session-expires': String(expiresAt) },
+    headers: { 'x-session-expires': String(expiresAt),
+      ...((scope === 'social' || scope === 'social-article') && { 'x-event-type': 'invalidate' }) },
   });
 }
 
@@ -62,6 +63,7 @@ export class RealtimeRoom extends DurableObject<Env> {
     if (!Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) return new Response(null, { status: 401 });
     if (this.listeners.size >= 32) return new Response(null, { status: 429 });
     const encoder = new TextEncoder();
+    const prefix = request.headers.get('x-event-type') === 'invalidate' ? 'event: invalidate\n' : '';
     let cancel: () => void;
     const body = new ReadableStream<Uint8Array>({
       start: controller => {
@@ -72,7 +74,7 @@ export class RealtimeRoom extends DurableObject<Env> {
         const timer = setTimeout(finish, Math.min(25_000, expiresAt - Date.now()));
         const push = (version: number) => {
           if (Date.now() >= expiresAt || (controller.desiredSize ?? 0) <= 0) return finish();
-          controller.enqueue(encoder.encode('data: ' + JSON.stringify({ version }) + '\n\n'));
+          controller.enqueue(encoder.encode(prefix + 'data: ' + JSON.stringify({ version }) + '\n\n'));
         };
         cancel = () => {
           clearTimeout(timer);

@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { prepareRateLimitSeed } from '../../worker/lib/rate-limits.ts';
 import { stageObjects } from './objects.mjs';
 import { storageMap } from './storage-map.mjs';
+import { verifySocial } from './social.mjs';
 import { stageSnapshot } from './stage.mjs';
 import { restoreApplication } from './restore.mjs';
 
@@ -167,10 +168,14 @@ export async function recoverGeneration({ DB, APP, FILES }, { snapshot, objects,
   if (!verifyOnly) await seed(APP, model, false);
   await seed(APP, model, true);
   const application = await restoreApplication(APP, recovered, audit);
+  // Older sealed reports remain byte-identical. Reconcile their data too.
+  const social = await verifySocial(APP, snapshot);
+  const current = await APP.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='social_runtime'").first();
   await stageObjects(FILES, snapshot.batch, objects, { verifyOnly: true, media });
   const effects = await APP.prepare('SELECT (SELECT count(*) FROM outbox) AS outbox,' +
     '(SELECT count(*) FROM rate_limit_charges) AS charges,(SELECT count(*) FROM operation_receipts) AS receipts').first();
   guard(Object.values(effects).every(n => n === 0));
   return { tables, files, application, ...model.stats, effects, quarantined: 0,
+    ...(current ? {social} : {}),
     ...(indexed && files.files ? { storage: storage.counts } : {}) };
 }

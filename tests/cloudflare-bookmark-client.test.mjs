@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import ts from 'typescript';
+import { build } from 'esbuild';
 
 async function load(path) {
-  const source = readFileSync(new URL('../src/components/' + path + '.ts', import.meta.url), 'utf8');
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module:ts.ModuleKind.ESNext, target:ts.ScriptTarget.ES2022 },
+  const { outputFiles } = await build({
+    entryPoints:[fileURLToPath(new URL('../src/components/' + path + '.ts', import.meta.url))],
+    bundle:true, format:'esm', write:false,
   });
-  return import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'));
+  return import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64'));
 }
 const { createClerkWorkerSession } = await load('auth/worker-session');
 const { createWorkerBookmarks } = await load('reader/worker-bookmarks');
