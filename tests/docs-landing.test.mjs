@@ -27,6 +27,7 @@ const [{default: DocsKpis}, {default: DocsRecent}] = await Promise.all([
 ]);
 
 const kpis = renderToStaticMarkup(createElement(DocsKpis, {docCount: 13, wordCount: 24000, sectionCount: 7, newThisMonth: 2, previousMonth: 1, recent30: 3, previous30: 1}));
+const declining = renderToStaticMarkup(createElement(DocsKpis, {docCount: 13, wordCount: 24000, sectionCount: 7, newThisMonth: 1, previousMonth: 8, recent30: 2, previous30: 9}));
 const recent = renderToStaticMarkup(createElement(DocsRecent, {items: [
   {href: '/docs/AI/agents/', title: 'Agent 运行时', date: '2026-12-01', section: 'AI', words: 495, minutes: 2},
   {href: '/docs/%22Linux%22/shell/', title: '<img alt="x">', date: '2026-10-15', section: 'Linux'},
@@ -50,15 +51,22 @@ test('the docs KPI group keeps the landing phrases', () => {
   assert.match(kpis, /data-docs-kpi="topics"/);
   assert.match(kpis, /data-docs-kpi="recent"/);
   assert.match(kpis, />文档</);
-  assert.match(kpis, />共 13 篇文档</);
+  assert.match(kpis, />本月新发 2</);
   assert.match(kpis, />字数</);
   assert.match(kpis, />约 1 小时</);
   assert.match(kpis, />专题</);
-  assert.match(kpis, />7 个专题</);
+  assert.doesNotMatch(kpis, />共 13 篇文档</);
+  assert.doesNotMatch(kpis, />7 个专题</);
   assert.match(kpis, />近 30 天</);
   assert.match(kpis, />新发表</);
-  assert.match(kpis, /\+1 较上月/);
-  assert.match(kpis, /\+2 较前 30 天/);
+  assert.match(kpis, /trend-chip__value[^>]*>1</);
+  assert.match(kpis, /trend-chip__suffix[^>]*>较上月</);
+  assert.match(kpis, /trend-chip__value[^>]*>2</);
+  assert.match(kpis, /trend-chip__suffix[^>]*>较前 30 天</);
+  assert.doesNotMatch(kpis, /\+1 较上月|\+2 较前 30 天/);
+  assert.match(declining, /data-trend="down"/);
+  assert.match(declining, /trend-chip__value[^>]*>7</);
+  assert.doesNotMatch(declining, />-7 较上月|-7 较前 30 天|↓ -7/);
 });
 
 test('recent docs render as a timeline of working links', () => {

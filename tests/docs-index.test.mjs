@@ -292,6 +292,11 @@ test('the root page is the only docs index and collapse-only folders stay unlink
   assert.doesNotMatch(landing, /专题导览|renderDocsTopics|docs-index__topics/);
   assert.doesNotMatch(styles, /docs-index__topics|docs-index__topic\b|docs-index__overview|docs-index__picks/);
   assert.match(styles, /\.docs-index__empty/);
+  assert.match(styles, /\.docs-index \.kpi__value[\s\S]*margin-inline:\s*0/);
+  assert.match(styles, /font-variant-numeric:\s*tabular-nums/);
+  assert.match(styles, /grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(styles, /@container \(max-width: 36rem\)/);
+  assert.match(readFileSync(new URL('../src/components/book/DocsKpis.tsx', import.meta.url), 'utf8'), /本月新发/);
   assert.doesNotMatch(styles, /docs-index__recent|--timeline-marker-size|\.timeline__(?:marker|connector|item)\b|--timeline-(?:marker|connector|item)(?:-size)?\s*:/);
   assert.match(styles, /--default-soft:/);
   assert.doesNotMatch(landing, /file-tree|kanban/);
