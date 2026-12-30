@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import Provider from '../../src/components/auth/BlogClerkProvider';
 import {createClerkWorkerSession} from '../../src/components/auth/worker-session';
 import {createWorkerBookmarks} from '../../src/components/reader/worker-bookmarks';
+import {createWorkerAttachments} from '../../src/components/comments/worker-attachments';
 import {WorkerReaderProvider} from '../../src/components/reader/worker-reader-hooks';
 import ReadingMarkControl from '../../src/components/reader/ReadingMarkControl';
 import ReadingMarksPanel from '../../src/components/reader/ReadingMarksPanel';
@@ -18,6 +19,7 @@ declare global {
     fixture: ReturnType<typeof createClerkWorkerSession>;
     makeSession: () => Window['fixture'];
     makeBookmarks: typeof createWorkerBookmarks;
+    makeAttachments: typeof createWorkerAttachments;
     showReader: (title: string | null) => void;
   }
 }
@@ -60,4 +62,5 @@ function ReaderFixture() {
 
 window.makeSession = () => createClerkWorkerSession(window.Clerk);
 window.makeBookmarks = createWorkerBookmarks;
+window.makeAttachments = createWorkerAttachments;
 createRoot(document.getElementById('app')!).render(<Provider><ReaderFixture /></Provider>);

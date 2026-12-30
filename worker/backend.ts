@@ -3,10 +3,12 @@ import { AccessError, authenticate, membership } from './lib/identity';
 import { bookmarkRequest } from './lib/bookmarks';
 import { readerRequest } from './lib/reader';
 import { readerPath } from './lib/reader-path';
+import { attachmentUrl, readAttachment } from './lib/attachment-access';
+import { discardAttachment, uploadAttachment } from './lib/attachment-lifecycle';
 import { admitReaderWrite, flushBookmarks, pilotEnabled, subscribe } from './lib/bookmark-room';
 export { RealtimeRoom } from './lib/bookmark-room';
 
-// Unrouted. Only the isolated development harness opts in to reader writes.
+// Unrouted. Only isolated development harnesses opt into writes.
 function reply(status: number, code: string, head = false, data?: object) {
   return new Response(head ? null : JSON.stringify(data ?? { code }), { status, headers: {
     'content-type': 'application/json; charset=utf-8',
@@ -56,6 +58,47 @@ export default {
     const health = url.pathname === '/api/v1/health';
     const member = url.pathname === '/api/v1/me/membership';
     const role = url.pathname === '/api/v1/me/consultation-role';
+    const attachment = /^\/api\/v1\/attachments\/(comment|consultation)(?:\/([A-Za-z0-9_-]{1,256})(\/url)?)?$/.exec(url.pathname);
+    if (attachment && pilotEnabled(env) && (env as Env & { ATTACHMENT_PILOT?: string }).ATTACHMENT_PILOT === 'isolated-v1') {
+      const [, purpose, id, resolve] = attachment;
+      if (resolve && purpose !== 'comment') return respond(404, 'NOT_FOUND');
+      const allowed = resolve ? ['GET'] : id ? ['GET', 'DELETE'] : ['POST'];
+      if (url.search || request.headers.has('upgrade') || (purpose !== 'comment' && purpose !== 'consultation') ||
+          !(allowed.includes(request.method) || request.method === 'OPTIONS')) return respond(404, 'NOT_FOUND');
+      const origin = (env as Env & { SITE_ORIGIN?: string }).SITE_ORIGIN;
+      if (origin !== url.origin || (request.method !== 'GET' && request.headers.get('origin') !== origin) ||
+          (request.headers.has('sec-fetch-site') && request.headers.get('sec-fetch-site') !== 'same-origin')) {
+        return respond(403, 'FORBIDDEN');
+      }
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: {
+        allow: allowed.join(', '), 'cache-control': 'private, no-store', vary: 'Origin',
+      } });
+      try {
+        const stage = await env.DB.prepare('SELECT stage FROM backend_environment WHERE id=1').first('stage');
+        if (stage !== 'dev') return respond(503, 'UNAVAILABLE');
+        const user = await authenticate(request, env);
+        if (request.method === 'GET') {
+          const response = await readAttachment(env.DB, env.ATTACHMENTS, user, purpose, id);
+          if (!resolve) return response;
+          await response.body?.cancel();
+          return respond(200, 'OK', { url: response.ok ? attachmentUrl(purpose, id) : null });
+        }
+        if (request.method === 'DELETE') return respond(200, 'OK', await discardAttachment(env.DB, user, purpose, id));
+        return respond(201, 'OK', await uploadAttachment(env.DB, env.ATTACHMENTS, user, purpose, request));
+      } catch (error) {
+        if (error instanceof AccessError) return respond(error.status, error.message);
+        const code = error instanceof Error ? error.message : '';
+        switch (code) {
+          case 'INVALID_FILE': case 'INVALID_INPUT': return respond(400, code);
+          case 'FILE_TOO_LARGE': return respond(413, code);
+          case 'RATE_LIMITED': return respond(429, code);
+          case 'REQUEST_CONFLICT': return respond(409, code);
+          case 'NOT_FOUND': return respond(404, code);
+          case 'UNAUTHENTICATED': return respond(401, code);
+          default: return respond(503, 'UNAVAILABLE');
+        }
+      }
+    }
     const reader = /^\/api\/v1\/reader\/(getReadingMark|setReadingMark|clearReadingMark|listReadingMarks|listPageTextAnnotations|listTextAnnotations|createTextAnnotation|deleteTextAnnotation|events)$/.exec(url.pathname)?.[1];
     const action = reader ?? /^\/api\/v1\/bookmarks\/(get|set|list|events)$/.exec(url.pathname)?.[1];
     if (action && pilotEnabled(env)) {

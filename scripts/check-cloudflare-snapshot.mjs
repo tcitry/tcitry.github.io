@@ -1,7 +1,6 @@
 // A synthetic fixture is the only input. There are no remote bindings,
 // production credentials, deploy scripts, or real application handlers here.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { declared } from './cloudflare-source-audit.mjs';
 import { stageSnapshot } from './snapshot/stage.mjs';
 import { stageObjects } from './snapshot/objects.mjs';
+import { storageMap } from './snapshot/storage-map.mjs';
 import { restoreApplication } from './snapshot/restore.mjs';
-import { localRecovery } from './snapshot/local.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const mode = process.argv[2];
@@ -50,7 +49,8 @@ process.env.CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV = 'false';
 
 async function check({ DB, FILES }, input, verifyOnly) {
   const { snapshot, objects, summary } = input;
-  const files = await stageObjects(FILES, snapshot.batch, objects, { verifyOnly });
+  const { media } = storageMap(snapshot, objects);
+  const files = await stageObjects(FILES, snapshot.batch, objects, { verifyOnly, media });
   assert.deepEqual(files, { files: summary.files, bytes: summary.fileBytes });
   const rows = await stageSnapshot(DB, snapshot, { verifyOnly });
   assert.equal(rows.entries, snapshot.entries.length);
@@ -59,6 +59,12 @@ async function check({ DB, FILES }, input, verifyOnly) {
 
 let server;
 try {
+  const { localRecovery } = await import('./snapshot/local.mjs');
+  const { build } = await import('esbuild');
+  const bundle = await build({ absWorkingDir: root, entryPoints: ['worker/lib/attachment-access.ts'],
+    platform: 'node', format: 'esm', bundle: true, write: false });
+  const { listAttachmentImages, readAttachment } = await import(
+    'data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
   const payload = value => ({ ...value, issuer: 'https://issuer.invalid' });
   for (const input of [before, after]) {
     const isolated = await mkdtemp(join(dir, 'independent-'));
@@ -67,7 +73,9 @@ try {
     assert.equal(restored.limits, 1);
     assert.equal(restored.files.files, input.summary.files);
     assert.equal(restored.files.bytes, input.summary.fileBytes);
-    assert.equal(restored.application.rows, 10);
+    assert.equal(restored.application.rows, 16);
+    assert.deepEqual(restored.storage, { groups: { root: 7, agent: 2, rateLimiter: 1 },
+      boundImages: 4, unboundImages: 1, agentFiles: 2, orphans: 4, shared: 1, repeatedReferences: 1 });
     assert.equal(restored.underline, 1);
     for (const table of ['bookmarks', 'readingMarks', 'readingProgress', 'textAnnotations', 'privateNotes']) {
       assert.ok(restored.tables['root.' + table].restored > 0);
@@ -115,21 +123,40 @@ try {
   await check(backup, after, true);
   await assert.rejects(stageSnapshot(backup.DB, before.snapshot, { verifyOnly: true }), /MISSING/);
   let application;
-  for (const [name, { APP }, {snapshot, objects}] of [['precopy', primary, before], ['recovery', backup, after]]) {
+  for (const [name, { APP, FILES }, {snapshot, objects}] of [['precopy', primary, before], ['recovery', backup, after]]) {
     await server.getWorker(name).applyD1Migrations('APP');
     await APP.prepare("INSERT INTO backend_environment VALUES(1,'dev')").run();
-    const attachments = new Map();
-    for (const entry of snapshot.entries) {
-      const [group, table, id] = JSON.parse(entry.key);
-      if (group !== 'root' || table !== '_storage') continue;
-      const digest = createHash('sha256').update(JSON.stringify([group, id])).digest('hex');
-      const file = objects.find(item => item.key === digest);
-      attachments.set(id, { object_key: 'snapshot/' + snapshot.batch + '/' + digest, sha256: file.digest });
+    application = await restoreApplication(APP, snapshot, { objects });
+    assert.deepEqual(application, { rows: 16, tables: 19 });
+    assert.deepEqual(await restoreApplication(APP, snapshot, { objects, verifyOnly: true }), application);
+    await assert.rejects(restoreApplication(APP, snapshot, { objects }), /NOT_ISOLATED/);
+    assert.equal(await APP.prepare("SELECT image_ids FROM comments WHERE id='child'").first('image_ids'),
+      '["second","photo"]');
+    assert.equal(await APP.prepare("SELECT image_ids FROM consultation_messages WHERE id='message'").first('image_ids'),
+      '["msg-z","msg-a"]');
+    assert.equal(await APP.prepare("SELECT count(DISTINCT object_key) AS n FROM attachment_sources WHERE storage_id='file'").first('n'), 3);
+    assert.equal(await APP.prepare("SELECT count(*) AS n FROM attachment_uploads").first('n'), 0);
+    assert.equal(await APP.prepare("SELECT created_at FROM comment_images WHERE id='unbound'").first('created_at'), 13);
+    // Use the Worker access layer against the actual recovered D1 and R2.
+    const user = { owner: 'https://issuer.invalid|user_a', expiresAt: Number.MAX_SAFE_INTEGER };
+    const other = { ...user, owner: 'https://issuer.invalid|user_b' };
+    const comments = await listAttachmentImages(APP, other, { purpose: 'comment', commentId: 'child' });
+    const target = { purpose: 'consultation', threadId: 'thread', messageId: 'message' };
+    const messages = await listAttachmentImages(APP, user, target);
+    assert.deepEqual(comments.map(i => i.id), ['second', 'photo']);
+    assert.deepEqual(messages.map(i => i.id), ['msg-z', 'msg-a']);
+    assert.deepEqual(await listAttachmentImages(APP, other, target), []);
+    for (const { id, url, size } of [...comments, ...messages]) {
+      const purpose = messages.some(item => item.id === id) ? 'consultation' : 'comment';
+      assert.equal(url, '/api/v1/attachments/' + purpose + '/' + id);
+      const res = await readAttachment(APP, FILES, user, purpose, id);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('content-type'), 'image/gif');
+      assert.match(res.headers.get('cache-control'), /private, no-store/);
+      assert.equal((await res.arrayBuffer()).byteLength, size);
     }
-    application = await restoreApplication(APP, snapshot, { attachments });
-    assert.deepEqual(application, { rows: 10, tables: 19 });
-    assert.deepEqual(await restoreApplication(APP, snapshot, { attachments, verifyOnly: true }), application);
-    await assert.rejects(restoreApplication(APP, snapshot, { attachments }), /NOT_ISOLATED/);
+    assert.equal((await readAttachment(APP, FILES, other, 'consultation', 'msg-a')).status, 404);
+    assert.equal((await readAttachment(APP, FILES, user, 'comment', 'unbound')).status, 404);
     assert.equal((await APP.prepare('SELECT count(*) AS n FROM outbox').first()).n, 0);
   }
   const key = 'snapshot/' + after.snapshot.batch + '/' + after.objects[0].key;

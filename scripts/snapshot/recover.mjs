@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { prepareRateLimitSeed } from '../../worker/lib/rate-limits.ts';
 import { stageObjects } from './objects.mjs';
+import { storageMap } from './storage-map.mjs';
 import { stageSnapshot } from './stage.mjs';
 import { restoreApplication } from './restore.mjs';
 
@@ -148,33 +149,28 @@ export async function recoverGeneration({ DB, APP, FILES }, { snapshot, objects,
   guard(typeof verifyOnly === 'boolean' && DB !== APP);
   guard((await APP.prepare('SELECT stage FROM backend_environment WHERE id=1').first())?.stage === 'dev');
   const model = ownership(snapshot, issuer);
-  const files = await stageObjects(FILES, snapshot.batch, objects, { verifyOnly });
+  const indexed = await APP.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='attachment_sources'").first();
+  const storage = storageMap(snapshot, objects);
+  // Existing six-migration installations can still verify a sealed archive.
+  // Never write files into a target lacking the namespace mapping.
+  guard(indexed || verifyOnly || objects.length === 0);
+  const media = indexed ? storage.media : undefined;
+  const files = await stageObjects(FILES, snapshot.batch, objects, { verifyOnly, media });
   await stageSnapshot(DB, snapshot, { verifyOnly });
   const recovered = await materialize(DB, snapshot);
   const tables = reconcile(snapshot, recovered);
-  const attachments = new Map(), filesByKey = new Map(objects.map(obj => [obj.key, obj.digest]));
-  for (const { key } of recovered.entries) {
-    const [group, table, id] = JSON.parse(key);
-    if (table !== '_storage') continue;
-    const digest = sha(JSON.stringify([group, id]));
-    guard(filesByKey.has(digest));
-    if (group === 'root') attachments.set(id, {
-      object_key: 'snapshot/' + snapshot.batch + '/' + digest, sha256: filesByKey.get(digest),
-    });
-    filesByKey.delete(digest);
-  }
-  guard(filesByKey.size === 0);
   const exists = await APP.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='import_checkpoint'").first();
   const done = exists && (await APP.prepare('SELECT completed=batches AS done FROM import_checkpoint WHERE id=1').first())?.done === 1;
-  const options = { attachments, checkpoint: true };
+  const options = indexed ? { objects, checkpoint: true } : { attachments: storage.imageMap, checkpoint: true };
   const audit = { ...options, verifyOnly: true, allowImportedState: true };
   await restoreApplication(APP, recovered, verifyOnly || done ? audit : options);
   if (!verifyOnly) await seed(APP, model, false);
   await seed(APP, model, true);
   const application = await restoreApplication(APP, recovered, audit);
-  await stageObjects(FILES, snapshot.batch, objects, { verifyOnly: true });
+  await stageObjects(FILES, snapshot.batch, objects, { verifyOnly: true, media });
   const effects = await APP.prepare('SELECT (SELECT count(*) FROM outbox) AS outbox,' +
     '(SELECT count(*) FROM rate_limit_charges) AS charges,(SELECT count(*) FROM operation_receipts) AS receipts').first();
   guard(Object.values(effects).every(n => n === 0));
-  return { tables, files, application, ...model.stats, effects, quarantined: 0 };
+  return { tables, files, application, ...model.stats, effects, quarantined: 0,
+    ...(indexed && files.files ? { storage: storage.counts } : {}) };
 }

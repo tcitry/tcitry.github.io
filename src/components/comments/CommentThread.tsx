@@ -10,7 +10,8 @@ import CommentComposer, {type CommentComposerHandle} from './CommentComposer';
 import {COMMENT_BODY_MAX_LENGTH, isCommentBodyOverLimit} from './comment-markdown';
 import CommentContent, {type CommentItem} from './CommentContent';
 import {HeartIcon, ImageIcon} from './CommentIcons';
-import {commentImageLimit, commentImageTypes, uploadCommentImage} from './comment-image-upload';
+import {commentImageLimit, commentImageTypes} from './attachment-shared';
+import {useAttachmentActions} from './attachment-hooks';
 import CommentQueryLoading, {useCommentQueryRetry} from './CommentQueryLoading';
 import CommentUsernameForm from './CommentUsernameForm';
 import {
@@ -65,7 +66,7 @@ export default function CommentThread({pathname, title}: {pathname: string; titl
   const add = useMutation(api.comments.add);
   const remove = useMutation(api.comments.remove);
   const setLike = useMutation(api.comments.setCommentLike);
-  const discard = useMutation(api.commentImages.discard);
+  const {discard, upload: uploadImage} = useAttachmentActions('comment');
   const syncMyAuthorImage = useMutation(api.comments.syncMyAuthorImage);
   const syncedAuthorImage = useRef(false);
   const syncingAuthorImage = useRef(false);
@@ -205,7 +206,7 @@ export default function CommentThread({pathname, title}: {pathname: string; titl
         if (image.imageId) {imageIds.push(image.imageId); continue;}
         setImages(current => current.map(item => item.key === image.key ? {...item, status: 'uploading'} : item));
         try {
-          const imageId = await uploadCommentImage(image.file, getToken, {signal: controller.signal});
+          const imageId = await uploadImage(image.file, image.key, controller.signal);
           if (!active.current) return;
           imageIds.push(imageId);
           setImages(current => current.map(item => item.key === image.key ? {...item, imageId, status: 'uploaded'} : item));

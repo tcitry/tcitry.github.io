@@ -56,7 +56,7 @@ LIMIT ?;
 
 业务语句需自行保证前置条件。例如评论回复由父帖触发器在提交时检查，未命中任何行的 UPDATE 不会自动让 D1 回滚。构造批次期间不得请求外部服务。提交后才允许唤醒队列，崩溃时由后续扫描接管。存量导入不走此函数，避免产生新计费、通知或扣减。
 
-`npm run migration:check` 用 workerd 执行六个迁移，再以[隔离样例](../tests/fixtures/cloudflare-operation.ts)并发重试同一回复、模拟跨文章父引用和最后一条事件冲突，检查整批回滚及首次投递失败后的重试。此阶段没有公开写入入口。
+`npm run migration:check` 用 workerd 执行至[私有附件迁移](cloudflare-attachments.md)，再以[隔离样例](../tests/fixtures/cloudflare-operation.ts)并发重试同一回复、模拟跨文章父引用和最后一条事件冲突，检查整批回滚及首次投递失败后的重试。此阶段没有公开写入入口。
 
 ## 离线验证
 

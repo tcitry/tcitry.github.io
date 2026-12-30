@@ -3,11 +3,16 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { applicationTables, fromApplicationRow, toApplicationRow } from './projection.mjs';
+import { storageMap } from './storage-map.mjs';
 
-const migrations = [
+const originalMigrations = [
   '0001_environment.sql', '0002_application.sql', '0003_identity.sql',
   '0004_outbox.sql', '0005_rate_limits.sql', '0006_operation_receipts.sql',
 ];
+export const migrations = [...originalMigrations, '0007_attachment_lifecycle.sql'];
+const sourceTable = 'attachment_sources';
+const sourceKey = name => name === sourceTable ? 'object_key' : 'id';
+const tableName = name => identifier(name === sourceTable ? sourceTable : applicationTables[name]);
 const order = [
   'bookmarks', 'readingMarks', 'readingProgress', 'privateNotes', 'textAnnotations',
   'comments', 'commentLikes', 'articleLikes', 'commentStats',
@@ -164,14 +169,14 @@ function checkAssociations(records) {
   }
 }
 
-function statements(records) {
+function statements(records, storage) {
   const writes = [];
   const pointers = [];
   const active = status => status === 'running' || status === 'queued';
-  for (const name of order) {
-    const rows = name === 'comments' ? sortedComments(records.comments)
+  for (const name of storage ? [sourceTable, ...order] : order) {
+    const rows = name === sourceTable ? storage.rows : name === 'comments' ? sortedComments(records.comments)
       : [...records[name].values()].map(item => item.row);
-    const table = identifier(applicationTables[name]);
+    const table = tableName(name);
     const seals = [];
     for (const original of rows) {
       const row = { ...original };
@@ -202,12 +207,13 @@ function statements(records) {
   return writes;
 }
 
-function planFor(snapshot, attachments, checkpoint) {
-  const { records, rows, manifest, batch, sourceHash } = project(snapshot, attachments);
+function planFor(snapshot, attachments, checkpoint, objects) {
+  const storage = objects && storageMap(snapshot, objects);
+  const { records, rows, manifest, batch, sourceHash } = project(snapshot, storage?.imageMap ?? attachments);
   checkAssociations(records);
   const batches = [];
   let bytes = 0;
-  for (const write of statements(records)) {
+  for (const write of statements(records, storage)) {
     const data = JSON.stringify([write.sql, write.values]);
     const length = Buffer.byteLength(data);
     check(write.values.reduce((sum, value) => sum + (typeof value === 'string'
@@ -222,7 +228,7 @@ function planFor(snapshot, attachments, checkpoint) {
     bytes += length;
   }
   if (checkpoint && !batches.length) batches.push([]);
-  return { rows, batches, batch, sourceHash, hash: manifest.digest('hex'),
+  return { rows, batches, batch, sourceHash, hash: manifest.digest('hex'), mapsStorage: !!storage,
     checkpoint: checkpoint || batches.length > 1 };
 }
 
@@ -238,11 +244,12 @@ const plain = rows => rows.map(row => ({ ...row }));
 function signature(query, fields) {
   return "(SELECT json_group_array(json_array(" + fields + ")) FROM (" + query + "))";
 }
-async function checkSchema(db, checkpoint, plan) {
+async function checkSchema(db, checkpoint, mapsStorage, plan) {
   const reference = new DatabaseSync(':memory:');
   try {
     reference.exec('PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY');
-    for (const name of migrations) reference.exec(readFileSync(new URL('../../migrations/' + name, import.meta.url), 'utf8'));
+    const expectedMigrations = mapsStorage ? migrations : originalMigrations;
+    for (const name of expectedMigrations) reference.exec(readFileSync(new URL('../../migrations/' + name, import.meta.url), 'utf8'));
     if (checkpoint) reference.exec(checkpointSql);
     const clauses = [];
     const params = [];
@@ -255,9 +262,9 @@ async function checkSchema(db, checkpoint, plan) {
     }
     if (await db.prepare(hasHistory).first()) {
       const history = await db.prepare(historySql).all();
-      check(equal(history.results.map(row => row.name), migrations), 'SCHEMA');
+      check(equal(history.results.map(row => row.name), expectedMigrations), 'SCHEMA');
       clauses.push(signature(historySql, 'name') + '=?');
-      params.push(JSON.stringify(migrations.map(name => [name])));
+      params.push(JSON.stringify(expectedMigrations.map(name => [name])));
     } else {
       clauses.push('NOT EXISTS (' + hasHistory + ')');
     }
@@ -279,14 +286,16 @@ async function checkSchema(db, checkpoint, plan) {
   }
 }
 
-function readySql(allowImportedState = false) {
+function readySql(mapsStorage, allowImportedState = false) {
   const empty = allowImportedState ? effects : [...effects, ...imported];
   return ["EXISTS (SELECT 1 FROM backend_environment WHERE id=1 AND stage='dev')",
+    ...(mapsStorage ? ['NOT EXISTS (SELECT 1 FROM attachment_uploads)'] : []),
     ...empty.map(name => 'NOT EXISTS (SELECT 1 FROM ' + identifier(name) + ')')].join(' AND ');
 }
 
 function prefixFor(plan, completed) {
   const prefix = Object.fromEntries(order.map(name => [name, new Map()]));
+  if (plan.mapsStorage) prefix[sourceTable] = new Map();
   for (let i = 0; i < completed; i++) advance(prefix, plan.batches[i]);
   return prefix;
 }
@@ -294,11 +303,11 @@ function prefixFor(plan, completed) {
 function advance(prefix, batch) {
   // The first write can be a redacted, not-yet-sealed parent or a conversation
   // without its active pointer. A subsequent update replaces that expectation.
-  for (const { name, row } of batch) prefix[name].set(row.id, row);
+  for (const { name, row } of batch) prefix[name].set(row[sourceKey(name)], row);
 }
 
 function cardinalities(prefix) {
-  return order.map(name => '(SELECT count(*) FROM ' + identifier(applicationTables[name]) + ')=' +
+  return Object.keys(prefix).map(name => '(SELECT count(*) FROM ' + tableName(name) + ')=' +
     prefix[name].size).join(' AND ');
 }
 
@@ -312,7 +321,7 @@ async function readCheckpoint(db, plan) {
 }
 
 function guard(db, schema, plan, prefix, completed) {
-  const clauses = [readySql(), cardinalities(prefix), ...schema.clauses];
+  const clauses = [readySql(plan.mapsStorage), cardinalities(prefix), ...schema.clauses];
   const params = [...schema.params];
   if (schema.checkpoint) {
     if (completed) {
@@ -327,13 +336,14 @@ function guard(db, schema, plan, prefix, completed) {
 }
 
 async function verify(db, prefix, allowImportedState) {
-  check((await db.prepare('SELECT (' + readySql(allowImportedState) + ') AS ok').first())?.ok === 1, 'NOT_ISOLATED');
+  check((await db.prepare('SELECT (' + readySql(!!prefix[sourceTable], allowImportedState) + ') AS ok').first())?.ok === 1, 'NOT_ISOLATED');
   check((await db.prepare('SELECT (' + cardinalities(prefix) + ') AS ok').first())?.ok === 1, 'MISMATCH');
   check((await db.prepare('PRAGMA foreign_key_check').all()).results.length === 0, 'FOREIGN_KEYS');
-  for (const name of order) {
+  for (const name of Object.keys(prefix)) {
     const expected = prefix[name];
     const ids = [...expected.keys()].sort();
-    const table = identifier(applicationTables[name]);
+    const table = tableName(name);
+    const field = sourceKey(name);
     let cursor;
     for (let i = 0; i < ids.length;) {
       let limit = 0;
@@ -344,7 +354,7 @@ async function verify(db, prefix, allowImportedState) {
         bytes += length;
         limit++;
       }
-      const query = 'SELECT * FROM ' + table + (cursor ? ' WHERE id>?' : '') + ' ORDER BY id LIMIT ?';
+      const query = 'SELECT * FROM ' + table + (cursor ? ' WHERE ' + field + '>?' : '') + ' ORDER BY ' + field + ' LIMIT ?';
       const { results } = await db.prepare(query).bind(...(cursor ? [cursor, limit] : [limit])).all();
       check(results.length === limit, 'MISMATCH');
       for (const result of results) {
@@ -360,7 +370,7 @@ async function restore(db, plan, verifyOnly, allowImportedState) {
   const tracked = Boolean(await db.prepare(
     "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='import_checkpoint'").first());
   check(!tracked || checkpoint, 'SCHEMA');
-  let schema = await checkSchema(db, tracked, verifyOnly ? null : plan);
+  let schema = await checkSchema(db, tracked, plan.mapsStorage, verifyOnly ? null : plan);
   const completed = tracked ? await readCheckpoint(db, plan) : 0;
   if (verifyOnly) {
     check(!checkpoint || completed === plan.batches.length, 'INCOMPLETE');
@@ -375,13 +385,13 @@ async function restore(db, plan, verifyOnly, allowImportedState) {
     await verify(db, prefix);
     if (completed === plan.batches.length) return;
   } else {
-    check((await db.prepare('SELECT (' + readySql() + ' AND ' + cardinalities(prefix) +
+    check((await db.prepare('SELECT (' + readySql(plan.mapsStorage) + ' AND ' + cardinalities(prefix) +
       ') AS ok').first())?.ok === 1, 'NOT_ISOLATED');
     if (checkpoint && !tracked) {
       // Some bindings compile statements before the transaction. Create only
       // the verified empty table here. The first row commits with batch one.
       await db.batch([guard(db, schema, plan, prefix, 0), db.prepare(checkpointSql)]);
-      schema = await checkSchema(db, true);
+      schema = await checkSchema(db, true, plan.mapsStorage);
     }
   }
 
@@ -397,7 +407,7 @@ async function restore(db, plan, verifyOnly, allowImportedState) {
     await db.batch(commands);
     advance(prefix, batch);
   }
-  await checkSchema(db, checkpoint);
+  await checkSchema(db, checkpoint, plan.mapsStorage);
   if (checkpoint) check(await readCheckpoint(db, plan) === plan.batches.length, 'INCOMPLETE');
   await verify(db, prefix);
 }
@@ -406,14 +416,15 @@ export async function restoreApplication(db, snapshot, options = {}) {
   try {
     check(options && typeof options === 'object' && [null, Object.prototype].includes(Object.getPrototypeOf(options))
       && Reflect.ownKeys(options).every(k =>
-        ['verifyOnly', 'attachments', 'allowImportedState', 'checkpoint'].includes(k)
+        ['verifyOnly', 'attachments', 'allowImportedState', 'checkpoint', 'objects'].includes(k)
         && Object.hasOwn(Object.getOwnPropertyDescriptor(options, k), 'value'))
       && (options.checkpoint === undefined || typeof options.checkpoint === 'boolean')
       && (options.verifyOnly === undefined || typeof options.verifyOnly === 'boolean')
       && (options.allowImportedState === undefined || typeof options.allowImportedState === 'boolean')
       && (!options.allowImportedState || options.verifyOnly === true)
+      && (options.objects === undefined || (Array.isArray(options.objects) && options.attachments === undefined))
       && (options.attachments === undefined || options.attachments instanceof Map), 'INPUT');
-    const plan = planFor(snapshot, options.attachments, options.checkpoint === true);
+    const plan = planFor(snapshot, options.attachments, options.checkpoint === true, options.objects);
     await restore(db, plan, options.verifyOnly === true, options.allowImportedState === true);
     return { rows: plan.rows, tables: order.length };
   } catch (error) {

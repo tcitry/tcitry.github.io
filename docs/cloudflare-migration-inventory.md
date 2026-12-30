@@ -95,8 +95,8 @@ DEV-3124 · 源码基线 `27541f043`。下文区分现有行为与拟建接口�
 | M | comments.syncMyAuthorImage | — | POST /api/v1/me/comments/avatar | CommentThread | 从已验证身份取 HTTPS 头像，每次最多检查 100 条本人未删除评论，缺头像或限流返回 updated 0 |
 | M | comments.add | pathname,body,parentId?,imageIds?,articleTitle? | POST /api/v1/comments | CommentThread | 用户名取已验身份，正文 ≤4000 字或有图。父评论须同页有效。绑定图片、计数、偏好、站内通知和待发邮件原子提交，失败无残留 |
 | M | comments.remove | id | DELETE /api/v1/comments/:id | AdminPanel,CommentThread | 本人或博主。清正文、姓名、头像和图片，可见数减一，重复删除不减计数 |
-| Q | commentImages.getUrl | imageId | GET /api/v1/images/:imageId/url | 无 | 只允许评论用途，返回受保护下载路径或 null，临时图限本人 |
-| M | commentImages.discard | imageId | DELETE /api/v1/images/:imageId | CommentThread,ConsultationImages | 仅本人未绑定图片，已绑定拒绝，缺失可重复，失败补偿清理 |
+| Q | commentImages.getUrl | imageId | GET /api/v1/attachments/comment/:imageId/url | 无 | 只允许评论用途，返回受保护下载路径或 null，临时图限本人 |
+| M | commentImages.discard | imageId | DELETE /api/v1/attachments/:purpose/:imageId | attachment-hooks | 仅本人未绑定图片，已绑定拒绝，重复放弃保持失效，失败补偿清理 |
 
 ### 会员与咨询
 
@@ -150,10 +150,10 @@ DEV-3124 · 源码基线 `27541f043`。下文区分现有行为与拟建接口�
 | --- | --- | --- | --- |
 | POST | /indexnow/release | POST /api/v1/indexnow/release | 校验时间、签名、线上 marker 和 pages 摘要，重放过期请求返回 403 |
 | POST | /indexnow/verify | POST /api/v1/indexnow/verify | 仅验证候选，204 或 404。公网根路径证明文件行为不变 |
-| POST | /comment-images/upload | POST /api/v1/images | 校验来源和用户、用途、JPEG/PNG/WebP/GIF 魔数与实际流大小 ≤5 MiB，成功 201 返回 imageId，超限 413，登记失败撤回对象 |
-| OPTIONS | /comment-images/upload | OPTIONS /api/v1/images | 允许来源 204，其余 403，按 Origin 区分 |
-| GET | /comment-images/file | GET /api/v1/images/:imageId | 登录校验和双向引用，咨询仅双方，未绑定仅本人，禁共享缓存和 MIME 嗅探 |
-| OPTIONS | /comment-images/file | OPTIONS /api/v1/images/:imageId | 与上传同一来源策略，不返回对象 |
+| POST | /comment-images/upload | POST /api/v1/attachments/:purpose | 校验来源和用户、用途、JPEG/PNG/WebP/GIF 结构与实际流大小 ≤5 MiB，成功 201 返回 imageId，超限 413，登记失败撤回对象 |
+| OPTIONS | /comment-images/upload | OPTIONS /api/v1/attachments/:purpose | 允许来源 204，其余 403，按 Origin 区分 |
+| GET | /comment-images/file | GET /api/v1/attachments/:purpose/:imageId | 登录校验和双向引用，咨询仅双方，未绑定仅本人，禁共享缓存和 MIME 嗅探 |
+| OPTIONS | /comment-images/file | OPTIONS /api/v1/attachments/:purpose/:imageId | 与上传同一来源策略，不返回对象 |
 | POST | /email/unsubscribe | POST /api/v1/email/unsubscribe | 兼容一键退订，缺分类或未知分类全退，成功 204，失效 404，错误请求体 400 |
 
 新邮件先改用站点控制的退订地址。保留站点 `/email/unsubscribe/` 页面和旧令牌。历史 List-Unsubscribe 请求可能直达供应商域名，站点 Worker 不能接管该域名。盘点旧邮件影响，在切换前验证过渡转发与退订抑制同步，记录无法永久兼容旧头的范围和处理决定。禁止把临时桥当作完全退役。任何环境均不得记录退订参数。

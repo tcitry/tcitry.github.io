@@ -4,15 +4,15 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler';
 import { recoverGeneration } from './recover.mjs';
+import { migrations } from './restore.mjs';
 
 async function initialize(db) {
   const tables = await db.prepare("SELECT name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' " +
     "AND name NOT IN ('_cf_KV','_cf_METADATA') LIMIT 1").first();
   if (tables) return; // Exact schema and stage checked by restoreApplication.
   const statements = [];
-  for (const name of ['0001_environment', '0002_application', '0003_identity',
-    '0004_outbox', '0005_rate_limits', '0006_operation_receipts']) {
-    const sql = await readFile(new URL('../../migrations/' + name + '.sql', import.meta.url), 'utf8');
+  for (const name of migrations) {
+    const sql = await readFile(new URL('../../migrations/' + name, import.meta.url), 'utf8');
     for (const statement of unstable_splitSqlQuery(sql)) statements.push(db.prepare(statement));
   }
   statements.push(db.prepare("INSERT INTO backend_environment VALUES(1,'dev')"));

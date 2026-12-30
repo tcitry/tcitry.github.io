@@ -1,4 +1,5 @@
 import type { BrowserClerk } from '@clerk/react';
+import type { AttachmentPurpose } from '../comments/attachment-shared';
 
 // Instance lifetime = one Clerk user + session. Do not reuse after a switch.
 // Kept separate from the live client until the isolated login tests pass.
@@ -8,6 +9,9 @@ type SessionProvider = {
   getToken: (options: { skipCache: boolean }) => Promise<string | null>;
 };
 type AccountRead = 'membership' | 'consultation-role';
+type AttachmentOperation =
+  | { method: 'POST'; file: Blob; requestId: string }
+  | { method: 'GET' | 'DELETE'; imageId: string };
 const readerActions = ['getReadingMark', 'setReadingMark', 'clearReadingMark', 'listReadingMarks',
   'listPageTextAnnotations', 'listTextAnnotations', 'createTextAnnotation', 'deleteTextAnnotation'] as const;
 
@@ -38,7 +42,15 @@ export function createWorkerSession(provider: SessionProvider, fetcher: typeof f
 
   // Only the named operations below can choose an endpoint. Serialize a write
   // once so a token refresh retries the same request ID and the same body.
-  async function request(path: string, signal: AbortSignal, body?: string, events = false) {
+  async function request(path: string, signal: AbortSignal, body?: string, events = false, image?: AttachmentOperation) {
+    const method = image?.method ?? (body === undefined ? 'GET' : 'POST');
+    const headers: Record<string, string> = {
+      accept: events ? 'text/event-stream' : image?.method === 'GET' ? 'image/*' : 'application/json',
+    };
+    if (image?.method === 'POST') {
+      headers['content-type'] = image.file.type;
+      headers['x-request-id'] = image.requestId;
+    } else if (body !== undefined) headers['content-type'] = 'application/json';
     for (const skipCache of [false, true]) {
       checkSession();
       signal.throwIfAborted();
@@ -58,11 +70,10 @@ export function createWorkerSession(provider: SessionProvider, fetcher: typeof f
         throw Error('UNAUTHENTICATED');
       }
       const response = await fetcher(path, {
-        method: body === undefined ? 'GET' : 'POST', body, signal, mode: 'same-origin',
-        headers: { authorization: 'Bearer ' + token, accept: events ? 'text/event-stream' : 'application/json',
-          ...(body !== undefined && { 'content-type': 'application/json' }) },
-        // POST must include Origin. Never forward the page path or query.
-        referrerPolicy: body === undefined ? 'no-referrer' : 'strict-origin',
+        method, body: image?.method === 'POST' ? image.file : body, signal, mode: 'same-origin',
+        headers: { ...headers, authorization: 'Bearer ' + token },
+        // Writes must include Origin. Never forward the page path or query.
+        referrerPolicy: method === 'GET' ? 'no-referrer' : 'strict-origin',
         cache: 'no-store', credentials: 'omit', redirect: 'error',
       }).catch(() => {
         signal.throwIfAborted();
@@ -81,12 +92,15 @@ export function createWorkerSession(provider: SessionProvider, fetcher: typeof f
       }
       if (response.status === 401 || response.status === 403) {
         void response.body?.cancel().catch(() => {});
-        close();
+        // Resource-specific attachment denial doesn't invalidate other views.
+        if (!image || response.status === 401) close();
         throw Error(response.status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN');
       }
       const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
-      if (!response.ok || mime !== (events ? 'text/event-stream' : 'application/json')) {
+      if (!response.ok || (image?.method !== 'GET' && mime !== headers.accept)) {
         void response.body?.cancel().catch(() => {});
+        if (image && response.status === 413) throw Error('FILE_TOO_LARGE');
+        if (image && response.status === 415) throw Error('INVALID_INPUT');
         if (response.status === 429) throw Error('RATE_LIMITED');
         if (response.status === 409) throw Error('REQUEST_CONFLICT');
         if (response.status === 400) throw Error('INVALID_INPUT');
@@ -109,6 +123,30 @@ export function createWorkerSession(provider: SessionProvider, fetcher: typeof f
   async function read(view: AccountRead) {
     if (view !== 'membership' && view !== 'consultation-role') throw Error('UNKNOWN_VIEW');
     return json('/api/v1/me/' + view, controller.signal);
+  }
+  // The caller supplies an ID and purpose, never a URL. Check the session
+  // again after consuming all bytes, including late responses after logout.
+  async function attachment<T>(purpose: AttachmentPurpose, operation: AttachmentOperation,
+    signal: AbortSignal, consume: (response: Response) => Promise<T>) {
+    if (purpose !== 'comment' && purpose !== 'consultation') throw Error('INVALID_INPUT');
+    const image = {...operation};
+    let path = '/api/v1/attachments/' + purpose;
+    if (image.method === 'POST') {
+      if (!(image.file instanceof Blob) || typeof image.requestId !== 'string' ||
+          !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(image.requestId)) {
+        throw Error('INVALID_INPUT');
+      }
+    } else {
+      if ((image.method !== 'GET' && image.method !== 'DELETE') || typeof image.imageId !== 'string' ||
+          !/^[a-zA-Z0-9_-]{1,256}$/.test(image.imageId)) throw Error('INVALID_INPUT');
+      path += '/' + image.imageId;
+    }
+    const combined = AbortSignal.any([controller.signal, signal]);
+    const response = await request(path, combined, undefined, false, image);
+    const value = await consume(response);
+    checkSession();
+    combined.throwIfAborted();
+    return value;
   }
   async function bookmark(operation: 'get' | 'set' | 'list', args: object, signal: AbortSignal) {
     if (operation !== 'get' && operation !== 'set' && operation !== 'list') throw Error('UNKNOWN_VIEW');
@@ -140,7 +178,8 @@ export function createWorkerSession(provider: SessionProvider, fetcher: typeof f
     checkSession();
     return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
   }
-  return { read, bookmark, bookmarkEvents, reader, readerEvents, readerDraftScope, close, onClose, signal: controller.signal };
+  return { read, bookmark, bookmarkEvents, reader, readerEvents, readerDraftScope, attachment,
+    close, onClose, signal: controller.signal };
 }
 
 type ClerkClient = Pick<BrowserClerk, 'session' | 'user' | 'addListener'>;

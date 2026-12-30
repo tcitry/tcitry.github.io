@@ -206,6 +206,45 @@ function stopBefore(state, number) {
   };
 }
 
+test('the seventh migration checkpoints every source namespace and verifies all metadata on resume', async t => {
+  const { db, sql, state, count } = fixture(t, 'dev', true);
+  const migration = '0007_attachment_lifecycle.sql';
+  sql.exec(readFileSync(new URL(migration, migrations), 'utf8'));
+  sql.prepare('INSERT INTO d1_migrations (name) VALUES (?)').run(migration);
+  const objects = [];
+  const entries = Array.from({ length: 132 }, (_, i) => {
+    const group = ['root', 'agent', 'rateLimiter'][i % 3];
+    const id = 'blob-' + Math.floor(i / 3);
+    const data = Buffer.from('fixture-' + i);
+    const digest = createHash('sha256').update(data).digest();
+    objects.push({ key: createHash('sha256').update(JSON.stringify([group, id])).digest('hex'),
+      digest: digest.toString('hex'), body: data.toString('base64') });
+    return { key: JSON.stringify([group, '_storage', id]),
+      body: JSON.stringify({ _id: id, size: data.length, sha256: digest.toString('base64') }) };
+  });
+  const input = snapshot(...entries, bookmark);
+  stopBefore(state, 3);
+  await assert.rejects(restoreApplication(db, input, { objects }), /RESTORE_FAILED/);
+  assert.equal(count('attachment_sources'), 96);
+  assert.equal(count('bookmarks'), 0);
+  sql.exec("BEGIN; UPDATE attachment_sources SET kind='agent'");
+  await assert.rejects(restoreApplication(db, input, { objects }), /MISMATCH/);
+  sql.exec('ROLLBACK');
+  assert.deepEqual(await restoreApplication(db, input, { objects }), { rows: 1, tables: 19 });
+  assert.equal(count('attachment_sources'), 132);
+  assert.equal(count('attachment_uploads'), 0);
+  assert.equal(count('bookmarks'), 1);
+  const batches = state.batches;
+  const options = { objects: objects.reverse(), verifyOnly: true, allowImportedState: true };
+  await restoreApplication(db, input, options);
+  sql.exec("BEGIN; DELETE FROM attachment_sources WHERE source_group='agent'");
+  await assert.rejects(restoreApplication(db, input, options), /MISMATCH/);
+  sql.exec('ROLLBACK');
+  sql.exec("INSERT INTO attachment_uploads VALUES('id','a','comment','req','uploads/id',lower(hex(zeroblob(32))),1,'image/png',0,NULL,'staging')");
+  await assert.rejects(restoreApplication(db, input, options), /NOT_ISOLATED/);
+  assert.equal(state.batches, batches);
+});
+
 test('paginated readback includes multi-byte rows over 1 MB, large checkpoints and ordered resume', async t => {
   const { db, sql, state, count } = fixture(t, 'dev', true);
   const note = '合成记录'.repeat(90_000);
