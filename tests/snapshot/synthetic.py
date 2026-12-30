@@ -47,6 +47,18 @@ def snapshot_bytes(declared, final=False):
     if full:
         owner = base['owner']
         author = 'https://issuer.invalid|user_author'
+        records['root', 'emailPreferences'] = [
+            dict(_id='preferences', _creationTime=12.25, owner=owner, enabled=True, commentReply=not final,
+                 likes=True, newComment=False, newsletter=False, unsubscribeToken='legacy-synthetic',
+                 cachedEmail='example@example.invalid', emailDisabledAt=0, updatedAt=13, resendContactId='legacy')]
+        records['root', 'emailSendLog'] = [
+            dict(_id='queued', _creationTime=14.75, notificationId='reply-note', recipient='github:user:123',
+                 email='example@example.invalid', status='queued', providerMessageId='example-queued',
+                 idempotencyKey='reply:old', createdAt=14),
+            dict(_id='suppressed', _creationTime=15, recipient='', email='old@example.invalid', status='failed',
+                 reason='email.bounced', resendId='legacy', createdAt=15)]
+        records['root', 'emailThreadThrottle'] = [
+            dict(_id='throttle', _creationTime=14.5, recipient=owner, threadKey='/fixture/#reply', lastSentAt=14)]
         comment.update(owner='github:user:123', importSource='giscus', externalId='4321',
                        sourceDiscussionNumber=10, githubUserId=123)
         child['likeCount'] = 1

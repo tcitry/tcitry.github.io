@@ -67,7 +67,7 @@ for (const file of files('convex')) {
 }
 
 test('each registered function has an explicit signature, destination and acceptance check', () => {
-  for (const [type, count] of Object.entries({Q: 28, M: 20, A: 4, IQ: 5, IM: 20, IA: 3})) {
+  for (const [type, count] of Object.entries({Q: 28, M: 20, A: 4, IQ: 5, IM: 21, IA: 3})) {
     assert.equal(endpoints.filter(([kind]) => kind === type).length, count, 'Review inventory totals for ' + type);
   }
   const actual = contracts.map(([type, name, args, target, ...rest]) => {
@@ -84,7 +84,7 @@ test('caller inventory includes both branches of conditional queries and mutatio
   const callers = new Map();
   for (const file of files('src/components')) {
     const code = read('src/components/' + file);
-    if (!code.includes('convex/_generated/api') && !/from ['"](?:\.\/reader-hooks(?:-panels)?|\.\.\/social\/social-hooks)['"]/.test(code)) continue;
+    if (!code.includes('convex/_generated/api') && !/from ['"](?:\.\/reader-hooks(?:-panels)?|\.\.\/social\/social-hooks|(?:\.\/|\.\.\/email\/)email-hooks)['"]/.test(code)) continue;
     for (const [, name] of code.matchAll(/\bapi\.(\w+\.\w+)\b/g)) {
       if (!callers.has(name)) callers.set(name, new Set());
       callers.get(name).add(file.split('/').at(-1).replace(/\.tsx?$/, ''));

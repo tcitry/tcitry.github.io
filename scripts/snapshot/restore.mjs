@@ -4,12 +4,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { applicationTables, fromApplicationRow, toApplicationRow } from './projection.mjs';
 import { storageMap } from './storage-map.mjs';
+import { openEmailToken, sealEmailToken } from '../../worker/lib/email-token.ts';
 
 const originalMigrations = [
   '0001_environment.sql', '0002_application.sql', '0003_identity.sql',
   '0004_outbox.sql', '0005_rate_limits.sql', '0006_operation_receipts.sql',
 ];
-export const migrations = [...originalMigrations, '0007_attachment_lifecycle.sql', '0008_social.sql'];
+export const migrations = [...originalMigrations, '0007_attachment_lifecycle.sql', '0008_social.sql', '0009_email.sql'];
 const sourceTable = 'attachment_sources';
 const sourceKey = name => name === sourceTable ? 'object_key' : 'id';
 const tableName = name => identifier(name === sourceTable ? sourceTable : applicationTables[name]);
@@ -207,10 +208,28 @@ function statements(records, storage) {
   return writes;
 }
 
-function planFor(snapshot, attachments, checkpoint, objects) {
+async function planFor(db, snapshot, attachments, checkpoint, objects, emailKey, verifyOnly) {
   const storage = objects && storageMap(snapshot, objects);
   const { records, rows, manifest, batch, sourceHash } = project(snapshot, storage?.imageMap ?? attachments);
   checkAssociations(records);
+  const secured = !!await db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='email_runtime'").first();
+  if (records.emailPreferences.size) {
+    // A sealed legacy recovery remains verifiable. New copies require the
+    // protected layout even when the original application stored raw tokens.
+    check(secured || verifyOnly, 'EMAIL_SCHEMA');
+    if (secured) {
+      check(typeof emailKey==='string' && /^[a-f0-9]{64}$/.test(emailKey),'EMAIL_KEY');
+      const env = { EMAIL_TOKEN_KEY:emailKey };
+      for (const {row} of records.emailPreferences.values()) {
+        const saved = await db.prepare('SELECT unsubscribe_token FROM email_preferences WHERE id=?')
+          .bind(row.id).first();
+        const raw = row.unsubscribe_token;
+        const envelope = saved ? saved.unsubscribe_token : await sealEmailToken(env,row.owner,raw);
+        check(await openEmailToken(env,row.owner,envelope)===raw,'EMAIL_TOKEN');
+        row.unsubscribe_token = envelope;
+      }
+    }
+  }
   const batches = [];
   let bytes = 0;
   for (const write of statements(records, storage)) {
@@ -224,7 +243,12 @@ function planFor(snapshot, attachments, checkpoint, objects) {
       bytes = 0;
     }
     batches.at(-1).push(write);
-    manifest.update(data);
+    // Random nonces for uncommitted inserts must not invalidate a resumable
+    // plan. The source hash covers every original field. Pin the keyed digest
+    // here and authenticate every persisted envelope before reusing it.
+    if (secured && write.name==='emailPreferences') {
+      manifest.update(JSON.stringify([write.sql,write.row.id,write.row.unsubscribe_token.slice(0,67)]));
+    } else manifest.update(data);
     bytes += length;
   }
   if (checkpoint && !batches.length) batches.push([]);
@@ -250,13 +274,16 @@ async function checkSchema(db, checkpoint, mapsStorage, plan) {
     reference.exec('PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY');
     const social = mapsStorage && await db.prepare(
       "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='social_runtime'").first();
-    const expectedMigrations = !mapsStorage ? originalMigrations : social ? migrations : migrations.slice(0,7);
+    const mail = social && await db.prepare(
+      "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='email_runtime'").first();
+    const expectedMigrations = !mapsStorage ? originalMigrations : mail ? migrations : migrations.slice(0,social ? 8 : 7);
     for (const name of expectedMigrations) reference.exec(readFileSync(new URL('../../migrations/' + name, import.meta.url), 'utf8'));
     if (checkpoint) reference.exec(checkpointSql);
     const clauses = [];
     const params = [];
     if (social) {
-      for (const name of ['social_runtime', 'social_pending', 'social_import_batches']) {
+      for (const name of ['social_runtime', 'social_pending', 'social_import_batches',
+        ...(mail ? ['email_runtime','email_reply_versions','email_unsubscribe_inbox','email_unsubscribe_progress'] : [])]) {
         const empty = 'NOT EXISTS (SELECT 1 FROM ' + name + ')';
         check((await db.prepare('SELECT ' + empty + ' AS ok').first())?.ok === 1, 'NOT_ISOLATED');
         clauses.push(empty);
@@ -425,7 +452,7 @@ export async function restoreApplication(db, snapshot, options = {}) {
   try {
     check(options && typeof options === 'object' && [null, Object.prototype].includes(Object.getPrototypeOf(options))
       && Reflect.ownKeys(options).every(k =>
-        ['verifyOnly', 'attachments', 'allowImportedState', 'checkpoint', 'objects'].includes(k)
+        ['verifyOnly', 'attachments', 'allowImportedState', 'checkpoint', 'objects','emailKey'].includes(k)
         && Object.hasOwn(Object.getOwnPropertyDescriptor(options, k), 'value'))
       && (options.checkpoint === undefined || typeof options.checkpoint === 'boolean')
       && (options.verifyOnly === undefined || typeof options.verifyOnly === 'boolean')
@@ -433,7 +460,8 @@ export async function restoreApplication(db, snapshot, options = {}) {
       && (!options.allowImportedState || options.verifyOnly === true)
       && (options.objects === undefined || (Array.isArray(options.objects) && options.attachments === undefined))
       && (options.attachments === undefined || options.attachments instanceof Map), 'INPUT');
-    const plan = planFor(snapshot, options.attachments, options.checkpoint === true, options.objects);
+    const plan = await planFor(db, snapshot, options.attachments, options.checkpoint === true,
+      options.objects, options.emailKey, options.verifyOnly===true);
     await restore(db, plan, options.verifyOnly === true, options.allowImportedState === true);
     return { rows: plan.rows, tables: order.length };
   } catch (error) {

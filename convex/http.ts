@@ -3,6 +3,8 @@ import {httpAction} from "./_generated/server";
 import {internal} from "./_generated/api";
 import {env} from "./_generated/server";
 import {download, upload, uploadOptions} from "./commentImages";
+import {parseOneClick} from "../src/lib/email-one-click";
+import {DEFAULT_SITE_URL,siteUrl} from "./emailShared";
 
 const http = httpRouter();
 // The build credential can deploy but cannot run arbitrary internal actions.
@@ -48,23 +50,25 @@ http.route({
   path: "/email/unsubscribe",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
-    const url = new URL(request.url);
-    const token = url.searchParams.get("token")?.trim();
-    if (!token) return new Response("Missing token", {status: 400});
-    const category = url.searchParams.get("category");
-    const body = await request.text();
-    const oneClick = body.includes("List-Unsubscribe=One-Click");
-    if (!oneClick && body.trim()) return new Response("Unsupported body", {status: 400});
+    const result = (status:number) => new Response(null,{status,headers:{"cache-control":"private, no-store"}});
+    const input = await parseOneClick(request,true).catch(()=>null);
+    if (!input) return result(400);
+    const {token,category} = input;
     try {
-      if (category === "commentReply" || category === "likes" || category === "newComment" || category === "newsletter") {
-        await ctx.runMutation(internal.emailPreferences.unsubscribeByTokenInternal, {token, category});
-      } else {
-        await ctx.runMutation(internal.emailPreferences.unsubscribeByTokenInternal, {token, all: true});
+      // Historical platform-domain headers cannot be rewritten. After the
+      // freeze only relay this exact action to the dedicated target route.
+      if (env.EMAIL_UNSUBSCRIBE_TARGET) {
+        if (env.EMAIL_UNSUBSCRIBE_TARGET!=="cloudflare" || siteUrl()!==DEFAULT_SITE_URL) return result(503);
+        const response = await fetch(DEFAULT_SITE_URL+"/api/v1/email/one-click",{
+          method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(input),
+          redirect:"manual",signal:AbortSignal.timeout(8000),
+        });
+        return result(response.status===204 ? 204 : 503);
       }
-      return new Response(null, {status: 204});
-    } catch {
-      return new Response("Invalid token", {status: 404});
-    }
+      const applied = await ctx.runMutation(internal.emailPreferences.unsubscribeByTokenInternal,
+        category ? {token,category} : {token,all:true});
+      return result(applied===null ? 404 : 204);
+    } catch { return result(503); }
   }),
 });
 

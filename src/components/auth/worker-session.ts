@@ -217,7 +217,11 @@ export function createWorkerSession(provider: SessionProvider, fetcher: typeof f
     if (!response.body) throw Error('UNAVAILABLE');
     return response;
   }
-  return { read, bookmark, bookmarkEvents, reader, readerEvents, readerDraftScope, attachment, social, socialEvents,
+  async function email(action: 'getMine' | 'updateMine', input: unknown, signal: AbortSignal) {
+    if (action !== 'getMine' && action !== 'updateMine') throw Error('UNKNOWN_VIEW');
+    return json('/api/v1/email/' + action, AbortSignal.any([controller.signal, signal]), JSON.stringify(input));
+  }
+  return { read, bookmark, bookmarkEvents, reader, readerEvents, readerDraftScope, attachment, social, socialEvents, email,
     close, onClose, signal: controller.signal };
 }
 

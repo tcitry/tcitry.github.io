@@ -2,7 +2,7 @@
 
 DEV-3124 · 源码基线 `27541f043`。下文区分现有行为与拟建接口。现网仍由 Convex 承接这些功能。只有在完成数据核对和逐项验收后才能切换。本文和测试均不需要连接任何环境。
 
-本版共 19 张应用表和 19 张组件表，另查文件和调度。52 个公开函数中有 28 个查询、20 个事务写入和 4 个动作。另有 28 个内部函数、7 条 HTTP 路由、8 组限流配置。历史邮件、文章链接和写入冻结的具体验收见[停写清单](cloudflare-cutover-baseline.md)。
+本版共 19 张应用表和 19 张组件表，另查文件和调度。52 个公开函数中有 28 个查询、20 个事务写入和 4 个动作。另有 29 个内部函数、7 条 HTTP 路由、8 组限流配置。历史邮件、文章链接和写入冻结的具体验收见[停写清单](cloudflare-cutover-baseline.md)。
 
 ## 使用方法
 
@@ -125,11 +125,11 @@ DEV-3124 · 源码基线 `27541f043`。下文区分现有行为与拟建接口�
 | Q | notifications.hasUnread | — | GET /api/v1/notifications/has-unread | 无 | 仅可访问未读目标才返回 true |
 | Q | notifications.unreadCount | — | GET /api/v1/notifications/unread-count | AssistantWorkspace,LauncherUnread | 从本人最早 100 条未读筛可访问数，超过 99 展示 99+ |
 | M | notifications.markRead | id | PUT /api/v1/notifications/:id/read | NotificationsPanel | 仅收件人，保留首次已读时间，越权 NOT_FOUND |
-| Q | emailPreferences.getMine | — | GET /api/v1/me/email | EmailSettingsPanel | 无记录时各开关默认关闭，显示邮箱验证与投递可用状态 |
-| M | emailPreferences.updateMine | enabled?,commentReply?,likes?,newComment?,newsletter? | PATCH /api/v1/me/email | EmailSettingsPanel | 仅本人，更新已验证邮箱，只有博主能开启 newComment，显式启用清除禁用标志 |
-| Q | emailPreferences.getByToken | token | POST /api/v1/email/preferences/read | EmailUnsubscribe | 无需登录，凭据 ≤128 字，失效返回 null，不写偏好 |
-| M | emailPreferences.unsubscribeByToken | token,category?,all? | POST /api/v1/email/preferences/unsubscribe | EmailUnsubscribe | 全退优先，缺分类默认退评论回复，重复提交幂等 |
-| M | emailPreferences.updateByToken | token,enabled?,commentReply?,likes?,newComment?,newsletter? | PATCH /api/v1/email/preferences | EmailUnsubscribe | 仅凭据所属偏好，开启博主通知须校验所属人，失效报 INVALID_ARGUMENT |
+| Q | emailPreferences.getMine | — | POST /api/v1/email/getMine | EmailSettingsPanel | 无记录时各开关默认关闭，显示邮箱验证与投递可用状态 |
+| M | emailPreferences.updateMine | enabled?,commentReply?,likes?,newComment?,newsletter? | POST /api/v1/email/updateMine | EmailSettingsPanel | 仅本人，更新已验证邮箱，只有博主能开启 newComment，显式启用清除禁用标志 |
+| Q | emailPreferences.getByToken | token | POST /api/v1/email/getByToken | EmailUnsubscribe | 无需登录，凭据 ≤128 字，失效返回 null，不写偏好 |
+| M | emailPreferences.unsubscribeByToken | token,category?,all? | POST /api/v1/email/unsubscribeByToken | EmailUnsubscribe | 全退优先，缺分类默认退评论回复，重复提交幂等 |
+| M | emailPreferences.updateByToken | token,enabled?,commentReply?,likes?,newComment?,newsletter? | POST /api/v1/email/updateByToken | EmailUnsubscribe | 仅凭据所属偏好，开启博主通知须校验所属人，失效报 INVALID_ARGUMENT |
 
 ### AI 对话
 
@@ -156,7 +156,7 @@ DEV-3124 · 源码基线 `27541f043`。下文区分现有行为与拟建接口�
 | OPTIONS | /comment-images/upload | OPTIONS /api/v1/attachments/:purpose | 允许来源 204，其余 403，按 Origin 区分 |
 | GET | /comment-images/file | GET /api/v1/attachments/:purpose/:imageId | 登录校验和双向引用，咨询仅双方，未绑定仅本人，禁共享缓存和 MIME 嗅探 |
 | OPTIONS | /comment-images/file | OPTIONS /api/v1/attachments/:purpose/:imageId | 与上传同一来源策略，不返回对象 |
-| POST | /email/unsubscribe | POST /api/v1/email/unsubscribe | 兼容一键退订，缺分类或未知分类全退，成功 204，失效 404，错误请求体 400 |
+| POST | /email/unsubscribe | POST /api/v1/email/one-click | 兼容一键退订，缺分类全退，未知分类拒绝，成功 204，失效 404，错误请求体 400 |
 
 新邮件先改用站点控制的退订地址。保留站点 `/email/unsubscribe/` 页面和旧令牌。历史 List-Unsubscribe 请求可能直达供应商域名，站点 Worker 不能接管该域名。盘点旧邮件影响，在切换前验证过渡转发与退订抑制同步，记录无法永久兼容旧头的范围和处理决定。禁止把临时桥当作完全退役。任何环境均不得记录退订参数。
 
@@ -182,6 +182,7 @@ IQ、IM、IA 分别为内部查询、事务、动作。以下入口仅在后端�
 | IM | consultations.insertMessage | threadId,content,requestId,imageIds? | 个人 Pro 追问，拒绝已关闭线程，防重 |
 | IM | consultations.insertReply | threadId,content,requestId,imageIds? | 作者回复，同一事务写通知和状态 |
 | IM | emailPreferences.unsubscribeByTokenInternal | token,category?,all? | 一键退订复用偏好写入，重试安全 |
+| IM | emailPreferences.replayFrozenOptOut | token,category | 仅限回退，转交开启且停发时将冻结收件表的退订写回原库，回读成功才确认 |
 | IM | emailNotifications.prepareCommentReplyEmail | notificationId,now | 检查收件人、偏好、验证地址、线程节流和幂等，记 pending 或 skipped |
 | IA | emailNotifications.sendCommentReplyEmail | notificationId | 回复通知按配置入队，调用邮件服务，状态未知先对账 |
 | IM | emailNotifications.finishEmailSend | logId,threadKey,status,reason?,providerMessageId? | 仅更新 pending，写发送结果、禁用或节流状态 |

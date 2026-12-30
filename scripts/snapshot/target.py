@@ -91,6 +91,18 @@ def recover(archive, meta, identity, target, mode):
                CLOUDFLARE_DEV_REGISTRY_PATH=str(directory / 'registry'), WRANGLER_SEND_METRICS='false',
                CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV='false', CI='1')
     payload = dict(snapshot=archive.entries(), objects=archive.objects(), issuer=target['issuer'])
+    # Each isolated recovery gets an independent random key. Keep only an
+    # age-encrypted copy on this volume. Pass plaintext via the private pipe.
+    # Earlier sealed generations have no envelope key and are read-only.
+    wrapped = directory / 'email-key.age'
+    if not sealed_target and not wrapped.exists():
+        recipient = run_tool(['age-keygen', '-y'], identity).decode('ascii').strip()
+        exclusive(wrapped, run_tool(['age', '--encrypt', '-r', recipient], os.urandom(32)))
+    if wrapped.exists():
+        require(not wrapped.is_symlink() and wrapped.is_file() and wrapped.stat().st_nlink == 1)
+        secret = run_tool(['age', '--decrypt', '-i', '-', str(wrapped)], identity)
+        require(len(secret) == 32)
+        payload['emailKey'] = secret.hex()
     raw = subprocess.run([node, '--experimental-strip-types', str(HERE / 'run-local.mjs')],
                          input=canonical([payload, sealed_target]).encode(), env=env, cwd=HERE.parents[1],
                          timeout=900, check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout

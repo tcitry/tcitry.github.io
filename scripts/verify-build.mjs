@@ -346,6 +346,13 @@ for (const loc of locations) {
 }
 const email = await readFile(htmlPath('/email/unsubscribe/'), 'utf8');
 assert.match(email, /<meta\b[^>]*name="robots"[^>]*content="noindex/, 'Email settings must stay noindex');
+assert.match(email, /<meta\b[^>]*name="referrer"[^>]*content="no-referrer"/, 'Email links must not share a referrer');
+assert.match(email, /<html\b[^>]*data-private-email/, 'Email settings must opt out of telemetry');
+assert.doesNotMatch(email, /googletagmanager|googlesyndication|pvuv\.ai|data-blog-chat-widget|GoogleOneTapPrompt/i);
+for (const script of descendants(parse(email)).filter(node => node.tagName === 'script')) {
+  const src = attributes(script).src;
+  if (src) assert.match(src, /^\/(?!\/)/, 'Only same-origin scripts are allowed on email settings');
+}
 await access(path.join(output, new URL(defaultSocialImage).pathname));
 // Workers Builds 3ba1e083 died here: Promise.all opened every sitemap page at once
 // and hit EMFILE at index 1003 (dist/posts/.../index.html, nofile around 1024).

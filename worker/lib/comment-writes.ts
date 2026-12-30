@@ -4,6 +4,8 @@ import { prepareRateLimit } from './rate-limits';
 import { digest, fields, valid } from './social-page';
 import { commitOperation } from './write-batch';
 import { readerPath } from './reader-path';
+import { emailCanSend } from './email-config';
+import { newEmailToken } from './email-token';
 
 type Predicate = { sql: string; args: (string | number)[] };
 
@@ -72,17 +74,16 @@ function sessionGuard(db: D1Database, actor: Principal) {
     .bind(actor.expiresAt);
 }
 
-function preferences(db: D1Database, actor: Principal, now: number) {
+function preferences(db: D1Database, actor: Principal, now: number, token: string) {
   // The caller supplies only a verified Clerk email. Missing claims must
   // never erase an existing address or reset any consent or opt-out flag.
   const email = actor.email?.trim().toLowerCase();
   const verified = email && email.length <= 320 && /^[^\s@\u0000-\u001f\u007f]+@[^\s@]+\.[^\s@]+$/.test(email)
     && !/[\u0000-\u001f\u007f]/u.test(email) ? email : null;
-  const token = Array.from(crypto.getRandomValues(new Uint8Array(24)), byte => byte.toString(16).padStart(2, '0')).join('');
   return db.prepare(`INSERT INTO email_preferences
     (id,creation_time,owner,enabled,comment_reply,likes,new_comment,newsletter,unsubscribe_token,cached_email,updated_at)
     VALUES(?,?,?,0,0,0,0,0,?,?,?)
-    ON CONFLICT(owner) DO UPDATE SET cached_email=excluded.cached_email,updated_at=excluded.updated_at
+    ON CONFLICT(owner) DO UPDATE SET cached_email=excluded.cached_email,updated_at=max(email_preferences.updated_at+1,excluded.updated_at)
     WHERE excluded.cached_email IS NOT NULL AND email_preferences.cached_email IS NOT excluded.cached_email`)
     .bind(crypto.randomUUID(), now, actor.owner, token, verified, now);
 }
@@ -100,11 +101,16 @@ function notifications(env: Env, actor: Principal, commentId: string, reply: boo
       WHERE c.id=? AND p.owner<>c.owner AND p.deleted_at IS NULL`).bind(notice, now, commentId));
     // A self-reply has no notification. The job contains only a reference.
     // The consumer must recheck target visibility, preferences and throttling.
-    if (env.SIDE_EFFECTS_ENABLED === 'true' && env.CLOUDFLARE_EMAIL_ENABLED === 'true') {
+    if (emailCanSend(env)) {
       writes.push(db.prepare(`INSERT INTO outbox
         (id,event_key,kind,resource_id,revision,not_before,created_at,updated_at,next_at)
-        SELECT ?,?,'comment-reply',id,'1',0,?,?,? FROM notifications
-        WHERE id=? AND kind='comment_reply' AND comment_id=?`)
+        SELECT ?,?,'comment-reply',n.id,'reply-v1:' || coalesce(v.revision,1),0,?,?,? FROM notifications n
+        JOIN email_preferences p ON p.owner=n.recipient
+        LEFT JOIN email_reply_versions v ON v.owner=p.owner
+        WHERE n.id=? AND n.kind='comment_reply' AND n.comment_id=?
+          AND p.enabled=1 AND p.comment_reply=1 AND p.email_disabled_at IS NULL AND length(p.cached_email)>0
+          AND EXISTS (SELECT 1 FROM backend_environment WHERE id=1 AND stage='production')
+          AND EXISTS (SELECT 1 FROM email_runtime WHERE id=1 AND mode='active')`)
         .bind(crypto.randomUUID(), 'comment-reply:' + notice, now, now, now, notice, commentId));
     }
   }
@@ -133,13 +139,14 @@ export async function addComment(env: Env, actor: Principal, input: unknown) {
   const name = actor.username?.trim();
   if (!name || name.length > 80 || /[\u0000-\u001f\u007f\ud800-\udfff]/u.test(name)) throw Error('USERNAME_UNAVAILABLE');
   const db = env.DB;
+  const token = await newEmailToken(env,actor.owner);
   const result = await commitOperation(db, actor, {
     action:'comments.add', requestId, limiter:'commentWrites', args:[pathname,body,articleTitle,parentId,...images],
   }, (commentId, now) => ({
     statements: [
       sessionGuard(db, actor),
       initStats(db, pathname, now),
-      preferences(db, actor, now),
+      preferences(db, actor, now, token),
       // The reply trigger enforces a live same-article parent at commit.
       db.prepare(`INSERT INTO comments
         (id,creation_time,owner,pathname,author_name,body,created_at,article_title,parent_id,like_count,image_ids,author_image_url)

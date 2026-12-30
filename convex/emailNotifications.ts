@@ -1,7 +1,7 @@
 import {v, type Infer} from "convex/values";
 import type {Doc} from "./_generated/dataModel";
 import {internal} from "./_generated/api";
-import {env, internalAction, internalMutation, type MutationCtx} from "./_generated/server";
+import {internalAction, internalMutation, type MutationCtx} from "./_generated/server";
 import {
   EMAIL_THROTTLE_MS, articleTitleFromPath, commentThreadKey, markdownExcerpt, siteUrl,
 } from "./emailShared";
@@ -77,7 +77,7 @@ export const prepareCommentReplyEmail = internalMutation({
     if (!origin) return skip("invalid_site_url");
     const commentUrl = `${origin}${reply.pathname}#comment-${reply._id}`;
     const unsubscribeUrl = `${origin}/email/unsubscribe/?token=${encodeURIComponent(prefs.unsubscribeToken)}`;
-    const oneClick = new URL("/email/unsubscribe", env.CONVEX_SITE_URL);
+    const oneClick = new URL("/email/unsubscribe", origin);
     oneClick.searchParams.set("token", prefs.unsubscribeToken);
     oneClick.searchParams.set("category", "commentReply");
     const subject = `「${title}」收到新回复`;
