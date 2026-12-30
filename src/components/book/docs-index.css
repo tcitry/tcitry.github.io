@@ -75,6 +75,13 @@
   border-radius: var(--radius-2xl, 1rem);
   background: var(--surface);
   box-shadow: none;
+  justify-content: flex-start;
+}
+
+/* Keep the metric under the title when a card has no footer. */
+.docs-index .kpi__content {
+  flex: none;
+  align-items: start;
 }
 
 .docs-index .kpi__header {
@@ -82,6 +89,8 @@
   align-items: center;
   gap: 0.3rem 0.45rem;
   margin-bottom: 0.15rem;
+  /* Match the trend chip so numbers share one top whether a badge is present. */
+  min-height: 1.25rem;
 }
 
 .docs-index .kpi__title,

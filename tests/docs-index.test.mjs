@@ -294,6 +294,9 @@ test('the root page is the only docs index and collapse-only folders stay unlink
   assert.match(styles, /\.docs-index__empty/);
   assert.match(styles, /\.docs-index \.kpi__value[\s\S]*margin-inline:\s*0/);
   assert.match(styles, /font-variant-numeric:\s*tabular-nums/);
+  assert.match(styles, /\.docs-index \.kpi__content[\s\S]*flex:\s*none/);
+  assert.match(styles, /\.docs-index \.kpi__content[\s\S]*align-items:\s*start/);
+  assert.match(styles, /\.docs-index \.kpi__header[\s\S]*min-height:\s*1\.25rem/);
   assert.match(styles, /grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(styles, /@container \(max-width: 36rem\)/);
   assert.match(readFileSync(new URL('../src/components/book/DocsKpis.tsx', import.meta.url), 'utf8'), /本月新发/);
