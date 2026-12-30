@@ -60,7 +60,23 @@ export async function authenticate(request: Request, env: AuthEnv) {
   if (!row || row.owner !== issuer + '|' + sub) throw new AccessError('FORBIDDEN');
   const author = env.CONSULTATION_ADMIN_TOKEN_IDENTIFIER?.trim();
   const ready = Boolean(author && author.startsWith(issuer + '|') && /^[A-Za-z0-9_-]+$/.test(author.slice(issuer.length + 1)));
-  return { owner: row.owner, sid, expiresAt: exp * 1000, plan: pla as unknown,
+  // Profile fields come only from the verified session, never from a form.
+  const profile: { username?:string; imageUrl?:string; email?:string } = {};
+  for (const name of [claims.preferred_username, claims.nickname]) {
+    if (typeof name === 'string' && name.trim() && name.trim().length <= 80 && !/[\u0000-\u001f\u007f]/u.test(name)) {
+      profile.username = name.trim();
+      break;
+    }
+  }
+  if (typeof claims.picture === 'string' && claims.picture.length <= 2048 && !/[\u0000-\u001f\u007f]/u.test(claims.picture)) {
+    try {
+      const image = new URL(claims.picture);
+      if (image.protocol === 'https:' && !image.username && !image.password) profile.imageUrl = claims.picture.trim();
+    } catch { /* Optional claim. */ }
+  }
+  if (claims.email_verified === true && typeof claims.email === 'string' && claims.email.length <= 320 &&
+      /^[^@\s\u0000-\u001f\u007f]+@[^@\s\u0000-\u001f\u007f]+$/u.test(claims.email)) profile.email = claims.email;
+  return { ...profile, owner: row.owner, sid, expiresAt: exp * 1000, plan: pla as unknown,
     ready, isAdmin: ready && author === row.owner };
 }
 

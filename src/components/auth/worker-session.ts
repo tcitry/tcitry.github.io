@@ -1,4 +1,5 @@
 import type { BrowserClerk } from '@clerk/react';
+import { socialOperations, socialStatus } from '../../lib/social-operations';
 import type { AttachmentPurpose } from '../comments/attachment-shared';
 
 // Instance lifetime = one Clerk user + session. Do not reuse after a switch.
@@ -14,6 +15,30 @@ type AttachmentOperation =
   | { method: 'GET' | 'DELETE'; imageId: string };
 const readerActions = ['getReadingMark', 'setReadingMark', 'clearReadingMark', 'listReadingMarks',
   'listPageTextAnnotations', 'listTextAnnotations', 'createTextAnnotation', 'deleteTextAnnotation'] as const;
+
+async function socialError(response: Response): Promise<never> {
+  const data: unknown = await response.json().catch(() => null);
+  if (data && typeof data === 'object' && 'code' in data && typeof data.code === 'string' &&
+      Object.hasOwn(socialStatus, data.code) && socialStatus[data.code as keyof typeof socialStatus] === response.status) {
+    throw Error(data.code);
+  }
+  throw Error('UNAVAILABLE');
+}
+
+export async function publicSocial<T>(action: string, input: unknown, signal: AbortSignal): Promise<T> {
+  if (action !== 'comments.getSummary') throw Error('UNKNOWN_VIEW');
+  const response = await fetch('/api/v1/social/comments.getSummary', {
+    method:'POST', mode:'same-origin', body:JSON.stringify(input), signal,
+    headers:{ 'content-type':'application/json', accept:'application/json' },
+    referrerPolicy:'strict-origin', cache:'no-store', credentials:'omit', redirect:'error',
+  });
+  if (!response.ok) return socialError(response);
+  const data = await response.json();
+  signal.throwIfAborted();
+  if (!data || !Number.isSafeInteger(data.commentCount) || !Number.isSafeInteger(data.likeCount) ||
+      data.commentCount < 0 || data.likeCount < 0 || Object.keys(data).length !== 2) throw Error('UNAVAILABLE');
+  return data;
+}
 
 export function createWorkerSession(provider: SessionProvider, fetcher: typeof fetch = fetch) {
   const initial = provider.current();
@@ -90,6 +115,9 @@ export function createWorkerSession(provider: SessionProvider, fetcher: typeof f
         await response.body?.cancel();
         continue;
       }
+      if (!response.ok && response.status !== 401 && path.startsWith('/api/v1/social/')) {
+        return socialError(response);
+      }
       if (response.status === 401 || response.status === 403) {
         void response.body?.cancel().catch(() => {});
         // Resource-specific attachment denial doesn't invalidate other views.
@@ -120,9 +148,9 @@ export function createWorkerSession(provider: SessionProvider, fetcher: typeof f
     signal.throwIfAborted();
     return data;
   }
-  async function read(view: AccountRead) {
+  async function read(view: AccountRead, signal?: AbortSignal) {
     if (view !== 'membership' && view !== 'consultation-role') throw Error('UNKNOWN_VIEW');
-    return json('/api/v1/me/' + view, controller.signal);
+    return json('/api/v1/me/' + view, signal ? AbortSignal.any([controller.signal,signal]) : controller.signal);
   }
   // The caller supplies an ID and purpose, never a URL. Check the session
   // again after consuming all bytes, including late responses after logout.
@@ -178,7 +206,18 @@ export function createWorkerSession(provider: SessionProvider, fetcher: typeof f
     checkSession();
     return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
   }
-  return { read, bookmark, bookmarkEvents, reader, readerEvents, readerDraftScope, attachment,
+  async function social<T>(action: string, input: unknown, signal: AbortSignal): Promise<T> {
+    if (typeof action !== 'string' || !Object.hasOwn(socialOperations, action)) throw Error('UNKNOWN_VIEW');
+    return await json('/api/v1/social/' + action, AbortSignal.any([controller.signal, signal]), JSON.stringify(input)) as T;
+  }
+  async function socialEvents(signal: AbortSignal, pathname?: string) {
+    const combined = AbortSignal.any([controller.signal, signal]);
+    const response = await request('/api/v1/social/events', combined,
+      pathname === undefined ? undefined : JSON.stringify({ pathname }), true);
+    if (!response.body) throw Error('UNAVAILABLE');
+    return response;
+  }
+  return { read, bookmark, bookmarkEvents, reader, readerEvents, readerDraftScope, attachment, social, socialEvents,
     close, onClose, signal: controller.signal };
 }
 

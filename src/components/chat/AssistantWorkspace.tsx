@@ -1,14 +1,13 @@
 import {lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode} from 'react';
 import {useAuth} from '@clerk/react';
-import {useConvexAuth, useQuery} from 'convex/react';
-import {api} from '../../../convex/_generated/api';
+import {api, useSocialAuth, useQuery} from '../social/social-hooks';
 import type {Id} from '../../../convex/_generated/dataModel';
 import {Button, Tooltip} from '@heroui/react';
 import {Bell} from '@gravity-ui/icons';
 import {Segment} from '@heroui-pro/react/segment';
 import AccountButton from '../auth/AccountButton';
 import {AuthLoading} from '../auth/SignInPanel';
-import ConvexSession, {ConvexAuthGate, ServiceBoundary} from '../auth/ConvexSession';
+import SocialSession, {SocialAuthGate, ServiceBoundary} from '../social/social-session';
 import {ChatSession} from './ChatSession';
 import type {AssistantView} from '../../scripts/assistant-ui-state.mjs';
 import type {ChatPromptRequest} from './AgentChat';
@@ -47,7 +46,7 @@ function WorkspaceContent({onClose, onReady, view, myOpened, readingOpened, note
   view: AssistantView; myOpened: boolean; readingOpened: boolean; notesOpened: boolean; selectView: (view: AssistantView) => void;
 }) {
   const {isLoaded} = useAuth();
-  const {isAuthenticated, isLoading} = useConvexAuth();
+  const {isAuthenticated, isLoading} = useSocialAuth();
   const role = useQuery(api.membership.getConsultationRole, isAuthenticated ? {} : 'skip');
   const unreadCount = useQuery(api.notifications.unreadCount, isAuthenticated ? {} : 'skip');
   const unreadLabel = unreadMessagesLabel(unreadCount);
@@ -101,7 +100,7 @@ function WorkspaceContent({onClose, onReady, view, myOpened, readingOpened, note
       </div>
     </nav>
     <div className="assistant-workspace__view">
-      <ConvexAuthGate>
+      <SocialAuthGate>
           <div className="assistant-workspace__service" hidden={activeView !== 'chat'}><ServiceView {...dismiss}><AgentChat requestedPrompt={activeView === 'chat' ? requestedPrompt : undefined} onPromptConsumed={onPromptConsumed} /></ServiceView></div>
           {activeView === 'consult' && <ServiceView {...dismiss}><ConsultationsPanel key={notificationThread ?? 'consultations'} initialThreadId={notificationThread ?? undefined} /></ServiceView>}
           {activeView === 'admin' && isAuthor && <ServiceView {...dismiss}><AdminPanel key={notificationThread ?? 'admin'} initialThreadId={notificationThread ?? undefined} /></ServiceView>}
@@ -118,7 +117,7 @@ function WorkspaceContent({onClose, onReady, view, myOpened, readingOpened, note
           <div className="assistant-workspace__personal" hidden={activeView !== 'notes'}>
             {notesOpened && <div className="assistant-workspace__reader"><ServiceView {...dismiss}><TextAnnotationsPanel pathname={pathname} /></ServiceView></div>}
           </div>
-      </ConvexAuthGate>
+      </SocialAuthGate>
     </div>
   </div>;
 }
@@ -163,9 +162,9 @@ function Workspace(props: WorkspaceProps) {
     if (requestedPrompt) selectView('chat');
     else if (props.requestedPrompt && promptOwner.current?.cancelled) props.onPromptConsumed?.(props.requestedPrompt.id);
   }, [requestedPrompt?.id, props.requestedPrompt?.id, props.onPromptConsumed, selectView]);
-  return <ConvexSession onErrorClose={props.onClose} shouldDismissFailure={props.shouldDismissFailure} onDismissFailure={props.onDismissFailure}>
+  return <SocialSession onErrorClose={props.onClose} shouldDismissFailure={props.shouldDismissFailure} onDismissFailure={props.onDismissFailure}>
     <WorkspaceContent {...props} requestedPrompt={requestedPrompt} view={view} myOpened={myOpened} readingOpened={readingOpened} notesOpened={notesOpened} selectView={selectView} />
-  </ConvexSession>;
+  </SocialSession>;
 }
 
 export default function AssistantWorkspace(props: WorkspaceProps) {

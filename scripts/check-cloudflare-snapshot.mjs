@@ -11,6 +11,7 @@ import { stageSnapshot } from './snapshot/stage.mjs';
 import { stageObjects } from './snapshot/objects.mjs';
 import { storageMap } from './snapshot/storage-map.mjs';
 import { restoreApplication } from './snapshot/restore.mjs';
+import { verifySocial } from './snapshot/social.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const mode = process.argv[2];
@@ -69,11 +70,13 @@ try {
   for (const input of [before, after]) {
     const isolated = await mkdtemp(join(dir, 'independent-'));
     const restored = await localRecovery(isolated, payload(input), false);
-    assert.equal(restored.active, 1);
+    assert.equal(restored.active, 2);
+    assert.equal(restored.social.notifications, 4);
+    assert.equal(restored.social.recipientRoleChecks, 6);
     assert.equal(restored.limits, 1);
     assert.equal(restored.files.files, input.summary.files);
     assert.equal(restored.files.bytes, input.summary.fileBytes);
-    assert.equal(restored.application.rows, 16);
+    assert.equal(restored.application.rows, 24);
     assert.deepEqual(restored.storage, { groups: { root: 7, agent: 2, rateLimiter: 1 },
       boundImages: 4, unboundImages: 1, agentFiles: 2, orphans: 4, shared: 1, repeatedReferences: 1 });
     assert.equal(restored.underline, 1);
@@ -127,7 +130,17 @@ try {
     await server.getWorker(name).applyD1Migrations('APP');
     await APP.prepare("INSERT INTO backend_environment VALUES(1,'dev')").run();
     application = await restoreApplication(APP, snapshot, { objects });
-    assert.deepEqual(application, { rows: 16, tables: 19 });
+    assert.deepEqual(application, { rows: 24, tables: 19 });
+    const social = await verifySocial(APP, snapshot);
+    assert.equal(social.threads,1);
+    assert.equal(social.messages,2);
+    assert.equal(social.notifications,4);
+    assert.equal(social.missingStats,0);
+    assert.equal(social.missingLikeCounters,0);
+    assert.equal(social.imported,1);
+    assert.equal(social.deleted,name==='recovery'?1:0);
+    assert.equal(social.replyEdges,1);
+    assert.equal(await APP.prepare('SELECT count(*) AS n FROM social_pending').first('n'),0);
     assert.deepEqual(await restoreApplication(APP, snapshot, { objects, verifyOnly: true }), application);
     await assert.rejects(restoreApplication(APP, snapshot, { objects }), /NOT_ISOLATED/);
     assert.equal(await APP.prepare("SELECT image_ids FROM comments WHERE id='child'").first('image_ids'),
@@ -158,6 +171,21 @@ try {
     assert.equal((await readAttachment(APP, FILES, other, 'consultation', 'msg-a')).status, 404);
     assert.equal((await readAttachment(APP, FILES, user, 'comment', 'unbound')).status, 404);
     assert.equal((await APP.prepare('SELECT count(*) AS n FROM outbox').first()).n, 0);
+    // Only damage this disposable synthetic projection, after byte verification.
+    // Neither the raw snapshot nor an actual recovery is writable here.
+    const inconsistent = structuredClone(snapshot);
+    const entry = inconsistent.entries.find(e => e.key===JSON.stringify(['root','comments','child']));
+    const child = JSON.parse(entry.body);
+    delete child.likeCount;
+    entry.body = JSON.stringify(child);
+    await assert.rejects(verifySocial(APP, inconsistent), /SOCIAL_AUDIT_MISSING_LIKE_COUNTER/);
+    await APP.prepare("UPDATE notifications SET read_at=20 WHERE id='answer-note'").run();
+    await assert.rejects(verifySocial(APP, snapshot), /SOCIAL_AUDIT_NOTIFICATION/);
+    await APP.prepare("UPDATE notifications SET read_at=NULL WHERE id='answer-note'").run();
+    await APP.prepare("UPDATE consultation_threads SET updated_at=22 WHERE id='thread'").run();
+    await assert.rejects(verifySocial(APP, snapshot), /SOCIAL_AUDIT_THREAD/);
+    await APP.prepare("UPDATE comment_stats SET comment_count=comment_count+1 WHERE id='totals'").run();
+    await assert.rejects(verifySocial(APP, snapshot), /SOCIAL_AUDIT_ARTICLE_TOTALS/);
   }
   const key = 'snapshot/' + after.snapshot.batch + '/' + after.objects[0].key;
   await backup.FILES.put(key, 'corrupted');

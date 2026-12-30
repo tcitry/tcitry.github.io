@@ -36,7 +36,8 @@ function page(value: unknown, limit: number): Page {
 }
 
 // Frames carry only an invalidation version. Never populate a view from SSE.
-async function consume(stream: ReadableStream<Uint8Array>, signal: AbortSignal, refresh: () => void) {
+async function consume(stream: ReadableStream<Uint8Array>, signal: AbortSignal, refresh: () => void,
+  named?: 'invalidate') {
   const reader = stream.getReader();
   const cancel = () => { void reader.cancel().catch(() => {}); };
   const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -55,8 +56,9 @@ async function consume(stream: ReadableStream<Uint8Array>, signal: AbortSignal, 
       if (pending.length > 1024) throw Error('INVALID_FRAME');
       for (const frame of frames) {
         if (!frame || frame.startsWith(':')) continue;
-        if (frame.length > 1024 || !frame.startsWith('data:')) throw Error('INVALID_FRAME');
-        const event: unknown = JSON.parse(frame.slice(5));
+        const payload = named ? frame.replace(/^event: invalidate\r?\n/, '') : frame;
+        if (frame.length > 1024 || (named && payload === frame) || !payload.startsWith('data:')) throw Error('INVALID_FRAME');
+        const event: unknown = JSON.parse(payload.slice(5));
         if (!object(event) || typeof event.version !== 'number' ||
             !Number.isSafeInteger(event.version) || event.version < 0) throw Error('INVALID_FRAME');
         if (event.version <= last || signal.aborted) continue;
@@ -73,7 +75,7 @@ async function consume(stream: ReadableStream<Uint8Array>, signal: AbortSignal, 
 
 // One connection per adapter, shared by the current article and the library.
 export function monitorReaderEvents(session: Session, refresh: () => void, cancelReads: () => void,
-  connectStream = session.bookmarkEvents) {
+  connectStream = session.bookmarkEvents, named?: 'invalidate') {
   const win = globalThis.window;
   const doc = globalThis.document;
   let connection: AbortController | undefined;
@@ -100,7 +102,7 @@ export function monitorReaderEvents(session: Session, refresh: () => void, cance
     }
     timer = setTimeout(retry, 35_000); // hung fetch or silent stream
     void connectStream(channel.signal)
-      .then(stream => consume(stream, channel.signal, () => { received = true; refresh(); }))
+      .then(stream => consume(stream, channel.signal, () => { received = true; refresh(); }, named))
       .then(retry, retry);
   }
   function pause() {

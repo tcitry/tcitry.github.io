@@ -25,7 +25,8 @@ function clerk(...args) {
 }
 
 async function setup() {
-  check(process.argv.length === 3 && process.argv[2] === '--isolated', 'EXPLICIT_OPT_IN_REQUIRED');
+  check(process.argv[2] === '--isolated' && (process.argv.length === 3 ||
+    (process.argv.length === 4 && process.argv[3] === '--set-test-username')), 'EXPLICIT_OPT_IN_REQUIRED');
   const { id } = JSON.parse(await readFile(join(root, '.artifacts/isolated-dev/clerk-instance.json'), 'utf8'));
   const response = clerk('apps','list','--json');
   const apps = Array.isArray(response) ? response : response.data;
@@ -73,7 +74,8 @@ async function main() {
   config.d1_databases[0].migrations_dir = join(root,'migrations');
   Object.assign(config.vars, { CLERK_FRONTEND_API_URL:issuer, SITE_ORIGIN:origin, CLERK_JWT_KEY:key,
     CLERK_PRO_PLAN_SLUG:'pro', CONSULTATION_ADMIN_TOKEN_IDENTIFIER:issuer + '|' + ids[1], BACKEND_READS_ENABLED:'true',
-    BACKEND_WRITES_ENABLED:'true', BOOKMARK_PILOT:'isolated-v1', ATTACHMENT_PILOT:'isolated-v1' });
+    BACKEND_WRITES_ENABLED:'true', BOOKMARK_PILOT:'isolated-v1', ATTACHMENT_PILOT:'isolated-v1',
+    SOCIAL_PILOT:'isolated-v1' });
   const configPath = join(tmp,'test.json');
   await writeFile(configPath, JSON.stringify(config), { mode:0o600 });
   const server = createTestHarness({ root:tmp, workers:[{ configPath }] });
@@ -84,6 +86,13 @@ async function main() {
     const { DB } = await worker.getEnv();
     await worker.applyD1Migrations('DB');
     await DB.prepare("INSERT INTO backend_environment VALUES(1,'dev')").run();
+    // A historical conversation has no new-operation receipt or side effects.
+    const owner = issuer + '|' + ids[0];
+    await DB.batch([
+      DB.prepare("INSERT INTO consultation_threads VALUES('history',1,?,'Fixture','waiting',1,1,'initial-request-id')").bind(owner),
+      DB.prepare("INSERT INTO consultation_messages VALUES('initial',1,'history','member','Fixture',1,'initial-request-id',?,NULL)").bind(owner),
+      DB.prepare("INSERT INTO social_runtime VALUES(1,'isolated-v1')"),
+    ]);
     for (const subject of ids) {
       await DB.prepare("INSERT INTO identity_map VALUES(?,?,?,'import',0)")
         .bind(issuer,subject,issuer + '|' + subject).run();
@@ -119,7 +128,8 @@ async function main() {
       if (/^\/api\/v1\/(reader|bookmarks)\/events$/.test(url.pathname)) {
         return route.fulfill({contentType:'text/event-stream',body:'data: {"version":0}\n\n'});
       }
-      if (!account && !reader && !bookmarks && !attachment) return route.fulfill({status:404,body:''});
+      const social = /^\/api\/v1\/social\/[A-Za-z]+\.[A-Za-z]+$/.test(url.pathname);
+      if (!account && !reader && !bookmarks && !attachment && !social) return route.fulfill({status:404,body:''});
       let relay = 'headers';
       try {
         const source = await req.allHeaders();
@@ -197,6 +207,72 @@ async function main() {
         verified.has(i) && result.membership.configured && result.membership.isPro === expectedPro[i] &&
         result.membership.isAdmin === (i === 1), 'SESSION_MISMATCH');
       check(page.url() === start, 'RETURN_URL_CHANGED');
+      if (i === 0 && process.argv[3] === '--set-test-username') {
+        // Opt-in only, after proving instance, issuer, test mode and both
+        // synthetic email identities. Never replace an existing username.
+        step = 'test-username';
+        const ok = await page.evaluate(async expected => {
+          const clerk = window.Clerk;
+          if (clerk.session?.user?.id !== expected || clerk.user?.id !== expected) return false;
+          if (!clerk.user.username) await clerk.user.update({username:'migration_reader'});
+          await clerk.session.reload();
+          await clerk.session.getToken({skipCache:true});
+          const claims = clerk.session.lastActiveToken?.jwt?.claims;
+          return !!clerk.user.username && claims?.preferred_username === clerk.user.username &&
+            claims?.picture?.startsWith('https://') && claims?.aud === 'blog-api-dev';
+        },ids[i]);
+        check(ok,'MISSING_TEST_PROFILE');
+      }
+      step = 'social-' + (i + 1);
+      const social = await page.evaluate(async ({admin, pro}) => {
+        const client = window.fixture;
+        const call = (action,input) => client.social(action,input,AbortSignal.timeout(10000));
+        const page = {paginationOpts:{cursor:null,numItems:10}};
+        const pathname = '/docs/Linux/Golang/00-overview/';
+        const like = {pathname,liked:true,requestId:crypto.randomUUID()};
+        if (await call('comments.getMyLike',{pathname})) throw Error('LIKE_LEAK');
+        await call('comments.setLike',like);
+        await call('comments.setLike',like);
+        const counts = await call('comments.getSummary',{pathname:'/docs/Golang/00-overview/'});
+        if (counts.likeCount !== (admin?2:1)) throw Error('LIKE_COUNT');
+        const signed = window.Clerk.session.lastActiveToken?.jwt?.claims;
+        const named = !!(signed?.preferred_username || signed?.nickname);
+        const add = {pathname,body:'Test',requestId:crypto.randomUUID()};
+        if (named) {
+          const id = await call('comments.add',add);
+          if (await call('comments.add',add)!==id) throw Error('REPLAY_FAILED');
+          const posted = (await call('comments.list',{pathname,...page})).page.find(row=>row.id===id);
+          if (posted?.authorName!==(signed.preferred_username || signed.nickname) ||
+              (signed.picture && posted.authorImageUrl!==signed.picture)) throw Error('PROFILE_MISMATCH');
+          await call('comments.remove',{id});
+        } else if (await call('comments.add',add).then(()=>false,e=>e.message==='USERNAME_UNAVAILABLE')!==true) {
+          throw Error('REQUIRE_PROFILE');
+        }
+        const thread = {threadId:'history'};
+        const list = await call(admin?'consultations.listInbox':'consultations.listThreads',page);
+        if (!list.page.some(row=>row._id==='history')) throw Error('HISTORY_MISSING');
+        const messages = await call('consultations.listMessages',{...thread,...page});
+        if (!messages.page.some(row=>row._id==='initial')) throw Error('MESSAGE_MISSING');
+        const send = {...thread,requestId:crypto.randomUUID(),content:'Fixture'};
+        if (admin) {
+          const id = await call('consultations.reply',send);
+          if (await call('consultations.reply',send)!==id) throw Error('REPLY_REPLAY');
+          await call('consultations.close',thread);
+        } else {
+          if (await call('consultations.listInbox',page).then(()=>false,e=>e.message==='FORBIDDEN')!==true) {
+            throw Error('INBOX_NOT_PRIVATE');
+          }
+          const replay = {title:'Fixture',content:'Fixture',requestId:'initial-request-id'};
+          if (await call('consultations.start',replay)!=='history') throw Error('HISTORY_REPLAY');
+          if (pro) await call('consultations.send',send);
+          else if (await call('consultations.send',send).then(()=>false,e=>e.message==='PRO_REQUIRED')!==true) {
+            throw Error('UPGRADE_REQUIRED');
+          }
+        }
+        return {named,closed:(await call('consultations.getThread',thread)).status==='closed'};
+      }, {admin:i===1, pro:membership.isPro});
+      check(social.closed === (i===1),'SOCIAL_CHECK');
+      console.log('Real test social access passed',social.named?'signed profile':'missing profile refused',membership.isPro?'Pro':'free');
       step = 'attachments-' + (i + 1);
       previousImage = await page.evaluate(async previous => {
         const client = window.makeAttachments(window.fixture);
@@ -258,6 +334,8 @@ async function main() {
     check(await DB.prepare("SELECT count(DISTINCT owner) AS n FROM comment_images WHERE purpose='consultation'").first('n') === 2 &&
       await DB.prepare("SELECT count(*) AS n FROM attachment_uploads WHERE state='retired'").first('n') === 2,
       'INCORRECT_UPLOAD_COUNT');
+    check(await DB.prepare("SELECT count(*) AS n FROM notifications WHERE recipient=? AND kind='consultation_reply'")
+      .bind(owner).first('n')===1,'REPLY_NOTIFICATION');
     console.log('Real test accounts passed authenticated image uploads, byte checks, replay, discard and session isolation.');
     check(await DB.prepare('SELECT count(DISTINCT owner) AS n FROM reading_marks').first('n') === 2,
       'INCORRECT_READING_MARK_COUNT');

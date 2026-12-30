@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import ts from 'typescript';
+import { build } from 'esbuild';
 
-const source = readFileSync(new URL('../src/components/auth/worker-session.ts', import.meta.url), 'utf8');
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { module:ts.ModuleKind.ESNext, target:ts.ScriptTarget.ES2022 },
+const { outputFiles } = await build({
+  entryPoints:[fileURLToPath(new URL('../src/components/auth/worker-session.ts', import.meta.url))],
+  bundle:true, format:'esm', write:false,
 });
 const { createWorkerSession, createClerkWorkerSession } = await import(
-  'data:text/javascript;base64,' + Buffer.from(outputText).toString('base64')
+  'data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64')
 );
 const current = () => ({ userId:'fixture-user', sessionId:'fixture-session' });
 const getToken = async () => 'test-only';

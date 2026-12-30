@@ -3,14 +3,18 @@ import { AccessError, authenticate, membership } from './lib/identity';
 import { bookmarkRequest } from './lib/bookmarks';
 import { readerRequest } from './lib/reader';
 import { readerPath } from './lib/reader-path';
+import { commentRequest } from './lib/comments';
+import { consultationRequest } from './lib/consultations';
+import { flushSocial, socialEnabled, socialReady, socialSubscription } from './lib/social-events';
+import { socialOperations, socialStatus } from '../src/lib/social-operations';
 import { attachmentUrl, readAttachment } from './lib/attachment-access';
 import { discardAttachment, uploadAttachment } from './lib/attachment-lifecycle';
 import { admitReaderWrite, flushBookmarks, pilotEnabled, subscribe } from './lib/bookmark-room';
 export { RealtimeRoom } from './lib/bookmark-room';
 
 // Unrouted. Only isolated development harnesses opt into writes.
-function reply(status: number, code: string, head = false, data?: object) {
-  return new Response(head ? null : JSON.stringify(data ?? { code }), { status, headers: {
+function reply(status: number, code: string, head = false, data?: unknown) {
+  return new Response(head ? null : JSON.stringify(data === undefined ? { code } : data), { status, headers: {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'private, no-store',
     'x-content-type-options': 'nosniff',
@@ -46,7 +50,7 @@ export default {
   async fetch(request, env, ctx) {
     const head = request.method === 'HEAD';
     const start = Date.now();
-    const respond = (status: number, code: string, data?: object) => {
+    const respond = (status: number, code: string, data?: unknown) => {
       // Never derive a request ID from an external header or log a URL.
       const requestId = crypto.randomUUID();
       const response = reply(status, code, head, data);
@@ -58,6 +62,38 @@ export default {
     const health = url.pathname === '/api/v1/health';
     const member = url.pathname === '/api/v1/me/membership';
     const role = url.pathname === '/api/v1/me/consultation-role';
+    const social = /^\/api\/v1\/social\/([A-Za-z.]+)$/.exec(url.pathname)?.[1];
+    if (social && socialEnabled(env)) {
+      const events = social === 'events';
+      if (url.search || request.headers.has('upgrade') || (!events && !Object.hasOwn(socialOperations, social)) ||
+          (request.method !== 'POST' && !(events && request.method === 'GET'))) return respond(404, 'NOT_FOUND');
+      const origin = (env as Env & { SITE_ORIGIN?:string }).SITE_ORIGIN;
+      if (url.origin !== origin || (request.method === 'POST' && request.headers.get('origin') !== origin) ||
+          (request.headers.has('sec-fetch-site') && request.headers.get('sec-fetch-site') !== 'same-origin')) {
+        return respond(403,'FORBIDDEN');
+      }
+      try {
+        if (!await socialReady(env)) return respond(503,'UNAVAILABLE');
+        const access = socialOperations[social as keyof typeof socialOperations];
+        const user = access === 'public' && !request.headers.has('authorization') ? null : await authenticate(request,env);
+        const input = request.method === 'POST' ? await jsonInput(request, events ? 8192 : 73728) : undefined;
+        if (user && user.expiresAt <= Date.now()) return respond(401,'UNAUTHENTICATED');
+        if (events && user) return await socialSubscription(env,user,input);
+        if (access === 'write' && user) await admitReaderWrite(env,user.owner);
+        const data = user && (social.startsWith('consultations.') || social.startsWith('notifications.'))
+          ? await consultationRequest(env,user,social,input)
+          : await commentRequest(env,user,social,input);
+        if (access === 'write') ctx.waitUntil(flushSocial(env).catch(() => {
+          console.warn({code:'INVALIDATION_DEFERRED'});
+        }));
+        if (user && user.expiresAt <= Date.now()) return respond(401,'UNAUTHENTICATED');
+        return respond(200,'OK',data === undefined ? null : data);
+      } catch (error) {
+        const code = error instanceof Error ? error.message : '';
+        if (Object.hasOwn(socialStatus,code)) return respond(socialStatus[code as keyof typeof socialStatus],code);
+        return respond(503,'UNAVAILABLE');
+      }
+    }
     const attachment = /^\/api\/v1\/attachments\/(comment|consultation)(?:\/([A-Za-z0-9_-]{1,256})(\/url)?)?$/.exec(url.pathname);
     if (attachment && pilotEnabled(env) && (env as Env & { ATTACHMENT_PILOT?: string }).ATTACHMENT_PILOT === 'isolated-v1') {
       const [, purpose, id, resolve] = attachment;
@@ -174,6 +210,6 @@ export default {
     batch.retryAll();
   },
   async scheduled(_controller, env) {
-    if (pilotEnabled(env)) await flushBookmarks(env);
+    if (pilotEnabled(env)) await Promise.all([flushBookmarks(env), flushSocial(env)]);
   },
 } satisfies ExportedHandler<Env>;

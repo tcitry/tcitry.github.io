@@ -9,7 +9,7 @@ const originalMigrations = [
   '0001_environment.sql', '0002_application.sql', '0003_identity.sql',
   '0004_outbox.sql', '0005_rate_limits.sql', '0006_operation_receipts.sql',
 ];
-export const migrations = [...originalMigrations, '0007_attachment_lifecycle.sql'];
+export const migrations = [...originalMigrations, '0007_attachment_lifecycle.sql', '0008_social.sql'];
 const sourceTable = 'attachment_sources';
 const sourceKey = name => name === sourceTable ? 'object_key' : 'id';
 const tableName = name => identifier(name === sourceTable ? sourceTable : applicationTables[name]);
@@ -248,11 +248,20 @@ async function checkSchema(db, checkpoint, mapsStorage, plan) {
   const reference = new DatabaseSync(':memory:');
   try {
     reference.exec('PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY');
-    const expectedMigrations = mapsStorage ? migrations : originalMigrations;
+    const social = mapsStorage && await db.prepare(
+      "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='social_runtime'").first();
+    const expectedMigrations = !mapsStorage ? originalMigrations : social ? migrations : migrations.slice(0,7);
     for (const name of expectedMigrations) reference.exec(readFileSync(new URL('../../migrations/' + name, import.meta.url), 'utf8'));
     if (checkpoint) reference.exec(checkpointSql);
     const clauses = [];
     const params = [];
+    if (social) {
+      for (const name of ['social_runtime', 'social_pending', 'social_import_batches']) {
+        const empty = 'NOT EXISTS (SELECT 1 FROM ' + name + ')';
+        check((await db.prepare('SELECT ' + empty + ' AS ok').first())?.ok === 1, 'NOT_ISOLATED');
+        clauses.push(empty);
+      }
+    }
     for (const [query, columns] of [[schemaSql, 'type,name,sql'], [policySql, 'name,per_minute,capacity']]) {
       const expected = plain(reference.prepare(query).all());
       check(equal(plain((await db.prepare(query).all()).results), expected), 'SCHEMA');

@@ -1,8 +1,7 @@
 import { Component, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useClerk } from '@clerk/react';
 import { Button, Input, TextArea, Tooltip } from '@heroui/react';
-import { useAction, useMutation, usePaginatedQuery, useQuery } from 'convex/react';
-import { api } from '../../../convex/_generated/api';
+import {api, useAction, useMutation, usePaginatedQuery, useQuery} from '../social/social-hooks';
 import type { Id } from '../../../convex/_generated/dataModel';
 import { memberError, useMembership } from '../membership/useMembership';
 import CommentImages from '../comments/CommentImages';

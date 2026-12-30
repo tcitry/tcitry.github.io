@@ -1,7 +1,7 @@
 import {Show, UserButton, useClerk} from '@clerk/react';
 import {ArrowRotateRight, CreditCard} from '@gravity-ui/icons';
 import {Button} from '@heroui/react';
-import {useConvexAuth} from 'convex/react';
+import {useSocialAuth} from '../social/social-hooks';
 import {useMembership} from '../membership/useMembership';
 import ClerkSignInButton from './ClerkSignInButton';
 
@@ -46,9 +46,9 @@ function AuthenticatedAccountMenu() {
 }
 
 function SignedInAccount() {
-  const {isAuthenticated, isLoading} = useConvexAuth();
+  const {isAuthenticated, isLoading} = useSocialAuth();
   // Mount the action-backed reader only after Convex has accepted this session.
-  // ConvexSession remounts this subtree when the Clerk user or session changes.
+  // SocialSession remounts this subtree when the Clerk user or session changes.
   if (isAuthenticated) return <AuthenticatedAccountMenu />;
   return <AccountMenu status={isLoading ? 'pending' : 'unavailable'} onRetry={() => window.location.reload()} />;
 }

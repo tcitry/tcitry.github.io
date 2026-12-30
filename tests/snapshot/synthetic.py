@@ -46,14 +46,34 @@ def snapshot_bytes(declared, final=False):
     root_blobs = {'file': gif}
     if full:
         owner = base['owner']
+        author = 'https://issuer.invalid|user_author'
+        comment.update(owner='github:user:123', importSource='giscus', externalId='4321',
+                       sourceDiscussionNumber=10, githubUserId=123)
+        child['likeCount'] = 1
+        records['root', 'commentStats'] = [dict(_id='totals', _creationTime=13.5, pathname='/fixture/',
+                                                commentCount=1 if final else 2, likeCount=1)]
+        records['root', 'articleLikes'] = [dict(_id='heart', _creationTime=14.5, owner='github:user:123',
+                                                importSource='giscus', pathname='/fixture/')]
+        records['root', 'commentLikes'] = [dict(_id='vote', _creationTime=14.75, owner=author, commentId='child')]
         child['imageIds'] = ['second', 'photo']
         records['root', 'consultationThreads'] = [
             dict(_id='thread', _creationTime=15.125, owner=owner, title='Test', status='closed',
-                 createdAt=15, updatedAt=16, requestId='thread-request')]
+                 createdAt=15, updatedAt=18, requestId='thread-request-0001')]
         records['root', 'consultationMessages'] = [
             dict(_id='message', _creationTime=16.25, threadId='thread', senderIdentity=owner,
                  sender='member', content='Test', imageIds=['msg-z', 'msg-a'], createdAt=16,
-                 requestId='msg-request')]
+                 requestId='thread-request-0001'),
+            dict(_id='answer', _creationTime=17.5, threadId='thread', senderIdentity=author,
+                 sender='author', content='Answer', createdAt=17, requestId='answer-request-0001')]
+        records['root', 'notifications'] = [
+            dict(_id='reply-note', _creationTime=14.5, recipient='github:user:123', kind='comment_reply',
+                 commentId='child', createdAt=14),
+            dict(_id='post-note', _creationTime=13.5, recipient=author, kind='new_comment',
+                 commentId='reply', createdAt=13),
+            dict(_id='message-note', _creationTime=16.5, recipient=author, kind='consultation_message',
+                 threadId='thread', messageId='message', createdAt=16, readAt=17),
+            dict(_id='answer-note', _creationTime=17.75, recipient=owner, kind='consultation_reply',
+                 threadId='thread', messageId='answer', createdAt=17)]
         for image_id in ['second', 'msg-a', 'msg-z', 'unbound']:
             root_blobs[image_id] = gif
             consultation = image_id.startswith('msg-')
