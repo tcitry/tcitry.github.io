@@ -6,7 +6,7 @@ import { verifyReaderPilot } from './cloudflare-reader-pilot.mjs';
 import { verifyAttachmentPilot } from './cloudflare-attachment-pilot.mjs';
 import { verifySocialPilot } from './cloudflare-social-pilot.mjs';
 
-function tokens(issuer, origin) {
+export function tokens(issuer, origin) {
   const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const encode = obj => Buffer.from(JSON.stringify(obj)).toString('base64url');
   // Session category in the pinned Clerk SDK. The SDK rejects generic JWTs.

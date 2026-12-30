@@ -216,11 +216,11 @@ try {
     await page.getByRole('alert').waitFor();
     assert.equal(await input.inputValue(), '搜索词就是问题');
     assert.equal(await quote.count(), 0);
-    if (width === 440) await page.screenshot({path: '/opt/cursor/artifacts/ask-ai-search-draft.png'});
+    if (width === 440) await page.screenshot({path: join(tmpdir(), 'ask-ai-search-draft.png')});
     await input.fill('');
     await requestPrompt(page, 'quote-shot', '截图里的选中原文', 'quote');
     await quote.waitFor();
-    if (width === 440) await page.screenshot({path: '/opt/cursor/artifacts/ask-ai-quote-card.png'});
+    if (width === 440) await page.screenshot({path: join(tmpdir(), 'ask-ai-quote-card.png')});
     await context.close();
     console.log(`${width}px ${colorScheme}: starters, editable drafts, unique handoff, conflict choices, delayed-send race, continuation, stop and sources passed.`);
   }

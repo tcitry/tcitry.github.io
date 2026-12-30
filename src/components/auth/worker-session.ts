@@ -118,6 +118,14 @@ export function createWorkerSession(provider: SessionProvider, fetcher: typeof f
       if (!response.ok && response.status !== 401 && path.startsWith('/api/v1/social/')) {
         return socialError(response);
       }
+      if (!response.ok && path.startsWith('/api/v1/assistant/') && (response.status === 404 || response.status === 409)) {
+        const result = await response.json().catch(() => null);
+        checkSession();
+        signal.throwIfAborted();
+        if (response.status === 404 && result?.code === 'NOT_FOUND') throw Error('NOT_FOUND');
+        if (response.status === 409 && (result?.code === 'BUSY' || result?.code === 'REQUEST_CONFLICT')) throw Error(result.code);
+        throw Error('UNAVAILABLE');
+      }
       if (response.status === 401 || response.status === 403) {
         void response.body?.cancel().catch(() => {});
         // Resource-specific attachment denial doesn't invalidate other views.
@@ -221,7 +229,12 @@ export function createWorkerSession(provider: SessionProvider, fetcher: typeof f
     if (action !== 'getMine' && action !== 'updateMine') throw Error('UNKNOWN_VIEW');
     return json('/api/v1/email/' + action, AbortSignal.any([controller.signal, signal]), JSON.stringify(input));
   }
-  return { read, bookmark, bookmarkEvents, reader, readerEvents, readerDraftScope, attachment, social, socialEvents, email,
+  async function assistant(action: string, input: object, signal: AbortSignal) {
+    if (!['createConversation','getConversation','listConversations','listThreadMessages',
+        'sendMessage','cancel','deleteConversation'].includes(action)) throw Error('UNKNOWN_VIEW');
+    return json('/api/v1/assistant/' + action, AbortSignal.any([controller.signal, signal]), JSON.stringify(input));
+  }
+  return { read, bookmark, bookmarkEvents, reader, readerEvents, readerDraftScope, attachment, social, socialEvents, email, assistant,
     close, onClose, signal: controller.signal };
 }
 

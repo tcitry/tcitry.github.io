@@ -111,6 +111,7 @@ export function buildBackendConfig(environment, registry) {
   return {
     ...config,
     main: '../worker/backend.ts',
+    compatibility_flags: ['nodejs_compat'],
     vars: {
       APP_ENV: environment,
       CLERK_FRONTEND_API_URL: clerkIssuer,
@@ -123,7 +124,10 @@ export function buildBackendConfig(environment, registry) {
       binding: 'DB', database_name: `${worker}-db`, database_id: databaseId,
       migrations_dir: '../migrations', remote: false,
     }],
-    r2_buckets: [{ binding: 'ATTACHMENTS', bucket_name: `${worker}-attachments`, remote: false }],
+    r2_buckets: [
+      { binding: 'ATTACHMENTS', bucket_name: `${worker}-attachments`, remote: false },
+      { binding: 'CHAT_REFERENCES', bucket_name: `${worker}-references`, remote: false },
+    ],
     queues: {
       producers: [{ binding: 'TASKS', queue: `${worker}-tasks`, remote: false }],
       consumers: [{ queue: `${worker}-tasks`, dead_letter_queue: `${worker}-dlq`, max_retries: 3 }],
