@@ -76,6 +76,25 @@ test('scheduled delivery checks both the dev binding and the independent runtime
   }
 });
 
+test('development pilot flags cannot activate application writes in production', async t => {
+  const {env,delivered,mark,get,enable,drain}=fixture(t,'production');
+  const origin='https://rehearsal.example.invalid';
+  Object.assign(env,{APP_ENV:'production',SITE_ORIGIN:origin,
+    CLERK_FRONTEND_API_URL:'https://clerk-production.example.invalid',CHAT_TARGET:'isolated-v1',
+    EMAIL_TARGET:'isolated-v1'});
+  enable();
+  mark();
+  await drain();
+  assert.ok(get());
+  assert.deepEqual(delivered,[]);
+  for(const route of ['bookmarks/set','reader/setReadingMark','social/comments.add',
+    'attachments/comment','assistant/sendMessage','email/updateMine']) {
+    const response=await worker.fetch(new Request(origin+'/api/v1/'+route,{method:'POST'}),env);
+    assert.equal(response.status,404,route);
+  }
+  assert.equal((await worker.fetch(new Request(origin+'/api/v1/me/membership'),env)).status,503);
+});
+
 test('a failed delivery stays pending until due and does not delay unrelated invalidations', async t => {
   const {env,sql,delivered,mark,get,enable,drain} = fixture(t);
   enable();

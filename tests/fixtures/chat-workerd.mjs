@@ -11,7 +11,7 @@ const root=fileURLToPath(new URL('../../',import.meta.url));
 const origin='https://chat-dev.example.invalid';
 
 // Install only in the disposable test entry. No network or real tokens.
-function installModel() {
+export function installModel() {
   globalThis.inference=[];
   globalThis.fetch=async (url,init)=>{
     if(!String(url).endsWith('/ai/v1/chat/completions'))throw Error('UNEXPECTED_EGRESS');
@@ -41,7 +41,7 @@ function installModel() {
   };
 }
 
-export async function withChat(exercise,extra='') {
+export async function withChat(exercise,extra='',model=installModel) {
   await mkdir(join(root,'.generated'),{recursive:true});
   const dir=await mkdtemp(join(root,'.generated/chat-test-'));
   Object.assign(process.env,{WRANGLER_SEND_METRICS:'false',WRANGLER_LOG_PATH:join(dir,'wrangler.log'),
@@ -63,7 +63,7 @@ export async function withChat(exercise,extra='') {
     import backend from '../../worker/backend';
     export { RealtimeRoom } from '../../worker/backend';
     export { ChatSession } from '${extra==='history'?'../../scripts/snapshot/chat-loader':'../../worker/backend'}';
-    (${installModel.toString()})();
+    (${model.toString()})();
     ${extra==='history' ? `export default {...backend,async fetch(req,env,ctx) {
       if(new URL(req.url).pathname==='/test-model') return Response.json(globalThis.inference);
       return backend.fetch(req,env,ctx);
@@ -96,7 +96,7 @@ export async function withChat(exercise,extra='') {
         return expected===200?body:body.code;
       };
     }
-    await exercise({as,worker,DB,issuer,harness});
+    await exercise({as,worker,DB,issuer,harness,origin,sign:auth.sign});
     assert.doesNotMatch(JSON.stringify(harness.getLogs()),/private-prompt|private-quote|test-token-value|Bearer /);
   } finally {
     await harness.close();
