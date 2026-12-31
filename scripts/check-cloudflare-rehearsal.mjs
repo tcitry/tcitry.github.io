@@ -24,6 +24,8 @@ const backend=run('backend','tests/fixtures/rehearsal-backend.mjs');
 run('services','tests/browser/cloudflare-services.mjs',false);
 const chat=run('chat','tests/browser/cloudflare-chat-rehearsal.mjs');
 assert.equal(backend.productionGuard,'closed');
+assert.equal(backend.previous,'58ace899203e75920c7c31a0b2ed9273a61905bc');
+assert.deepEqual(backend.runs.map(r=>r.stage),['production','production']);
 assert.deepEqual(backend.runs.map(r=>r.rollback),[false,true]);
 for(const r of backend.runs) {
   assert.equal(r.load.unexpected,0);
