@@ -7,16 +7,16 @@ import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
-import {buildBackendConfig,createLocalRegistry} from '../../scripts/cloudflare-environment.mjs';
+import {buildBackendConfig,buildUnifiedConfig,createLocalRegistry} from '../../scripts/cloudflare-environment.mjs';
 import {prepareOutbox,dispatchOutbox} from '../../worker/lib/outbox.ts';
 import {openEmailToken} from '../../worker/lib/email-token.ts';
 import {tokens} from './cloudflare-session.mjs';
 import {installModel,waitTurns} from './chat-workerd.mjs';
 
 const root=fileURLToPath(new URL('../../',import.meta.url));
-// V1 (#475) is the pinned production-compatible rollback baseline sharing the
-// exact same D1 (0001-0011), Agents DO, R2, and outbox/pending schema.
-const previous='58ace899203e75920c7c31a0b2ed9273a61905bc';
+// DEV-3178 (6a4d3f8ab) is the pinned pre-consolidation split production rollback
+// baseline matching the current package-lock.json and D1/DO/R2/outbox schema.
+const previous='6a4d3f8abbd49a4ddc4f38f353b3b1c4bf5dcf00';
 const generated=join(root,'.generated');
 const origin='https://yindongliang.com';
 const image=Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==','base64');
@@ -144,12 +144,108 @@ async function stagePrevious(dir) {
   execFileSync('tar',['-xf','-'],{cwd:dir,env:safe,input});
 }
 
-// Use the actual production route gates. Even if developer pilot flags
-// are supplied by mistake, they must not authorize the development path.
+async function stageAssets(dir) {
+  const assetsDir=join(dir,'assets');
+  await mkdir(join(assetsDir,'404'),{recursive:true});
+  await mkdir(join(assetsDir,'email/unsubscribe'),{recursive:true});
+  await writeFile(join(assetsDir,'index.html'),'<!doctype html><title>Home</title><h1>LYon</h1>',{mode:0o600});
+  await writeFile(join(assetsDir,'404/index.html'),'<!doctype html><title>404</title>Missing',{mode:0o600});
+  await writeFile(join(assetsDir,'email/unsubscribe/index.html'),'<!doctype html><title>Unsubscribe</title>退订',{mode:0o600});
+  await writeFile(join(assetsDir,'blog-release.json'),JSON.stringify({
+    version:1,routeHistoryVersion:1,backend:'cloudflare',environment:'production',
+    siteCommit:'1'.repeat(40),contentCommit:'2'.repeat(40),corpusHash:'3'.repeat(64),
+  }),{mode:0o600});
+  await writeFile(join(assetsDir,'indexnow-pages.json'),JSON.stringify([['/', 'a'.repeat(64)]]),{mode:0o600});
+  await writeFile(join(assetsDir,'route-redirects.json'),JSON.stringify({'/old-link':'/'}),{mode:0o600});
+  await writeFile(join(assetsDir,'route-retirements.json'),JSON.stringify({'/retired/':410}),{mode:0o600});
+}
+
+// Verify transitional split topology: legacy site Worker (worker/lib/site-router
+// with unified:false) forwarding to the real backend Worker via a Cloudflare
+// Service Binding (BACKEND) — zero mocked BACKEND.fetch().
+async function verifyTransitionalSplit(createTestHarness,dir,kind,label) {
+  const backendWorker=registry.production.worker;
+  const siteName='tcitry-blog-site-rehearsal';
+  const auth=tokens(registry.production.clerkIssuer,origin);
+  const vars={
+    SITE_ORIGIN:origin,BLOG_SITE_ORIGIN:origin,CLERK_JWT_KEY:auth.key,CLERK_PRO_PLAN_SLUG:'pro',
+    CONSULTATION_ADMIN_TOKEN_IDENTIFIER:registry.production.clerkIssuer+'|author',
+    ...productionFlags,
+    EMAIL_TOKEN_KEY:randomBytes(32).toString('hex'),CLOUDFLARE_ACCOUNT_ID:'f'.repeat(32),
+    CLOUDFLARE_API_TOKEN:'test-token-value-not-a-real-credential',
+    AI_SEARCH_PUBLIC_URL:'https://fixture.search.ai.cloudflare.com/search',
+  };
+  const backendEntry=await entry(dir,kind,vars,kind==='previous',label);
+  const siteEntryPath=join(dir,`site-${label}.ts`);
+  await writeFile(siteEntryPath,`
+    import redirects from './assets/route-redirects.json';
+    import retirements from './assets/route-retirements.json';
+    import { handleSiteRequest } from '../../worker/lib/site-router';
+    export default {
+      fetch(request, env, ctx) {
+        return handleSiteRequest(request, env, ctx, { redirects, retirements, unified: false });
+      },
+    };
+  `,{flag:'wx',mode:0o600});
+  const siteConfigPath=join(dir,`site-${label}.json`);
+  await writeFile(siteConfigPath,JSON.stringify({
+    name:siteName,
+    main:`./site-${label}.ts`,
+    compatibility_date:'2026-10-01',
+    compatibility_flags:['nodejs_compat','global_fetch_strictly_public'],
+    assets:{binding:'ASSETS',directory:'./assets',html_handling:'force-trailing-slash',run_worker_first:['/api/*','/email/unsubscribe*','/indexnow*','/agents/*']},
+    services:[{binding:'BACKEND',service:backendWorker}],
+    vars:{BLOG_BACKEND:'cloudflare',BLOG_STAGE:'production',BLOG_SITE_ORIGIN:origin},
+  }),{flag:'wx',mode:0o600});
+  const harness=createTestHarness({root:dir,workers:[backendEntry,{configPath:siteConfigPath}]});
+  try {
+    await harness.listen();
+    const backend=harness.getWorker(backendWorker);
+    const site=harness.getWorker(siteName);
+    await backend.applyD1Migrations('DB');
+    const {DB}=await backend.getEnv();
+    await DB.prepare("INSERT INTO backend_environment VALUES(1,'production')").run();
+    const home=await site.fetch(origin+'/');
+    assert.equal(home.status,200,label+' home');
+    assert.equal((await site.fetch(origin+'/old-link',{redirect:'manual'})).status,301,label+' redirect');
+    assert.equal((await site.fetch(origin+'/retired/',{redirect:'manual'})).status,410,label+' retired');
+    assert.equal((await site.fetch(origin+'/indexnow-pages.json')).status,200,label+' indexnow-pages');
+    assert.equal((await site.fetch(origin+'/agents/anything')).status,404,label+' agents');
+    const health=await site.fetch(origin+'/api/v1/health');
+    assert.equal(health.status,200,label+' health');
+    assert.equal(health.headers.get('x-backend-compat'),'prod-v2',label+' compat header');
+    return {label,ok:true,home:200,redirect:301,retired:410,health:200,compat:health.headers.get('x-backend-compat')};
+  } finally {
+    await harness.close();
+  }
+}
+
+// Use the actual production route gates on the unified Worker. Even if
+// developer pilot flags are supplied by mistake, they must not authorize
+// the development path.
 async function productionGuard(createTestHarness,dir) {
-  const config=buildBackendConfig('production',registry);
-  config.main='../../worker/backend.ts';
+  const config=buildUnifiedConfig('production',registry);
+  config.main='../../worker/unified.ts';
+  config.assets.directory='./assets';
   config.d1_databases[0].migrations_dir=join(root,'migrations');
+  // Provide virtual imports? Use a thin wrapper referencing staged route maps.
+  const guardEntry=join(dir,'guard-unified.ts');
+  await writeFile(guardEntry,`
+    import redirects from './assets/route-redirects.json';
+    import retirements from './assets/route-retirements.json';
+    import { handleBackendFetch, handleBackendQueue, handleBackendScheduled } from '../../worker/lib/backend-handler';
+    import { handleSiteRequest } from '../../worker/lib/site-router';
+    export { ChatSession } from '../../worker/chat/session';
+    export { RealtimeRoom } from '../../worker/lib/bookmark-room';
+    export default {
+      fetch(req, env, ctx) {
+        return handleSiteRequest(req, env, ctx, { redirects, retirements, unified: true, invokeBackend: handleBackendFetch });
+      },
+      queue: handleBackendQueue,
+      scheduled: handleBackendScheduled,
+    };
+  `,{flag:'wx',mode:0o600});
+  config.main='./guard-unified.ts';
   const configPath=join(dir,'production.json');
   await writeFile(configPath,JSON.stringify(config),{flag:'wx',mode:0o600});
   const harness=createTestHarness({root:dir,workers:[{configPath}]});
@@ -160,9 +256,15 @@ async function productionGuard(createTestHarness,dir) {
     await worker().applyD1Migrations('DB');
     const {DB}=await worker().getEnv();
     await DB.prepare("INSERT INTO backend_environment VALUES(1,'production')").run();
+    // Without SITE_ORIGIN, the unified Worker fails closed even on /health.
+    assert.equal((await worker().fetch(api+'health')).status,404);
+    await harness.update({root:dir,workers:[{configPath,vars:{SITE_ORIGIN:origin,BLOG_SITE_ORIGIN:origin}}]});
     assert.equal((await worker().fetch(api+'health')).status,200);
     assert.equal((await worker().fetch(api+'me/membership')).status,404);
-    await harness.update({root:dir,workers:[{configPath,vars:{...pilotFlags,SITE_ORIGIN:origin}}]});
+    assert.equal((await worker().fetch(origin+'/agents/anything')).status,404);
+    assert.equal((await worker().fetch(origin+'/indexnow-pages.json')).status,200);
+    assert.equal((await worker().fetch(origin+'/indexnow/release',{method:'POST'})).status,404);
+    await harness.update({root:dir,workers:[{configPath,vars:{...pilotFlags,SITE_ORIGIN:origin,BLOG_SITE_ORIGIN:origin}}]});
     assert.equal((await worker().fetch(api+'me/membership')).status,503);
     for (const route of ['bookmarks/set','reader/setReadingMark','social/comments.add',
         'attachments/comment','assistant/sendMessage','email/updateMine']) {
@@ -176,35 +278,62 @@ async function productionGuard(createTestHarness,dir) {
   } finally { await harness.close(); }
 }
 
-async function entry(dir,kind,vars,rollback) {
-  const name=(rollback?'rollback':'reload')+'-'+kind;
-  const backend=kind==='previous'?'./previous/worker/backend':'../../worker/backend';
-  const config=buildBackendConfig('production',registry);
+async function entry(dir,kind,vars,rollback,suffix='') {
+  const name=(rollback?'rollback':'reload')+'-'+kind+(suffix?'-'+suffix:'');
+  const isPrevious=kind==='previous';
+  const config=isPrevious?buildBackendConfig('production',registry):buildUnifiedConfig('production',registry);
   config.main='./'+name+'.ts';
   config.d1_databases[0].migrations_dir=join(root,'migrations');
-  Object.assign(config.vars,vars);
+  if(!isPrevious) config.assets.directory='./assets';
+  Object.assign(config.vars,vars,isPrevious?{}:{BLOG_SITE_ORIGIN:origin});
   const configPath=join(dir,name+'.json');
   await writeFile(configPath,JSON.stringify(config),{flag:'wx',mode:0o600});
   // Only this disposable wrapper replaces inference and simulates a lost
-  // response after R2 committed the bytes. All API handlers are unchanged.
-  const code=`
-    import backend from '${backend}';
-    export {RealtimeRoom, ChatSession} from '${backend}';
+  // response after R2 committed the bytes. All API and site handlers are unchanged.
+  const code=isPrevious?`
+    import backend from './previous/worker/backend';
+    export {RealtimeRoom, ChatSession} from './previous/worker/backend';
     (${installModel.toString()})();
-    let failOnce=${kind==='candidate'};
+    let failOnce=false;
     export default {...backend,async fetch(req,env,ctx) {
-      let target=env;
-      if(failOnce && req.method==='POST' && new URL(req.url).pathname==='/api/v1/attachments/consultation') {
-        failOnce=false;
-        target={...env,ATTACHMENTS:{async put(...args){
-          await env.ATTACHMENTS.put(...args);
-          throw new Error('R2_INTERRUPTED');
-        }}};
-      }
-      const response=await backend.fetch(req,target,ctx);
+      const response=await backend.fetch(req,env,ctx);
       return new Response(response.body,{status:response.status,
         headers:{...Object.fromEntries(response.headers),'x-rehearsal-build':'${kind}'}});
     }};
+  `:`
+    import redirects from './assets/route-redirects.json';
+    import retirements from './assets/route-retirements.json';
+    import { handleBackendFetch, handleBackendQueue, handleBackendScheduled } from '../../worker/lib/backend-handler';
+    import { handleSiteRequest } from '../../worker/lib/site-router';
+    export { ChatSession } from '../../worker/chat/session';
+    export { RealtimeRoom } from '../../worker/lib/bookmark-room';
+    (${installModel.toString()})();
+    const realFetch=globalThis.fetch;
+    globalThis.fetch=async(input,init)=>{
+      const url=typeof input==='string'?input:input.url;
+      if(url.startsWith('${origin}/')) throw new Error('UNEXPECTED_LOOPBACK_FETCH:'+url);
+      return realFetch(input,init);
+    };
+    let failOnce=${kind==='candidate'};
+    export default {
+      async fetch(req,env,ctx) {
+        let target=env;
+        if(failOnce && req.method==='POST' && new URL(req.url).pathname==='/api/v1/attachments/consultation') {
+          failOnce=false;
+          target={...env,ATTACHMENTS:{async put(...args){
+            await env.ATTACHMENTS.put(...args);
+            throw new Error('R2_INTERRUPTED');
+          }}};
+        }
+        const response=await handleSiteRequest(req,target,ctx,{
+          redirects,retirements,unified:true,invokeBackend:handleBackendFetch,
+        });
+        return new Response(response.body,{status:response.status,
+          headers:{...Object.fromEntries(response.headers),'x-rehearsal-build':'${kind}'}});
+      },
+      queue:handleBackendQueue,
+      scheduled:handleBackendScheduled,
+    };
   `;
   await writeFile(join(dir,config.main),code,{flag:'wx',mode:0o600});
   return {configPath};
@@ -234,13 +363,22 @@ async function exercise(createTestHarness,dir,rollback) {
     await harness.update({root:dir,workers:[{...versions[kind],vars:overrides}]});
     version=kind;
   };
-  // Probe an actual behavioral difference between V1 (previous) and V2
-  // (candidate) in production config, independently of the wrapper label.
+  // Probe an actual behavioral difference between split backend (previous) and
+  // unified single Worker (candidate) independently of the wrapper label.
   async function checkVersion() {
     const result=await worker().fetch(origin+'/api/v1/health');
     assert.equal(result.status,200);
     assert.deepEqual(await result.json(),{code:'OK'});
-    assert.equal(result.headers.get('x-backend-compat'),version==='previous'?null:'prod-v2');
+    assert.equal(result.headers.get('x-backend-compat'),'prod-v2');
+    if(version==='previous') {
+      assert.equal((await worker().fetch(origin+'/')).status,404);
+    } else {
+      assert.equal((await worker().fetch(origin+'/')).status,200);
+      assert.equal((await worker().fetch(origin+'/old-link',{redirect:'manual'})).status,301);
+      assert.equal((await worker().fetch(origin+'/retired/',{redirect:'manual'})).status,410);
+      assert.equal((await worker().fetch(origin+'/indexnow-pages.json')).status,200);
+      assert.equal((await worker().fetch(origin+'/agents/anything')).status,404);
+    }
   }
   const duration=[],finishes=[],phases={};
   let rejected=0;
@@ -334,7 +472,8 @@ async function exercise(createTestHarness,dir,rollback) {
     await request('assistant/sendMessage',{conversationId:removed,prompt:'late',requestId:randomUUID()},{status:404});
     assert.equal(await count('operation_receipts'),receipts);
     await change('candidate',{APP_ENV:'preview'});
-    await request('me/membership',undefined,{status:503});
+    // Unified outer gate rejects APP_ENV='preview' on the production origin with 404 before D1.
+    await request('me/membership',undefined,{status:404});
     await change('candidate');
     await checkVersion();
     assert.equal((await request('bookmarks/get',{pathname})).bookmarked,true);
@@ -448,11 +587,24 @@ try {
   for (const key of Object.keys(process.env)) if (!(key in safe)) delete process.env[key];
   Object.assign(process.env,safe,{WRANGLER_LOG_PATH:join(dir,'wrangler.log')});
   await stagePrevious(dir);
+  await stageAssets(dir);
   const {createTestHarness}=await import('wrangler');
   const guard=await productionGuard(createTestHarness,dir);
+  const transitional=[
+    await verifyTransitionalSplit(createTestHarness,dir,'previous','prev'),
+    await verifyTransitionalSplit(createTestHarness,dir,'candidate','unified'),
+  ];
   const runs=[];
   for(const rollback of [false,true]) runs.push(await exercise(createTestHarness,dir,rollback));
-  console.log(JSON.stringify({previous,productionGuard:guard,runs,totalMs:Math.round(performance.now()-started)}));
+  console.log(JSON.stringify({
+    previous,
+    unified:true,
+    topologies:['split-previous','split-unified','unified-direct'],
+    productionGuard:guard,
+    transitional,
+    runs,
+    totalMs:Math.round(performance.now()-started),
+  }));
 } finally {
   await rm(dir,{recursive:true,force:true,maxRetries:4});
 }

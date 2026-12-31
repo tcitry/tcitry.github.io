@@ -34,8 +34,12 @@ const clerk=`
 `;
 
 async function client() {
-  const backend=await bundle({absWorkingDir:root,entryPoints:['worker/backend.ts'],write:false,
-    bundle:true,metafile:true,format:'esm',platform:'node',external:['cloudflare:*','workerd:*']});
+  const backend=await bundle({absWorkingDir:root,entryPoints:['worker/unified.ts'],write:false,
+    bundle:true,metafile:true,format:'esm',platform:'node',external:['cloudflare:*','workerd:*'],
+    plugins:[{name:'virtual-route-maps',setup(builder){
+      builder.onResolve({filter:/^\.\.\/dist\/route-(?:redirects|retirements)\.json$/},({path})=>({path,namespace:'virtual-map'}));
+      builder.onLoad({filter:/.*/,namespace:'virtual-map'},()=>({contents:'{}',loader:'json'}));
+    }}]});
   const inputs=Object.keys(backend.metafile.inputs);
   assert.ok(inputs.some(path=>path.includes('node_modules/agents/')));
   assert.ok(!inputs.some(path=>/(^|\/)(convex|@convex-dev)\//.test(path)));
@@ -276,8 +280,8 @@ try {
         await DB.prepare("INSERT INTO identity_map VALUES(?,?,?,'import',0)").bind(issuer,'memberA',issuer+'|memberA').run();
       }
       runs.push(await exercise(browser,assets,env,width,history));
-    },'history',rehearsalModel);
+    },'history',rehearsalModel,{unified:true});
   }
 } finally {await browser.close();}
-console.log(JSON.stringify({runs,attempts:4,resumed:runs.filter(r=>r.recovered).length,
+console.log(JSON.stringify({unified:true,runs,attempts:4,resumed:runs.filter(r=>r.recovered).length,
   migratedFollowUps:runs.filter(r=>r.history && r.confirmed===30).length}));
