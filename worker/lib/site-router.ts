@@ -111,7 +111,7 @@ export async function handleSiteRequest<TEnv extends SiteRouterEnv, TCtx extends
     const configuredOrigin = env.SITE_ORIGIN;
     const flagsConsistent = (!env.BLOG_BACKEND || env.BLOG_BACKEND === 'cloudflare')
       && (!env.BLOG_STAGE || env.BLOG_STAGE === stage)
-      && (!env.BLOG_SITE_ORIGIN || env.BLOG_SITE_ORIGIN === configuredOrigin);
+      && (!env.BLOG_SITE_ORIGIN || matchesSiteOrigin(stage, configuredOrigin, env.BLOG_SITE_ORIGIN));
     const production = stage === 'production' && url.origin === siteOrigin;
     const preview = stage === 'preview' && url.origin !== siteOrigin;
     const dev = stage === 'dev' && url.origin !== siteOrigin;

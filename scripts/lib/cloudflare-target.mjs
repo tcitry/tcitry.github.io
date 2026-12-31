@@ -26,6 +26,20 @@ function secure(value) {
   return typeof value==='string' && value.startsWith('https://') && new URL(value).origin===value;
 }
 
+function matchesTargetOrigin(stage,configured,expected) {
+  if (configured===expected) return true;
+  if (stage!=='preview' || !secure(configured) || !secure(expected) || configured===site || expected===site) return false;
+  const baseUrl=new URL(configured), targetUrl=new URL(expected);
+  if (baseUrl.port || targetUrl.port) return false;
+  const base=/^([a-z][a-z0-9-]{1,49}-preview)\.([a-z0-9][a-z0-9-]{0,62})\.workers\.dev$/.exec(baseUrl.hostname);
+  if (!base) return false;
+  const [,worker,subdomain]=base;
+  const suffix=`-${worker}.${subdomain}.workers.dev`;
+  if (!targetUrl.hostname.endsWith(suffix)) return false;
+  const alias=targetUrl.hostname.slice(0,-suffix.length);
+  return /^[a-z][a-z0-9-]*$/.test(alias) && alias.length+1+worker.length<=63;
+}
+
 function settings(target,bindings) {
   const {worker,databaseId,stage,issuer,origin,aiSearchUrl,topology='split'}=target;
   const unified=topology==='unified';
@@ -53,7 +67,7 @@ function settings(target,bindings) {
     return current;
   };
   const text=name=>binding(name,'plain_text').text;
-  check(text('APP_ENV')===stage && text('SITE_ORIGIN')===origin && text('CLERK_FRONTEND_API_URL')===issuer);
+  check(text('APP_ENV')===stage && matchesTargetOrigin(stage,text('SITE_ORIGIN'),origin) && text('CLERK_FRONTEND_API_URL')===issuer);
   binding('CLERK_JWT_KEY','secret_text');
   check(publicAIEndpoint(text('AI_SEARCH_PUBLIC_URL'),{allowChatPath:true})===publicAIEndpoint(aiSearchUrl));
   const production=stage==='production';

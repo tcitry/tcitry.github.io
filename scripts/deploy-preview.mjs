@@ -37,6 +37,7 @@ try {
     const {CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID,...safe}=plan.child;
     await run('Verifying the isolated preview',['scripts/verify-deployment.mjs','--env','preview',
       '--origin',plan.target.origin],safe);
+    console.log(`Preview deployment verified: origin=${plan.target.origin} branch=${resolveWorkersBranch()} siteCommit=${manifest.siteCommit} contentCommit=${manifest.contentCommit}`);
   } else {
     assertPreviewDeployKey(mapped, reader);
     const wranglerEnv = createPreviewWranglerEnv(process.env, root);
