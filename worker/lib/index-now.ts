@@ -8,7 +8,13 @@ const encoder = new TextEncoder();
 const maxBytes = 900_000;
 const clock = "(CAST(strftime('%s','now') AS INTEGER)*1000 + CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const production = "EXISTS (SELECT 1 FROM backend_environment WHERE id=1 AND stage='production')";
-type Config = Env & { INDEXNOW_TARGET?: string; INDEXNOW_RELEASE_SECRET?: string; SITE_ORIGIN?: string };
+type AssetsFetcher = { fetch(request: Request): Promise<Response> };
+type Config = Env & {
+  INDEXNOW_TARGET?: string;
+  INDEXNOW_RELEASE_SECRET?: string;
+  SITE_ORIGIN?: string;
+  ASSETS?: AssetsFetcher;
+};
 
 function response(status: number, body: string | null = null) {
   return new Response(body, { status, headers: {
@@ -48,9 +54,7 @@ function parsePages(text: string) {
   return result;
 }
 
-async function read(url: string, limit: number) {
-  // The pinned compatibility date supports manual redirects. Reject all 3xx.
-  const result = await fetch(url, { redirect:'manual', signal:AbortSignal.timeout(12_000) });
+async function readResponse(result: Response, limit: number) {
   if (result.status!==200 || !result.body || Number(result.headers.get('content-length'))>limit) {
     await result.body?.cancel();
     throw Error('UNAVAILABLE');
@@ -72,14 +76,32 @@ async function read(url: string, limit: number) {
   } finally { reader.releaseLock(); }
 }
 
-async function sealed(name: 'blog-release.json'|'indexnow-pages.json', expected: string) {
-  const bytes = await read(origin+'/'+name+'?verify='+crypto.randomUUID(),name==='blog-release.json'?8192:maxBytes);
+async function read(url: string, limit: number) {
+  // The pinned compatibility date supports manual redirects. Reject all 3xx.
+  return readResponse(await fetch(url, { redirect:'manual', signal:AbortSignal.timeout(12_000) }), limit);
+}
+
+async function readAsset(assets: AssetsFetcher, pathname: string, limit: number) {
+  return readResponse(await assets.fetch(new Request(origin+pathname, { method:'GET', redirect:'manual' })), limit);
+}
+
+async function assertAssetUnshadowed(assets: AssetsFetcher, pathname: string) {
+  const probe = await assets.fetch(new Request(origin+pathname, { method:'GET', redirect:'manual' }));
+  await probe.body?.cancel();
+  if (probe.status!==404) throw Error('SHADOWED_BY_ASSET');
+}
+
+async function sealed(name: 'blog-release.json'|'indexnow-pages.json', expected: string, assets?: AssetsFetcher) {
+  const limit = name==='blog-release.json' ? 8192 : maxBytes;
+  const bytes = assets
+    ? await readAsset(assets, '/'+name, limit)
+    : await read(origin+'/'+name+'?verify='+crypto.randomUUID(), limit);
   const sum = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
   if (Array.from(sum,b=>b.toString(16).padStart(2,'0')).join('')!==expected) throw Error('RELEASE_CHANGED');
   return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
 }
 
-async function publish(db: D1Database, marker: string, pages: string) {
+async function publish(db: D1Database, marker: string, pages: string, assets?: AssetsFetcher) {
   // Never bootstrap from a first deployment. We need the original host proof
   // and checkpoint to avoid losing deletions made during migration.
   const row = await db.withSession('first-primary').prepare(
@@ -88,13 +110,13 @@ async function publish(db: D1Database, marker: string, pages: string) {
   if (!row || !proofKey.test(row.key)) return response(503);
   if (row.busy) return response(409);
   const current = async () => {
-    const release = JSON.parse(await sealed('blog-release.json',marker));
+    const release = JSON.parse(await sealed('blog-release.json',marker,assets));
     if (release?.environment!=='production' || release.backend!=='cloudflare' || release.version!==1 ||
         release.routeHistoryVersion!==1 || !/^[0-9a-f]{40}$/.test(release.siteCommit) ||
         !/^[0-9a-f]{40}$/.test(release.contentCommit) || !digest.test(release.corpusHash))
       throw Error('WRONG_RELEASE');
   };
-  const snapshot = await sealed('indexnow-pages.json',pages);
+  const snapshot = await sealed('indexnow-pages.json',pages,assets);
   const after = parsePages(snapshot);
   await current();
   // Use D1's own clock for all lease decisions. RETURNING gives the exact
@@ -117,11 +139,24 @@ async function publish(db: D1Database, marker: string, pages: string) {
     status = 'batch-too-large';
     if (count>10_000) throw Error();
     status = 'verification-failed';
-    const keyLocation = origin+'/indexnow-'+row.key+'.txt';
-    const proof = await read(keyLocation,32);
-    if (new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(proof)!==row.key) throw Error();
+    const keyPath = '/indexnow-'+row.key+'.txt';
+    const keyLocation = origin+keyPath;
+    if (assets) {
+      // Single-Worker mode avoids same-zone loopback fetch. Confirm neither the
+      // proof route nor the release hook is shadowed by a static asset, and
+      // re-read the key directly from D1 before submitting.
+      await assertAssetUnshadowed(assets, keyPath);
+      await assertAssetUnshadowed(assets, '/indexnow/release');
+      const liveProof = await db.withSession('first-primary').prepare(
+        `SELECT key FROM index_now WHERE host=? AND key=? AND ${production}`
+      ).bind(host,row.key).first<{key:string}>();
+      if (liveProof?.key!==row.key) throw Error();
+    } else {
+      const proof = await read(keyLocation,32);
+      if (new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(proof)!==row.key) throw Error();
+    }
     status = 'release-changed';
-    await sealed('indexnow-pages.json',pages);
+    await sealed('indexnow-pages.json',pages,assets);
     await current();
     if (count) {
       // Leave time for the entire outbound operation. A resumed old request
@@ -184,6 +219,6 @@ export async function indexNowRequest(request: Request, env: Config): Promise<Re
         if (!(await reader.read()).done) return response(403);
       } finally { reader.releaseLock(); }
     }
-    return await publish(env.DB,release.marker,release.pages);
+    return await publish(env.DB,release.marker,release.pages,env.ASSETS);
   } catch { return response(503); }
 }
