@@ -94,6 +94,8 @@ test('production configuration serves full business without pilot flags, honors 
       await DB.prepare("INSERT INTO identity_map VALUES (?, ?, ?, 'import', 0)")
         .bind(issuer, sub, issuer + '|' + sub).run();
     }
+    await DB.prepare("INSERT INTO legacy_identities VALUES (?, 'unresolved')")
+      .bind(issuer + '|user_conflict').run();
 
     // Activate production social & email runtime rows (no 'isolated-v1' anywhere).
     await DB.prepare("INSERT INTO social_runtime VALUES (1, 'production')").run();
@@ -157,6 +159,9 @@ test('production configuration serves full business without pilot flags, honors 
     assert.deepEqual(await call('social/comments.getSummary', { pathname }, { user: null }), { commentCount: 0, likeCount: 0 });
     assert.deepEqual((await call('assistant/listConversations', { limit: 10 })).page, []);
     // All business writes must be rejected with 404 in read-only mode.
+    // Unmapped Clerk users must NOT auto-enrol during read-only mode.
+    await call('me/membership', undefined, { user: 'user_fresh1', status: 403 });
+    assert.equal(await (await worker().getEnv()).DB.prepare('SELECT count(*) n FROM identity_map WHERE subject=?').bind('user_fresh1').first('n'), 0);
     await call('bookmarks/set', { pathname, title: 'T', bookmarked: true, requestId: randomUUID() }, { status: 404 });
     await call('reader/setReadingMark', { pathname, title: 'T', status: 'read', requestId: randomUUID() }, { status: 404 });
     await call('social/comments.add', { pathname, body: 'Blocked', requestId: randomUUID() }, { status: 404 });
@@ -184,6 +189,12 @@ test('production configuration serves full business without pilot flags, honors 
       SIDE_EFFECTS_ENABLED: 'true',
     } }] });
     assert.equal((await worker().fetch(origin + '/api/v1/health')).status, 200);
+    // Writable production mode enrols legitimate unmapped Clerk user_* accounts while blocking legacy conflicts and non-user subjects.
+    assert.equal((await call('me/membership', undefined, { user: 'user_fresh1', status: 200 })).isPro, true);
+    const enrolled = await (await getDB()).prepare('SELECT source, owner FROM identity_map WHERE subject=?').bind('user_fresh1').first();
+    assert.deepEqual(enrolled, { source: 'enrolment', owner: issuer + '|user_fresh1' });
+    await call('me/membership', undefined, { user: 'user_conflict', status: 403 });
+    await call('me/membership', undefined, { user: 'unmapped', status: 403 });
     assert.deepEqual(await call('bookmarks/set', { pathname, title: 'Prod', bookmarked: true, requestId: randomUUID() }), { bookmarked: true });
     assert.deepEqual(await call('reader/setReadingMark', { pathname, title: 'Prod', status: 'studied', requestId: randomUUID() }), { status: 'studied' });
     const { imageId } = await call('attachments/consultation', randomUUID(), { upload: true, status: 201 });

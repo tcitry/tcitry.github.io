@@ -94,7 +94,8 @@ async function identities(db,records,rebuild) {
 }
 
 async function application(db,records,rebuild) {
-  check(await db.prepare("SELECT stage FROM backend_environment WHERE id=1").first('stage')==='dev');
+  const stage=await db.prepare("SELECT stage FROM backend_environment WHERE id=1").first('stage');
+  check(['dev','preview','production'].includes(stage));
   await identities(db,records,rebuild);
   for(const name of names) {
     const table=applicationTables[name];

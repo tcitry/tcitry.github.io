@@ -114,7 +114,8 @@ function ownership(snapshot, issuer) {
 
 // Only exact existing rows from this generation can be resumed. Validate all
 // three sets before inserting anything, then read them back independently.
-async function seed(db, model, verifyOnly) {
+async function seed(db, model, verifyOnly, stage = 'dev') {
+  guard(['dev', 'preview', 'production'].includes(stage));
   const pending = [];
   const collect = async (columns, expected, key, statement) => {
     const missing = new Map(expected);
@@ -140,8 +141,8 @@ async function seed(db, model, verifyOnly) {
   await collect('name,owner,value,ts FROM rate_limits', model.limits, r => JSON.stringify([r.name, r.owner]),
     ([name, key, value, ts]) => prepareRateLimitSeed(db, { name, key, value, ts, shard: 0 }));
   for (let i = 0; i < pending.length; i += 50) {
-    const check = db.prepare("INSERT INTO backend_environment(id,stage) SELECT 0,'dev' WHERE NOT (" +
-      "EXISTS (SELECT 1 FROM backend_environment WHERE id=1 AND stage='dev') " +
+    const check = db.prepare("INSERT INTO backend_environment(id,stage) SELECT 0,'" + stage + "' WHERE NOT (" +
+      "EXISTS (SELECT 1 FROM backend_environment WHERE id=1 AND stage='" + stage + "') " +
       "AND EXISTS (SELECT 1 FROM import_checkpoint WHERE id=1 AND completed=batches) " +
       "AND NOT EXISTS (SELECT 1 FROM outbox) AND NOT EXISTS (SELECT 1 FROM outbox_reviews) " +
       "AND NOT EXISTS (SELECT 1 FROM operation_receipts) AND NOT EXISTS (SELECT 1 FROM rate_limit_charges))");
@@ -170,9 +171,9 @@ async function verifyEmail(db,snapshot,emailKey) {
   return counts;
 }
 
-export async function recoverGeneration({ DB, APP, FILES }, { snapshot, objects, issuer, emailKey }, verifyOnly = false) {
-  guard(typeof verifyOnly === 'boolean' && DB !== APP);
-  guard((await APP.prepare('SELECT stage FROM backend_environment WHERE id=1').first())?.stage === 'dev');
+export async function recoverGeneration({ DB, APP, FILES }, { snapshot, objects, issuer, emailKey, stage = 'dev' }, verifyOnly = false) {
+  guard(typeof verifyOnly === 'boolean' && DB !== APP && ['dev', 'preview', 'production'].includes(stage));
+  guard((await APP.prepare('SELECT stage FROM backend_environment WHERE id=1').first())?.stage === stage);
   const model = ownership(snapshot, issuer);
   const indexed = await APP.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='attachment_sources'").first();
   const storage = storageMap(snapshot, objects);
@@ -186,13 +187,13 @@ export async function recoverGeneration({ DB, APP, FILES }, { snapshot, objects,
   const tables = reconcile(snapshot, recovered);
   const exists = await APP.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='import_checkpoint'").first();
   const done = exists && (await APP.prepare('SELECT completed=batches AS done FROM import_checkpoint WHERE id=1').first())?.done === 1;
-  const options = indexed ? { objects, checkpoint: true } : { attachments: storage.imageMap, checkpoint: true };
+  const options = indexed ? { objects, checkpoint: true, stage } : { attachments: storage.imageMap, checkpoint: true, stage };
   const mail = await APP.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='email_runtime'").first();
   if (mail) options.emailKey = emailKey;
   const audit = { ...options, verifyOnly: true, allowImportedState: true };
   await restoreApplication(APP, recovered, verifyOnly || done ? audit : options);
-  if (!verifyOnly) await seed(APP, model, false);
-  await seed(APP, model, true);
+  if (!verifyOnly) await seed(APP, model, false, stage);
+  await seed(APP, model, true, stage);
   const application = await restoreApplication(APP, recovered, audit);
   // Older sealed reports remain byte-identical. Reconcile their data too.
   const social = await verifySocial(APP, snapshot);
