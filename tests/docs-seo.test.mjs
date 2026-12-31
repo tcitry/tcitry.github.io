@@ -107,6 +107,8 @@ test('docs pages keep the article title order and the previous/next footer witho
   assert.match(layout, /<PageNavigation previous=\{previous\} next=\{next\}/);
   assert.match(layout, /const pageSuffix = pageNumber > 1 \? ` · 第 \$\{pageNumber\} 页` : '';/);
   assert.match(layout, /const title = pageTitle \+ pageSuffix;/);
+  assert.match(layout, /const timelineIndexTitle = '时间线：发布、周刊与公开记录';/);
+  assert.match(layout, /page\.url === '\/timeline\/'\s*\n\s*\? timelineIndexTitle/);
   assert.match(layout, /seo=\{\{ title: documentTitle, openGraphTitle,/);
   assert.match(layout, /const docsSection = page\.kind === 'section' && page\.type === 'docs'/);
   assert.match(layout, /openGraphTitle,/);
