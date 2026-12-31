@@ -10,6 +10,7 @@ import { components } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { annotationType, readingStatus } from "./schema";
+import { requireAdmissionOpen, requireSourceReadsOpen } from "./writeBarrier";
 
 const rateLimiter = new RateLimiter(components.rateLimiter, {
   readerWrites: { kind: "token bucket", rate: 60, period: 60_000, capacity: 30 },
@@ -86,6 +87,7 @@ export const getPage = query({
     bookmarked: v.boolean(),
   }),
   handler: async (ctx, args) => {
+    requireSourceReadsOpen();
     const owner = await requireOwner(ctx);
     const pathname = canonicalPathname(args.pathname);
     const bookmark = await ctx.db.query("bookmarks")
@@ -98,6 +100,7 @@ export const setBookmark = mutation({
   args: { ...pageWriteArgs, bookmarked: v.boolean() },
   returns: v.boolean(),
   handler: async (ctx, args) => {
+    await requireAdmissionOpen(ctx);
     const owner = await requireOwner(ctx);
     const pathname = canonicalPathname(args.pathname);
     const title = pageTitle(args.title);
@@ -133,13 +136,17 @@ async function listBookmarks(ctx: QueryCtx, owner: string, paginationOpts: Pagin
 export const listLibrary = query({
   args: { paginationOpts: paginationOptsValidator },
   returns: paginationResultValidator(libraryItem),
-  handler: async (ctx, args) => listBookmarks(ctx, await requireOwner(ctx), args.paginationOpts),
+  handler: async (ctx, args) => {
+    requireSourceReadsOpen();
+    return listBookmarks(ctx, await requireOwner(ctx), args.paginationOpts);
+  },
 });
 
 export const getReadingMark = query({
   args: pageArgs,
   returns: v.object({ status: v.union(readingStatus, v.null()) }),
   handler: async (ctx, args) => {
+    requireSourceReadsOpen();
     const owner = await requireOwner(ctx);
     const pathname = canonicalPathname(args.pathname);
     const mark = await ctx.db.query("readingMarks")
@@ -152,6 +159,7 @@ export const setReadingMark = mutation({
   args: { ...pageWriteArgs, status: readingStatus },
   returns: readingStatus,
   handler: async (ctx, args) => {
+    await requireAdmissionOpen(ctx);
     const owner = await requireOwner(ctx);
     const pathname = canonicalPathname(args.pathname);
     const title = pageTitle(args.title);
@@ -170,6 +178,7 @@ export const clearReadingMark = mutation({
   args: pageArgs,
   returns: v.null(),
   handler: async (ctx, args) => {
+    await requireAdmissionOpen(ctx);
     const owner = await requireOwner(ctx);
     const pathname = canonicalPathname(args.pathname);
     const existing = await ctx.db.query("readingMarks")
@@ -188,6 +197,7 @@ export const listReadingMarks = query({
     pathname: v.string(), title: v.string(), status: readingStatus, updatedAt: v.number(),
   })),
   handler: async (ctx, args) => {
+    requireSourceReadsOpen();
     const owner = await requireOwner(ctx);
     validatePagination(args.paginationOpts);
     const marks = args.status === undefined
@@ -264,6 +274,7 @@ export const listPageTextAnnotations = query({
   args: pageArgs,
   returns: v.array(textAnnotationItem),
   handler: async (ctx, args) => {
+    requireSourceReadsOpen();
     const owner = await requireOwner(ctx);
     const pathname = canonicalPathname(args.pathname);
     const rows = await ctx.db.query("textAnnotations")
@@ -278,6 +289,7 @@ export const listTextAnnotations = query({
   args: { paginationOpts: paginationOptsValidator, type: v.optional(annotationType) },
   returns: paginationResultValidator(textAnnotationItem),
   handler: async (ctx, args) => {
+    requireSourceReadsOpen();
     const owner = await requireOwner(ctx);
     validatePagination(args.paginationOpts);
     const annotations = args.type === undefined
@@ -292,6 +304,7 @@ export const createTextAnnotation = mutation({
   args: textAnnotationWriteArgs,
   returns: v.id("textAnnotations"),
   handler: async (ctx, args) => {
+    await requireAdmissionOpen(ctx);
     const owner = await requireOwner(ctx);
     if (args.type === "underline") invalid("不再支持划线。");
     const pathname = canonicalPathname(args.pathname);
@@ -321,6 +334,7 @@ export const deleteTextAnnotation = mutation({
   args: { id: v.id("textAnnotations") },
   returns: v.null(),
   handler: async (ctx, args) => {
+    await requireAdmissionOpen(ctx);
     const owner = await requireOwner(ctx);
     const existing = await ctx.db.get("textAnnotations", args.id);
     if (!existing || existing.owner !== owner) invalid("笔记不存在。");

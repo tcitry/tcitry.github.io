@@ -30,6 +30,7 @@ import type * as indexNow from "../indexNow.js";
 import type * as membership from "../membership.js";
 import type * as notifications from "../notifications.js";
 import type * as reader from "../reader.js";
+import type * as writeBarrier from "../writeBarrier.js";
 
 import type {
   ApiFromModules,
@@ -60,6 +61,7 @@ declare const fullApi: ApiFromModules<{
   membership: typeof membership;
   notifications: typeof notifications;
   reader: typeof reader;
+  writeBarrier: typeof writeBarrier;
 }>;
 
 /**

@@ -67,7 +67,7 @@ for (const file of files('convex')) {
 }
 
 test('each registered function has an explicit signature, destination and acceptance check', () => {
-  for (const [type, count] of Object.entries({Q: 28, M: 20, A: 4, IQ: 5, IM: 21, IA: 3})) {
+  for (const [type, count] of Object.entries({Q: 28, M: 20, A: 4, IQ: 6, IM: 22, IA: 3})) {
     assert.equal(endpoints.filter(([kind]) => kind === type).length, count, 'Review inventory totals for ' + type);
   }
   const actual = contracts.map(([type, name, args, target, ...rest]) => {
@@ -111,7 +111,8 @@ test('Convex source only: application schema, mounted components, component tabl
   const tables = path => [...read(path).matchAll(/\b(\w+):\s*defineTable\(/g)].map(m => m[1]);
   const section = inventory.split('| 应用表 |')[1].split('\n\n')[0];
   const application = section.split('\n').slice(2).map(line => line.split('|')[1].trim());
-  assert.deepEqual(application.sort(), tables('convex/schema.ts').sort());
+  assert.deepEqual([...application, 'migrationBarrier'].sort(), tables('convex/schema.ts').sort());
+  assert.ok(inventory.includes('`migrationBarrier`'));
   const components = [...read('convex/convex.config.ts').matchAll(/app\.use\((\w+)\)/g)].map(m => m[1]);
   assert.deepEqual(components.sort(), ['agent', 'rateLimiter']);
   const base = 'node_modules/@convex-dev/';

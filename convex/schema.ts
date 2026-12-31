@@ -167,4 +167,11 @@ export default defineSchema({
     threadKey: v.string(),
     lastSentAt: v.number(),
   }).index("by_recipient_and_threadKey", ["recipient", "threadKey"]),
+  // Source-side cutover control singleton (not projected as a business table).
+  migrationBarrier: defineTable({
+    key: v.literal("write_barrier"),
+    mode: v.union(v.literal("open"), v.literal("draining"), v.literal("sealed")),
+    updatedAt: v.number(),
+    reason: v.optional(v.string()),
+  }).index("by_key", ["key"]),
 });

@@ -10,6 +10,7 @@ import {routeToolChoice, toolInstructions, workersAiChatModel, NO_SOURCES, SAFE_
 import {applyQuoteContext, DEFAULT_QUOTE_QUESTION, normalizeAskText, quoteAwareUserContent} from './assistantQuote';
 import {searchRetrievalOptions} from './assistantRetrievalConfig';
 import {retrievePublicSources} from './assistantPublicSearch';
+import {requireAdmissionOpen, requireSettlementOpen, requireSourceReadsOpen} from './writeBarrier';
 
 const sourceValidator = v.object({id: v.string(), title: v.string(), url: v.string(), sourceKind: v.union(v.literal('author'), v.literal('ai-assisted'))});
 const phaseValidator = v.union(v.literal('thinking'), v.literal('searching'), v.literal('writing'));
@@ -71,6 +72,7 @@ export const createConversation = mutation({
   args: {},
   returns: v.id('assistantConversations'),
   handler: async (ctx) => {
+    await requireAdmissionOpen(ctx);
     const identity = await owner(ctx);
     await limiter.limit(ctx, 'assistantThreads', {key: identity, throws: true});
     const threadId = await createThread(ctx, components.agent, {userId: identity, title: '新对话'});
@@ -82,6 +84,7 @@ export const createConversation = mutation({
 export const listConversations = query({
   args: {paginationOpts: paginationOptsValidator},
   handler: async (ctx, {paginationOpts}) => {
+    requireSourceReadsOpen();
     const identity = await owner(ctx);
     boundedPagination(paginationOpts);
     const result = await ctx.db.query('assistantConversations').withIndex('by_owner_and_updatedAt', q => q.eq('owner', identity)).order('desc').paginate(paginationOpts);
@@ -92,6 +95,7 @@ export const listConversations = query({
 export const getConversation = query({
   args: {conversationId: v.id('assistantConversations')},
   handler: async (ctx, {conversationId}) => {
+    requireSourceReadsOpen();
     const conversation = await ownedConversation(ctx, conversationId);
     const run = conversation.activeRunId ? await ctx.db.get('assistantRuns', conversation.activeRunId) : null;
     return {id: conversation._id, title: conversation.title, threadId: conversation.threadId,
@@ -103,6 +107,7 @@ export const sendMessage = mutation({
   args: {conversationId: v.id('assistantConversations'), prompt: v.string(), requestId: v.string(), quote: v.optional(v.string())},
   returns: v.id('assistantRuns'),
   handler: async (ctx, args) => {
+    await requireAdmissionOpen(ctx);
     const conversation = await ownedConversation(ctx, args.conversationId);
     const quote = (args.quote ?? '').trim();
     const question = args.prompt.trim();
@@ -139,6 +144,7 @@ export const sendMessage = mutation({
 export const listThreadMessages = query({
   args: {threadId: v.string(), paginationOpts: paginationOptsValidator, streamArgs: vStreamArgs},
   handler: async (ctx, args) => {
+    requireSourceReadsOpen();
     const identity = await owner(ctx);
     const conversation = await ctx.db.query('assistantConversations').withIndex('by_threadId', q => q.eq('threadId', args.threadId)).unique();
     if (!conversation || conversation.owner !== identity) throw new ConvexError({code: 'NOT_FOUND', message: '对话不存在或无权访问。'});
@@ -164,6 +170,7 @@ export const listThreadMessages = query({
 export const getRunStates = query({
   args: {conversationId: v.id('assistantConversations'), orders: v.array(v.number())},
   handler: async (ctx, {conversationId, orders}) => {
+    requireSourceReadsOpen();
     await ownedConversation(ctx, conversationId);
     if (orders.length > 50 || orders.some(order => !Number.isSafeInteger(order) || order < 0)) throw new ConvexError({code: 'INVALID_ARGUMENT', message: '消息范围无效。'});
     const runs = await Promise.all([...new Set(orders)].map(order => ctx.db.query('assistantRuns')
@@ -185,6 +192,7 @@ async function settle(ctx: MutationCtx, run: Doc<'assistantRuns'>, status: 'comp
 export const cancel = mutation({
   args: {conversationId: v.id('assistantConversations')}, returns: v.null(),
   handler: async (ctx, {conversationId}) => {
+    await requireSettlementOpen(ctx);
     const conversation = await ownedConversation(ctx, conversationId);
     const run = conversation.activeRunId ? await ctx.db.get('assistantRuns', conversation.activeRunId) : null;
     if (run) await settle(ctx, run, 'canceled');
@@ -195,6 +203,7 @@ export const cancel = mutation({
 export const deleteConversation = mutation({
   args: {conversationId: v.id('assistantConversations')}, returns: v.null(),
   handler: async (ctx, {conversationId}) => {
+    await requireAdmissionOpen(ctx);
     const conversation = await ownedConversation(ctx, conversationId);
     const run = conversation.activeRunId ? await ctx.db.get('assistantRuns', conversation.activeRunId) : null;
     if (run) await settle(ctx, run, 'canceled');
@@ -217,6 +226,7 @@ export const deleteConversation = mutation({
 export const expire = internalMutation({
   args: {runId: v.id('assistantRuns')}, returns: v.null(),
   handler: async (ctx, {runId}) => {
+    await requireSettlementOpen(ctx);
     const run = await ctx.db.get('assistantRuns', runId);
     if (run && active(run) && run.deadlineAt <= Date.now()) await settle(ctx, run, 'failed', '回答已超时，请重新提问。');
     return null;
@@ -226,6 +236,7 @@ export const expire = internalMutation({
 export const start = internalMutation({
   args: {runId: v.id('assistantRuns')},
   handler: async (ctx, {runId}) => {
+    await requireSettlementOpen(ctx);
     const run = await ctx.db.get('assistantRuns', runId);
     if (!run || run.status !== 'queued') return null;
     if (run.deadlineAt <= Date.now()) { await settle(ctx, run, 'failed', '回答已超时，请重新提问。'); return null; }
@@ -239,6 +250,7 @@ export const start = internalMutation({
 export const setPhase = internalMutation({
   args: {runId: v.id('assistantRuns'), phase: phaseValidator, toolCalls: v.optional(v.number())}, returns: v.boolean(),
   handler: async (ctx, {runId, phase, toolCalls}) => {
+    await requireSettlementOpen(ctx);
     const run = await ctx.db.get('assistantRuns', runId);
     if (!run || run.status !== 'running') return false;
     if (toolCalls !== undefined && (!Number.isInteger(toolCalls) || toolCalls < 0 || toolCalls > TOOL_BUDGET.maxToolCalls)) throw new Error(SAFE_ERROR);
@@ -308,6 +320,7 @@ export const completedContext = internalQuery({
 export const setSources = internalMutation({
   args: {runId: v.id('assistantRuns'), sources: v.array(sourceValidator)}, returns: v.boolean(),
   handler: async (ctx, {runId, sources}) => {
+    await requireSettlementOpen(ctx);
     const run = await ctx.db.get('assistantRuns', runId);
     if (!run || run.status !== 'running') return false;
     if (sources.length > 5) throw new Error(SAFE_ERROR);
@@ -319,6 +332,7 @@ export const setSources = internalMutation({
 export const finish = internalMutation({
   args: {runId: v.id('assistantRuns'), failed: v.boolean(), noSources: v.optional(v.boolean())}, returns: v.null(),
   handler: async (ctx, {runId, failed, noSources}) => {
+    await requireSettlementOpen(ctx);
     const run = await ctx.db.get('assistantRuns', runId);
     if (!run || run.status !== 'running') return null;
     const conversation = await ctx.db.get('assistantConversations', run.conversationId);

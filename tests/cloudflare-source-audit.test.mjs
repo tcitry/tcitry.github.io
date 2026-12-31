@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
-import {auditTables, declared, scan, summarizePage} from '../scripts/cloudflare-source-audit.mjs';
+import {auditTables, declared, optionalControl, scan, summarizePage} from '../scripts/cloudflare-source-audit.mjs';
 
 // No deployment, SDK, credentials or row-returning database API. A request for
 // the wrong namespace/table, a cursor skip, or an extra read fails the test.
@@ -149,7 +149,7 @@ test('Convex source only: pinned manifest covers all application and mounted com
   const vectors = source(base + 'agent/src/component/vector/tables.ts')
     .match(/const VectorDimensions = \[([^\]]+)\]/)[1].match(/\d+/g).map(n => 'embeddings_' + n);
   assert.deepEqual(Object.keys(declared).sort(), ['agent', 'rateLimiter', 'root']);
-  assert.deepEqual([...declared.root].sort(), tables('convex/schema.ts').sort());
+  assert.deepEqual([...declared.root, ...optionalControl.root].sort(), tables('convex/schema.ts').sort());
   assert.deepEqual([...declared.agent].sort(), [...tables(base + 'agent/src/component/schema.ts'), ...vectors].sort());
   assert.deepEqual([...declared.rateLimiter].sort(), tables(base + 'rate-limiter/src/component/schema.ts').sort());
 });

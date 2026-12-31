@@ -19,6 +19,8 @@ const app = defineApp({ env: {
   CLOUDFLARE_EMAIL_FROM: v.optional(v.string()),
   INDEXNOW_RELEASE_SECRET: v.optional(v.string()),
   SITE_URL: v.optional(v.string()),
+  MIGRATION_WRITE_MODE: v.optional(v.string()),
+  MIGRATION_SOURCE_READS_DISABLED: v.optional(v.string()),
 } });
 app.use(rateLimiter);
 app.use(agent);

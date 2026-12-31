@@ -238,3 +238,20 @@ class SnapshotTest(unittest.TestCase):
         bomb = pack({**fixture(), "README.md": b"x" * 200000})
         with patch("convex_zip._MAX_MEMBER", 10000):
             self.reject(bomb, "SNAPSHOT_LIMIT")
+
+    def test_optional_migration_barrier_control_table(self):
+        files = fixture()
+        barrier = {"_id": "barrier1", "_creationTime": CREATED, "key": "write_barrier", "mode": "sealed", "updatedAt": 1700000000000}
+        files["_tables/documents.jsonl"] += line({"name": "migrationBarrier", "id": 10099})
+        files["migrationBarrier/documents.jsonl"] = line(barrier)
+        files["migrationBarrier/generated_schema.jsonl"] = b'"uniform"\n'
+        parsed = read_snapshot(pack(files), DECLARED)
+        self.assertEqual(parsed["rows"]["root", "migrationBarrier", "barrier1"], barrier)
+        self.assertEqual(parsed["tables"]["root", "migrationBarrier"], 10099)
+        # Missing schema or malformed barrier document must fail closed.
+        missing_schema = {k: v for k, v in files.items() if k != "migrationBarrier/generated_schema.jsonl"}
+        self.reject(pack(missing_schema), "MISSING_ENTRY")
+        bad_mode = {**files, "migrationBarrier/documents.jsonl": line({**barrier, "mode": "invalid"})}
+        self.reject(pack(bad_mode), "INVALID_DOCUMENT")
+        two_rows = {**files, "migrationBarrier/documents.jsonl": line(barrier) + line({**barrier, "_id": "barrier2"})}
+        self.reject(pack(two_rows), "INVALID_DOCUMENT")

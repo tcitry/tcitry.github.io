@@ -8,6 +8,7 @@ import {isConsultationAuthor} from "./membership";
 import {
   defaultEmailFlags, newUnsubscribeToken, type EmailCategory, verifiedEmail,
 } from "./emailShared";
+import {requireAdmissionOpen, requireSourceReadsOpen} from "./writeBarrier";
 
 const categoryValidator = v.union(
   v.literal("commentReply"),
@@ -33,8 +34,9 @@ function isPreferencesAdmin(owner: string) {
   return Boolean(author && author === owner);
 }
 
-function requireOriginalWriter() {
+async function requireOriginalWriter(ctx: MutationCtx) {
   if (env.EMAIL_UNSUBSCRIBE_TARGET) throw new ConvexError({code:"UNAVAILABLE",message:"请刷新后重试。"});
+  await requireAdmissionOpen(ctx);
 }
 
 function viewFromDoc(doc: Doc<"emailPreferences">) {
@@ -62,7 +64,7 @@ async function findByToken(ctx: Pick<QueryCtx | MutationCtx, "db">, token: strin
 }
 
 export async function ensureEmailPreferences(ctx: MutationCtx, identity: UserIdentity) {
-  requireOriginalWriter();
+  await requireOriginalWriter(ctx);
   const owner = identity.tokenIdentifier;
   const existing = await findByOwner(ctx, owner);
   const email = verifiedEmail(identity);
@@ -87,6 +89,7 @@ export const getMine = query({
   args: {},
   returns: preferencesView,
   handler: async ctx => {
+    requireSourceReadsOpen();
     const identity = await requireCommentIdentity(ctx);
     const existing = await findByOwner(ctx, identity.tokenIdentifier);
     if (!existing) {
@@ -139,13 +142,14 @@ export const getByToken = query({
   args: {token: v.string()},
   returns: v.union(preferencesView, v.null()),
   handler: async (ctx, {token}) => {
+    requireSourceReadsOpen();
     const doc = await findByToken(ctx, token);
     return doc ? viewFromDoc(doc) : null;
   },
 });
 
 async function applyUnsubscribe(ctx: MutationCtx, args: {token: string; category?: EmailCategory; all?: boolean}) {
-  requireOriginalWriter();
+  await requireOriginalWriter(ctx);
   const doc = await findByToken(ctx, args.token);
   if (!doc) invalid("退订链接无效或已过期。");
   const patch: Partial<Doc<"emailPreferences">> = {updatedAt: Date.now()};
@@ -221,7 +225,7 @@ export const updateByToken = mutation({
   },
   returns: preferencesView,
   handler: async (ctx, args) => {
-    requireOriginalWriter();
+    await requireOriginalWriter(ctx);
     const doc = await findByToken(ctx, args.token);
     if (!doc) invalid("退订链接无效或已过期。");
     const patch: Partial<Doc<"emailPreferences">> = {updatedAt: Date.now()};

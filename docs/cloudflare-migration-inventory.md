@@ -2,7 +2,7 @@
 
 DEV-3124 · 源码基线 `27541f043`。下文区分现有行为与拟建接口。现网仍由 Convex 承接这些功能。只有在完成数据核对和逐项验收后才能切换。本文和测试均不需要连接任何环境。
 
-本版共 19 张应用表和 19 张组件表，另查文件和调度。52 个公开函数中有 28 个查询、20 个事务写入和 4 个动作。另有 29 个内部函数、7 条 HTTP 路由、8 组限流配置。历史邮件、文章链接和写入冻结的具体验收见[停写清单](cloudflare-cutover-baseline.md)。
+本版共 19 张应用表、1 张切流控制表（`migrationBarrier`）和 19 张组件表，另查文件和调度。52 个公开函数中有 28 个查询、20 个事务写入和 4 个动作。另有 31 个内部函数、7 条 HTTP 路由、8 组限流配置。历史邮件、文章链接和写入冻结的具体验收见[停写清单](cloudflare-cutover-baseline.md)。
 
 ## 使用方法
 
@@ -195,6 +195,8 @@ IQ、IM、IA 分别为内部查询、事务、动作。以下入口仅在后端�
 | IM | indexNow.claim | lease,key,snapshot | 120 秒互斥租约，保留原快照 |
 | IM | indexNow.finish | lease,snapshot,status,count | 拒绝过期或被替换租约，失败保留旧快照 |
 | IA | indexNow.publish | marker,pages | 仅生产发布，核对线上版本，提交变化 URL，首次只建基线 |
+| IQ | writeBarrier.status | — | 仅运维只读查看源端写屏障状态、在途 AI/邮件/租约计数与读开关 |
+| IM | writeBarrier.setMode | mode,reason? | 仅运维在事务内切换 `open`→`draining`→`sealed` 或安全恢复 `open`，封存前校验零在途任务 |
 
 直接调度的入口为 `assistant.generate`、`assistant.expire`、`commentImages.expireUpload`、`emailNotifications.sendCommentReplyEmail`。评论回复通知父作者，自回复不通知，作者收件箱避免重复。咨询双方按消息角色各收一次通知。只有已启用的评论回复邮件可投递，禁用时仍保留站内通知。旧 GitHub Discussions 不因迁移更改。
 

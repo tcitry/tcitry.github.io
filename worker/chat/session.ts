@@ -1,6 +1,6 @@
 import { AIChatAgent } from '@cloudflare/ai-chat';
 import { checkBinding, chargeQuestion, publishDirectory, type Binding } from './catalog';
-import { chatEnabled } from './enabled';
+import { chatEnabled, chatReadsEnabled } from './enabled';
 import { generate, SAFE_ERROR as failure } from './generate';
 import { DEFAULT_QUOTE_QUESTION, normalizeAskText } from './quote';
 import { Transcript, type TranscriptInput } from './transcript';
@@ -23,7 +23,9 @@ export class ChatSession extends AIChatAgent<Env> {
   async command(b:Binding,action:string,input:TranscriptInput):Promise<Result> {
     try {
       const deleting=action==='deleteConversation';
-      if (!chatEnabled(this.env) || b.id!==this.name || b.id!==input.conversationId ||
+      const readOnly=action==='getConversation' || action==='listThreadMessages';
+      const allowed=readOnly ? chatReadsEnabled(this.env) : chatEnabled(this.env);
+      if (!allowed || b.id!==this.name || b.id!==input.conversationId ||
           !await checkBinding(this.env.DB,b,deleting)) throw Error('NOT_FOUND');
       if(!Number.isSafeInteger(b.expiresAt)||b.expiresAt<=Date.now()) throw Error('UNAUTHENTICATED');
       if(deleting && await checkBinding(this.env.DB,b)) throw Error('NOT_FOUND');

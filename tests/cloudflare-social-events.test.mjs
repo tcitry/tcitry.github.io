@@ -35,7 +35,11 @@ function fixture(t, stage='dev') {
       const stmt = sql.prepare(query);
       return {
         bind(...values) {
-          return {all:async () => ({results:stmt.all(...values)}), run:async () => stmt.run(...values)};
+          return {
+            all:async () => ({results:stmt.all(...values)}),
+            run:async () => stmt.run(...values),
+            first:async field => { const row = stmt.get(...values); return field ? row?.[field] : row; },
+          };
         },
         first:async field => field ? stmt.get()?.[field] : stmt.get(),
       };

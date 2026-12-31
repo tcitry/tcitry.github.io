@@ -10,7 +10,10 @@ const originalMigrations = [
   '0001_environment.sql', '0002_application.sql', '0003_identity.sql',
   '0004_outbox.sql', '0005_rate_limits.sql', '0006_operation_receipts.sql',
 ];
-export const migrations = [...originalMigrations, '0007_attachment_lifecycle.sql', '0008_social.sql', '0009_email.sql', '0010_chat.sql'];
+export const migrations = [
+  ...originalMigrations, '0007_attachment_lifecycle.sql', '0008_social.sql',
+  '0009_email.sql', '0010_chat.sql', '0011_production_runtime.sql',
+];
 const sourceTable = 'attachment_sources';
 const sourceKey = name => name === sourceTable ? 'object_key' : 'id';
 const tableName = name => identifier(name === sourceTable ? sourceTable : applicationTables[name]);
@@ -93,7 +96,7 @@ function project(snapshot, attachments) {
     check(Array.isArray(parts) && parts.length === 3 && parts.every(x => typeof x === 'string' && x)
       && JSON.stringify(parts) === key, 'INPUT');
     const [group, name, id] = parts;
-    if (group !== 'root' || ['_schema', '_tables', '_storage'].includes(name)) continue;
+    if (group !== 'root' || ['_schema', '_tables', '_storage', 'migrationBarrier'].includes(name)) continue;
     check(Object.hasOwn(records, name) && !records[name].has(id), 'INPUT');
     rows++;
     const doc = document(body);
@@ -276,12 +279,13 @@ async function checkSchema(db, checkpoint, mapsStorage, plan, auditImported = fa
   try {
     reference.exec('PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY');
     const social = mapsStorage && await db.prepare(
-      "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='social_runtime'").first();
+      "SELECT sql FROM sqlite_schema WHERE type='table' AND name='social_runtime'").first();
     const mail = social && await db.prepare(
       "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='email_runtime'").first();
     const chat = mail && await db.prepare(
       "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='chat_directory'").first();
-    const expectedMigrations = !mapsStorage ? originalMigrations : migrations.slice(0,chat ? 10 : mail ? 9 : social ? 8 : 7);
+    const prodRuntime = chat && typeof social.sql === 'string' && social.sql.includes("'production'");
+    const expectedMigrations = !mapsStorage ? originalMigrations : migrations.slice(0, prodRuntime ? 11 : chat ? 10 : mail ? 9 : social ? 8 : 7);
     for (const name of expectedMigrations) reference.exec(readFileSync(new URL('../../migrations/' + name, import.meta.url), 'utf8'));
     if (checkpoint) reference.exec(checkpointSql);
     const clauses = [];
@@ -328,9 +332,10 @@ async function checkSchema(db, checkpoint, mapsStorage, plan, auditImported = fa
   }
 }
 
-function readySql(mapsStorage, allowImportedState = false) {
+function readySql(mapsStorage, allowImportedState = false, stage = 'dev') {
+  check(['dev', 'preview', 'production'].includes(stage), 'INPUT');
   const empty = allowImportedState ? effects : [...effects, ...imported];
-  return ["EXISTS (SELECT 1 FROM backend_environment WHERE id=1 AND stage='dev')",
+  return ["EXISTS (SELECT 1 FROM backend_environment WHERE id=1 AND stage='" + stage + "')",
     ...(mapsStorage ? ['NOT EXISTS (SELECT 1 FROM attachment_uploads)'] : []),
     ...empty.map(name => 'NOT EXISTS (SELECT 1 FROM ' + identifier(name) + ')')].join(' AND ');
 }
@@ -362,8 +367,8 @@ async function readCheckpoint(db, plan) {
   return saved.completed;
 }
 
-function guard(db, schema, plan, prefix, completed) {
-  const clauses = [readySql(plan.mapsStorage), cardinalities(prefix), ...schema.clauses];
+function guard(db, schema, plan, prefix, completed, stage) {
+  const clauses = [readySql(plan.mapsStorage, false, stage), cardinalities(prefix), ...schema.clauses];
   const params = [...schema.params];
   if (schema.checkpoint) {
     if (completed) {
@@ -377,8 +382,8 @@ function guard(db, schema, plan, prefix, completed) {
     clauses.join(' AND ') + ')').bind(...params);
 }
 
-async function verify(db, prefix, allowImportedState) {
-  check((await db.prepare('SELECT (' + readySql(!!prefix[sourceTable], allowImportedState) + ') AS ok').first())?.ok === 1, 'NOT_ISOLATED');
+async function verify(db, prefix, allowImportedState, stage) {
+  check((await db.prepare('SELECT (' + readySql(!!prefix[sourceTable], allowImportedState, stage) + ') AS ok').first())?.ok === 1, 'NOT_ISOLATED');
   check((await db.prepare('SELECT (' + cardinalities(prefix) + ') AS ok').first())?.ok === 1, 'MISMATCH');
   check((await db.prepare('PRAGMA foreign_key_check').all()).results.length === 0, 'FOREIGN_KEYS');
   for (const name of Object.keys(prefix)) {
@@ -407,7 +412,7 @@ async function verify(db, prefix, allowImportedState) {
   }
 }
 
-async function restore(db, plan, verifyOnly, allowImportedState) {
+async function restore(db, plan, verifyOnly, allowImportedState, stage) {
   const { checkpoint } = plan;
   const tracked = Boolean(await db.prepare(
     "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='import_checkpoint'").first());
@@ -416,7 +421,7 @@ async function restore(db, plan, verifyOnly, allowImportedState) {
   const completed = tracked ? await readCheckpoint(db, plan) : 0;
   if (verifyOnly) {
     check(!checkpoint || completed === plan.batches.length, 'INCOMPLETE');
-    await verify(db, prefixFor(plan, plan.batches.length), allowImportedState);
+    await verify(db, prefixFor(plan, plan.batches.length), allowImportedState, stage);
     return;
   }
 
@@ -424,22 +429,22 @@ async function restore(db, plan, verifyOnly, allowImportedState) {
   if (completed) {
     // Never infer progress by counting rows. Require every committed ID and
     // value to match the exact prefix, including deferred updates.
-    await verify(db, prefix);
+    await verify(db, prefix, false, stage);
     if (completed === plan.batches.length) return;
   } else {
-    check((await db.prepare('SELECT (' + readySql(plan.mapsStorage) + ' AND ' + cardinalities(prefix) +
+    check((await db.prepare('SELECT (' + readySql(plan.mapsStorage, false, stage) + ' AND ' + cardinalities(prefix) +
       ') AS ok').first())?.ok === 1, 'NOT_ISOLATED');
     if (checkpoint && !tracked) {
       // Some bindings compile statements before the transaction. Create only
       // the verified empty table here. The first row commits with batch one.
-      await db.batch([guard(db, schema, plan, prefix, 0), db.prepare(checkpointSql)]);
+      await db.batch([guard(db, schema, plan, prefix, 0, stage), db.prepare(checkpointSql)]);
       schema = await checkSchema(db, true, plan.mapsStorage);
     }
   }
 
   for (let i = completed; i < plan.batches.length; i++) {
     const batch = plan.batches[i];
-    const commands = [guard(db, schema, plan, prefix, i),
+    const commands = [guard(db, schema, plan, prefix, i, stage),
       ...batch.map(({ sql, values }) => db.prepare(sql).bind(...values))];
     if (checkpoint) {
       commands.push(i === 0
@@ -451,24 +456,26 @@ async function restore(db, plan, verifyOnly, allowImportedState) {
   }
   await checkSchema(db, checkpoint, plan.mapsStorage);
   if (checkpoint) check(await readCheckpoint(db, plan) === plan.batches.length, 'INCOMPLETE');
-  await verify(db, prefix);
+  await verify(db, prefix, false, stage);
 }
 
 export async function restoreApplication(db, snapshot, options = {}) {
   try {
     check(options && typeof options === 'object' && [null, Object.prototype].includes(Object.getPrototypeOf(options))
       && Reflect.ownKeys(options).every(k =>
-        ['verifyOnly', 'attachments', 'allowImportedState', 'checkpoint', 'objects','emailKey'].includes(k)
+        ['verifyOnly', 'attachments', 'allowImportedState', 'checkpoint', 'objects', 'emailKey', 'stage'].includes(k)
         && Object.hasOwn(Object.getOwnPropertyDescriptor(options, k), 'value'))
       && (options.checkpoint === undefined || typeof options.checkpoint === 'boolean')
       && (options.verifyOnly === undefined || typeof options.verifyOnly === 'boolean')
       && (options.allowImportedState === undefined || typeof options.allowImportedState === 'boolean')
+      && (options.stage === undefined || ['dev', 'preview', 'production'].includes(options.stage))
       && (!options.allowImportedState || options.verifyOnly === true)
       && (options.objects === undefined || (Array.isArray(options.objects) && options.attachments === undefined))
       && (options.attachments === undefined || options.attachments instanceof Map), 'INPUT');
+    const stage = options.stage ?? 'dev';
     const plan = await planFor(db, snapshot, options.attachments, options.checkpoint === true,
       options.objects, options.emailKey, options.verifyOnly===true);
-    await restore(db, plan, options.verifyOnly === true, options.allowImportedState === true);
+    await restore(db, plan, options.verifyOnly === true, options.allowImportedState === true, stage);
     return { rows: plan.rows, tables: order.length };
   } catch (error) {
     throw new Error(error instanceof RestoreError ? error.message : 'SNAPSHOT_RESTORE_FAILED');

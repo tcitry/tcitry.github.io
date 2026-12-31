@@ -83,9 +83,13 @@ def _lines(content):
         yield value
 
 
+_OPTIONAL_CONTROL = {("root", "migrationBarrier")}
+
+
 def _layout(declared):
     _require(type(declared) is dict and "root" in declared, "INVALID_DECLARATION")
     paths = {"README.md": ("root", "", "readme")}
+    optional = {}
     storage = {}
     for group, tables in declared.items():
         _require(type(group) is str and _NAME.fullmatch(group), "INVALID_DECLARATION")
@@ -99,7 +103,12 @@ def _layout(declared):
             folder = prefix + table + "/"
             paths[folder + "documents.jsonl"] = (group, table, "rows")
             paths[folder + "generated_schema.jsonl"] = (group, table, "schema")
-    return paths, storage
+        for opt_group, opt_table in _OPTIONAL_CONTROL:
+            if opt_group == group and opt_table not in tables:
+                folder = prefix + opt_table + "/"
+                optional[folder + "documents.jsonl"] = (group, opt_table, "rows")
+                optional[folder + "generated_schema.jsonl"] = (group, opt_table, "schema")
+    return paths, optional, storage
 
 
 def _check_member(data, entry, end):
@@ -199,14 +208,19 @@ def _members(data):
 
 def _table_numbers(result, group, content, declared):
     numbers = set()
+    required_seen = 0
     for item in _lines(content):
         _require(type(item) is dict and set(item) == {"name", "id"}, "INVALID_TABLE")
         table, number = item["name"], item["id"]
-        _require(table in declared[group] and type(number) is int and 0 < number < 2**32, "INVALID_TABLE")
+        is_declared = table in declared[group]
+        is_optional = (group, table) in _OPTIONAL_CONTROL
+        _require((is_declared or is_optional) and type(number) is int and 0 < number < 2**32, "INVALID_TABLE")
         _require((group, table) not in result and number not in numbers, "DUPLICATE_TABLE")
         numbers.add(number)
         result[group, table] = number
-    _require(len(numbers) == len(declared[group]), "MISSING_TABLE")
+        if is_declared:
+            required_seen += 1
+    _require(required_seen == len(declared[group]), "MISSING_TABLE")
 
 
 def _documents(rows, group, table, content):
@@ -240,11 +254,28 @@ def _verify_files(rows, files):
     _require(seen == files.keys(), "UNEXPECTED_FILE")
 
 
+def _verify_control(rows):
+    barriers = [row for (group, table, _), row in rows.items() if (group, table) == ("root", "migrationBarrier")]
+    _require(len(barriers) <= 1, "INVALID_DOCUMENT")
+    for row in barriers:
+        _require(set(row) <= {"_id", "_creationTime", "key", "mode", "updatedAt", "reason"}
+                 and row.get("key") == "write_barrier"
+                 and row.get("mode") in ("open", "draining", "sealed")
+                 and type(row.get("updatedAt")) in (int, float)
+                 and (row.get("reason") is None or type(row.get("reason")) is str),
+                 "INVALID_DOCUMENT")
+
+
 def _parse(data, declared):
-    paths, storage = _layout(declared)
+    paths, optional, storage = _layout(declared)
     rows, files, schemas, tables = {}, {}, {}, {}
+    seen_optional = set()
     for name, content in _members(data):
         item = paths.pop(name, None)
+        if item is None:
+            item = optional.pop(name, None)
+            if item is not None:
+                seen_optional.add((item[0], item[1], item[2]))
         if item is None:
             folder, _, basename = name.rpartition("/")
             match = _BLOB.fullmatch(basename)
@@ -267,7 +298,13 @@ def _parse(data, declared):
         else:
             _documents(rows, group, table, content)
     _require(not paths, "MISSING_ENTRY")
+    for opt_group, opt_table in _OPTIONAL_CONTROL:
+        in_tables = (opt_group, opt_table) in tables
+        has_rows = (opt_group, opt_table, "rows") in seen_optional
+        has_schema = (opt_group, opt_table, "schema") in seen_optional
+        _require(in_tables == has_rows == has_schema, "MISSING_ENTRY")
     _verify_files(rows, files)
+    _verify_control(rows)
     return {"rows": rows, "files": files, "schemas": schemas, "tables": tables}
 
 

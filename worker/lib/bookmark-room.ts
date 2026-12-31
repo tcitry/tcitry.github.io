@@ -1,13 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
+import { coreReadsEnabled, coreWritesEnabled, pilotEnabled } from './runtime-mode';
 
-type LocalEnv = Env & { BOOKMARK_PILOT?: string };
-
-// This opt-in is absent from generated configurations, including preview.
-export function pilotEnabled(env: LocalEnv) {
-  return env.APP_ENV === 'dev' && env.BOOKMARK_PILOT === 'isolated-v1'
-    && env.BACKEND_READS_ENABLED === 'true' && env.BACKEND_WRITES_ENABLED === 'true'
-    && env.SIDE_EFFECTS_ENABLED === 'false' && env.CLOUDFLARE_EMAIL_ENABLED === 'false';
-}
+export { pilotEnabled };
 
 function room(env: Env, owner: string, scope: string) {
   return env.REALTIME.getByName(scope + ':' + owner);
@@ -34,8 +28,9 @@ export class RealtimeRoom extends DurableObject<Env> {
   private readonly listeners = new Set<(version: number) => void>();
 
   async fetch(request: Request) {
-    if (!pilotEnabled(this.env)) return new Response(null, { status: 404 });
+    if (!coreReadsEnabled(this.env)) return new Response(null, { status: 404 });
     if (request.url === 'https://internal.invalid/admit' && request.method === 'POST') {
+      if (!coreWritesEnabled(this.env)) return new Response(null, { status: 404 });
       const allowed = this.ctx.storage.transactionSync(() => {
         const kv = this.ctx.storage.kv;
         const minute = Math.floor(Date.now() / 60_000);
@@ -95,9 +90,9 @@ export class RealtimeRoom extends DurableObject<Env> {
 // This pilot dispatches only private invalidations. Duplicates can request
 // another read, never repeat an application mutation or deliver a message.
 export async function flushBookmarks(env: Env, owner?: string) {
-  if (!pilotEnabled(env)) return;
+  if (!coreReadsEnabled(env)) return;
   const stage = await env.DB.prepare('SELECT stage FROM backend_environment WHERE id=1').first('stage');
-  if (stage !== 'dev') return;
+  if (stage !== env.APP_ENV) return;
   const events = await env.DB.prepare(
     "SELECT o.id, o.generation, o.kind, o.revision, r.owner FROM outbox o JOIN operation_receipts r ON r.result_id=o.resource_id " +
     "WHERE ((o.kind='bookmark.changed' AND r.action='bookmark.set') OR (o.kind='reader.changed' " +

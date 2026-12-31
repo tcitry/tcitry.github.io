@@ -42,7 +42,7 @@ function sourceTables() {
 
 test('all 19 application tables are STRICT, with every source field and optionality accounted for', t => {
   const db = setup(t);
-  const tables = sourceTables();
+  const tables = sourceTables().filter(([name]) => name !== 'migration_barrier');
   assert.equal(tables.length, 19);
   const actual = db.prepare('PRAGMA table_list').all().filter(row => !row.name.startsWith('sqlite_'));
   assert.deepEqual(actual.map(r => r.name).sort(), tables.map(([name]) => name).sort());

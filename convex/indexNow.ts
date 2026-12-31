@@ -1,6 +1,7 @@
 import {v} from "convex/values";
 import {internal} from "./_generated/api";
 import {env, internalAction, internalMutation, internalQuery, type QueryCtx} from "./_generated/server";
+import {requireAdmissionOpen, requireSettlementOpen} from "./writeBarrier";
 
 const host = "yindongliang.com";
 const origin = "https://" + host;
@@ -27,6 +28,7 @@ export const claim = internalMutation({
   args: {lease: v.string(), key: v.string(), snapshot: v.string()},
   returns: v.union(v.null(), v.object({key: v.string(), previous: v.union(v.string(), v.null())})),
   handler: async (ctx, {lease, key, snapshot}) => {
+    await requireAdmissionOpen(ctx);
     const row = await state(ctx);
     const now = Date.now();
     if (row && row.expires > now) return null;
@@ -45,6 +47,7 @@ export const finish = internalMutation({
   args: {lease: v.string(), snapshot: v.union(v.string(), v.null()), status: v.string(), count: v.number()},
   returns: v.null(),
   handler: async (ctx, {lease, snapshot, status, count}) => {
+    await requireSettlementOpen(ctx);
     const row = await state(ctx);
     if (!row || row.lease !== lease || row.expires <= Date.now()) throw new Error("IndexNow lease expired");
     await ctx.db.patch("indexNow", row._id, {
