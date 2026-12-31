@@ -9,7 +9,7 @@ import {join,relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {chromium} from 'playwright';
-import {buildBackendConfig,createLocalRegistry} from '../../scripts/cloudflare-environment.mjs';
+import {buildUnifiedConfig,createLocalRegistry} from '../../scripts/cloudflare-environment.mjs';
 import {cloudflareClient} from '../../scripts/lib/cloudflare-client.mjs';
 import {assertCloudflareScript} from '../../scripts/verify-deployment.mjs';
 import {openEmailToken} from '../../worker/lib/email-token.ts';
@@ -67,12 +67,37 @@ async function startWorker(){
   for(const name of Object.keys(process.env)) if(/^(?:CONVEX_|PUBLIC_CONVEX_|CLERK_|CLOUDFLARE_|CF_|PREVIEW_)/.test(name)) delete process.env[name];
   Object.assign(process.env,{CI:'1',WRANGLER_SEND_METRICS:'false',CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV:'false',WRANGLER_LOG_PATH:join(dir,'test.log')});
   const {createTestHarness}=await import('wrangler');
-  const config=buildBackendConfig('dev',registry);
-  config.main=relative(dir,join(root,'worker/backend.ts'));
+  const config=buildUnifiedConfig('dev',registry);
+  const assetsDir=join(dir,'assets');
+  await mkdir(join(assetsDir,'404'),{recursive:true});
+  await mkdir(join(assetsDir,'email/unsubscribe'),{recursive:true});
+  await writeFile(join(assetsDir,'index.html'),'<!doctype html><title>Home</title><h1>Unified</h1>');
+  await writeFile(join(assetsDir,'404/index.html'),'<!doctype html><title>404</title>Missing');
+  await writeFile(join(assetsDir,'email/unsubscribe/index.html'),'<!doctype html><title>Unsubscribe</title>退订');
+  await writeFile(join(assetsDir,'route-redirects.json'),JSON.stringify({'/old-service':'/'}));
+  await writeFile(join(assetsDir,'route-retirements.json'),JSON.stringify({'/retired/':410}));
+  const entryPath=join(dir,'unified-entry.ts');
+  await writeFile(entryPath,`
+    import redirects from './assets/route-redirects.json';
+    import retirements from './assets/route-retirements.json';
+    import { handleBackendFetch, handleBackendQueue, handleBackendScheduled } from ${JSON.stringify(relative(dir,join(root,'worker/lib/backend-handler.ts')))};
+    import { handleSiteRequest } from ${JSON.stringify(relative(dir,join(root,'worker/lib/site-router.ts')))};
+    export { ChatSession } from ${JSON.stringify(relative(dir,join(root,'worker/chat/session.ts')))};
+    export { RealtimeRoom } from ${JSON.stringify(relative(dir,join(root,'worker/lib/bookmark-room.ts')))};
+    export default {
+      fetch(req, env, ctx) {
+        return handleSiteRequest(req, env, ctx, { redirects, retirements, unified: true, invokeBackend: handleBackendFetch });
+      },
+      queue: handleBackendQueue,
+      scheduled: handleBackendScheduled,
+    };
+  `);
+  config.main='./unified-entry.ts';
+  config.assets.directory='./assets';
   config.d1_databases[0].migrations_dir=relative(dir,join(root,'migrations'));
   const configPath=join(dir,'local.json');
   await writeFile(configPath,JSON.stringify(config),{mode:0o600,flag:'wx'});
-  const vars={SITE_ORIGIN:origin,CLERK_JWT_KEY:signer.key,CLERK_PRO_PLAN_SLUG:'pro',
+  const vars={SITE_ORIGIN:origin,BLOG_SITE_ORIGIN:origin,CLERK_JWT_KEY:signer.key,CLERK_PRO_PLAN_SLUG:'pro',
     CONSULTATION_ADMIN_TOKEN_IDENTIFIER:issuer+'|author',
     BACKEND_READS_ENABLED:'true',BACKEND_WRITES_ENABLED:'true',BOOKMARK_PILOT:'isolated-v1',
     SOCIAL_PILOT:'isolated-v1',ATTACHMENT_PILOT:'isolated-v1',EMAIL_TARGET:'isolated-v1',EMAIL_TOKEN_KEY:secret};
@@ -80,6 +105,9 @@ async function startWorker(){
   await harness.listen();
   worker=harness.getWorker(registry.dev.worker);
   await worker.applyD1Migrations('DB');
+  assert.equal((await worker.fetch(origin+'/old-service',{redirect:'manual'})).status,301);
+  assert.equal((await worker.fetch(origin+'/retired/',{redirect:'manual'})).status,410);
+  assert.equal((await worker.fetch(origin+'/agents/chat-session/test')).status,404);
   const {DB}=await worker.getEnv();
   await DB.batch([
     DB.prepare("INSERT INTO backend_environment VALUES (1,'dev')"),

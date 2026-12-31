@@ -3,7 +3,7 @@ import {mkdtemp,rm,writeFile,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
-import {buildBackendConfig,createLocalRegistry} from '../../scripts/cloudflare-environment.mjs';
+import {buildBackendConfig,buildUnifiedConfig,createLocalRegistry} from '../../scripts/cloudflare-environment.mjs';
 import {tokens} from './cloudflare-session.mjs';
 import {checkChatBrowser} from './chat-client-browser.mjs';
 
@@ -41,7 +41,8 @@ export function installModel() {
   };
 }
 
-export async function withChat(exercise,extra='',model=installModel) {
+export async function withChat(exercise,extra='',model=installModel,options={}) {
+  const unified=Boolean(options?.unified);
   await mkdir(join(root,'.generated'),{recursive:true});
   const dir=await mkdtemp(join(root,'.generated/chat-test-'));
   Object.assign(process.env,{WRANGLER_SEND_METRICS:'false',WRANGLER_LOG_PATH:join(dir,'wrangler.log'),
@@ -50,16 +51,52 @@ export async function withChat(exercise,extra='',model=installModel) {
   const registry=createLocalRegistry();
   const issuer=registry.dev.clerkIssuer;
   const auth=tokens(issuer,origin);
-  const config=buildBackendConfig('dev',registry);
+  const config=unified?buildUnifiedConfig('dev',registry):buildBackendConfig('dev',registry);
   const configPath=join(dir,'wrangler.json');
   config.main='./entry.ts';
   config.d1_databases[0].migrations_dir=join(root,'migrations');
-  Object.assign(config.vars,{CHAT_TARGET:'isolated-v1',SITE_ORIGIN:origin,CLERK_JWT_KEY:auth.key,
+  Object.assign(config.vars,{CHAT_TARGET:'isolated-v1',SITE_ORIGIN:origin,BLOG_SITE_ORIGIN:origin,CLERK_JWT_KEY:auth.key,
     BACKEND_READS_ENABLED:'true',BACKEND_WRITES_ENABLED:'true',CLOUDFLARE_ACCOUNT_ID:'f'.repeat(32),
     CLOUDFLARE_API_TOKEN:'test-token-value-not-a-real-credential',
     AI_SEARCH_PUBLIC_URL:'https://fixture.search.ai.cloudflare.com/search'});
+  if(unified) {
+    const assetsDir=join(dir,'assets');
+    await mkdir(join(assetsDir,'404'),{recursive:true});
+    await writeFile(join(assetsDir,'index.html'),'<!doctype html><title>Home</title><h1>Unified</h1>');
+    await writeFile(join(assetsDir,'404/index.html'),'<!doctype html><title>404</title>Missing');
+    await writeFile(join(assetsDir,'route-redirects.json'),JSON.stringify({'/old-chat':'/'}));
+    await writeFile(join(assetsDir,'route-retirements.json'),JSON.stringify({'/retired/':410}));
+    config.assets.directory='./assets';
+  }
   await writeFile(configPath,JSON.stringify(config),{mode:0o600});
-  await writeFile(join(dir,'entry.ts'),`
+  await writeFile(join(dir,'entry.ts'),unified?`
+    import redirects from './assets/route-redirects.json';
+    import retirements from './assets/route-retirements.json';
+    import { handleBackendFetch, handleBackendQueue, handleBackendScheduled } from '../../worker/lib/backend-handler';
+    import { handleSiteRequest } from '../../worker/lib/site-router';
+    export { RealtimeRoom } from '../../worker/lib/bookmark-room';
+    export { ChatSession } from '${extra==='history'?'../../scripts/snapshot/chat-loader':'../../worker/chat/session'}';
+    (${model.toString()})();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url.startsWith(${JSON.stringify(origin + '/')})) throw new Error('UNEXPECTED_LOOPBACK_FETCH');
+      return realFetch(input, init);
+    };
+    export default {
+      async fetch(req, env, ctx) {
+        if (new URL(req.url).pathname === '/test-model') return Response.json(globalThis.inference);
+        if (new URL(req.url).pathname === '/test-seed-wake') {
+          const {id,run}=await req.json();
+          await env.CHAT.getByName(id).scheduleEvery(5,'watchChat',run);
+          return new Response(null,{status:204});
+        }
+        return handleSiteRequest(req, env, ctx, { redirects, retirements, unified: true, invokeBackend: handleBackendFetch });
+      },
+      queue: handleBackendQueue,
+      scheduled: handleBackendScheduled,
+    };
+  `:`
     import backend from '../../worker/backend';
     export { RealtimeRoom } from '../../worker/backend';
     export { ChatSession } from '${extra==='history'?'../../scripts/snapshot/chat-loader':'../../worker/backend'}';
@@ -96,7 +133,7 @@ export async function withChat(exercise,extra='',model=installModel) {
         return expected===200?body:body.code;
       };
     }
-    await exercise({as,worker,DB,issuer,harness,origin,sign:auth.sign});
+    await exercise({as,worker,DB,issuer,harness,origin,sign:auth.sign,unified});
     assert.doesNotMatch(JSON.stringify(harness.getLogs()),/private-prompt|private-quote|test-token-value|Bearer /);
   } finally {
     await harness.close();
