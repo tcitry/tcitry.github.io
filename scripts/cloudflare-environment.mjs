@@ -111,7 +111,7 @@ export function buildBackendConfig(environment, registry) {
   return {
     ...config,
     main: '../worker/backend.ts',
-    compatibility_flags: ['nodejs_compat'],
+    compatibility_flags: ['nodejs_compat', 'global_fetch_strictly_public'],
     vars: {
       APP_ENV: environment,
       CLERK_FRONTEND_API_URL: clerkIssuer,
