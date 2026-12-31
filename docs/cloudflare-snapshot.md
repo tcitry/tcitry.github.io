@@ -74,3 +74,13 @@ npm run migration:snapshot -- --encrypted-rehearsal
 5. 在全新的加密卷私有空目录中运行 `python3 -IB scripts/snapshot/verify.py restore-chat`。仍用私有管道传入首行 JSON，字段为目标 `directory`、独立会话包绝对路径 `archive` 和受信摘要 `sha256`，后续行传入 age 身份。检查 `objects` 与 `verifiedTurns` 是否等于对应报告。独立恢复会重建会话所有者映射，保留原发行方，旧身份不获得登录权限。它只用于隔离核验，不能直接替代完整站点恢复或切换时的增量对账。
 
 Agent 组件的历史消息与原始记录在暂存库逐条核对。恢复为在线对话由会话迁移任务负责。历史通知、邮件日志和已清理的临时流可以引用已不存在的条目，按原文保留。生产导入前仍要核对历史可见性、附件读取授权、调度状态、来源身份、恢复密钥离线交接和目标资源隔离。
+
+## Cloudflare 原生加密快照与双卷恢复（DEV-3179）
+
+迁移至 Cloudflare 后的业务写入均直接落在 D1、SQLite Durable Objects（`ChatSession` / `RealtimeRoom`）与私有 R2。以下流程**只读采样当前生产状态**，仅向隔离的本机 AES-256 加密镜像执行恢复验证，**严禁将任何备份回灌生产**。
+
+- **只读采样与水位夹紧**：`scripts/snapshot/cloudflare-backup.mjs --live-read-only --output-stdout` 在导出前/后分别读取 D1 Time Travel bookmark、40 张表计数、`chat_directory` 汇总（活跃 / 待清理 / 已清理 / `max(version)`）、`outbox`、`email_unsubscribe_progress`、`index_now`、`operation_receipts`、`rate_limit_charges`、两个 R2 桶清单、DO 命名空间对象清单及 Queue/DLQ 元数据。前后水位不一致时最多重试收敛；仍未收敛返回 `UNCONVERGED_WATERMARK` 并阻断放行，禁止自行停写。
+- **受控 DO 检查器**：`scripts/snapshot/cf-do-inspector.ts` 仅用于离线/隔离恢复，**禁止**被 `worker/index.ts`、`worker/backend.ts` 或 `worker/unified.ts` 引用。`exportSession()` 先只读检查 `blog_meta` 是否存在，避免猜测 ID 创建空对象。
+- **加密封存与双卷独立恢复**：`scripts/snapshot/cloudflare-snapshot.py` 沿用匿名管道协议（首行 JSON 参数，后续字节直接由 macOS 登录钥匙串传入既有原生 `age` 私钥，不回显、不入参数或环境变量），输出 `0600` 密文 `<batch>.cf-snapshot.json.age` 与脱敏清单 `<batch>.manifest.json` 到仓库外的 `0700` 私有目录。`dual-restore` 校验两份不同 `st_dev` 的 AES-256 加密卷，在内存中解封并在两套完全隔离的本地 `workerd` 中独立恢复全量 40 张表（按 FK 顺序写入、恢复后重装全部 trigger 并执行 `PRAGMA foreign_key_check`）、R2 字节摘要及 DO 对象，复核驱逐重读、附件鉴权、`ChatSession` 读写与删除拒访及 `RealtimeRoom` 失联重同步，最后分别写入加密 `report.json.age`。完成后务必卸载两卷并核对 `hdiutil info`。
+- **增量对账与阻断反例**：`reconcileCloudflareSnapshots` 验证表级摘要、R2 字节、归属一致性、删除墓碑不复活、通知与 `outbox` 不重复投递（`accepted`/`unknown`/`inflight` 禁止重放）及 `expectedDeltas` 零丢失。配套合成测试与 6 类故障注入见 `tests/cloudflare-native-snapshot.test.mjs`。
+- **离线密钥交接提醒**：既有 macOS 登录钥匙串 `age` 恢复私钥必须与密文归档分开离线备份，严禁重新生成覆盖旧钥匙串项，也严禁写入 Git、CI、Linear 或日志。
