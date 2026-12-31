@@ -117,9 +117,9 @@ test('production configuration serves full business without pilot flags, honors 
     };
 
     const call = async (route, body, opts = {}) => {
-      const { status = 200, user = 'memberA', sid = 'desktop', upload = false, method } = opts;
+      const { status = 200, user = 'memberA', sid = 'desktop', upload = false, method, aud = 'blog-api-production' } = opts;
       const token = user && auth.sign({
-        sub: user, sid, aud: 'blog-api-production',
+        sub: user, sid, aud,
         preferred_username: user, email: user + '@example.invalid', email_verified: true,
       });
       const res = await worker().fetch(origin + '/api/v1/' + route, {
@@ -189,6 +189,18 @@ test('production configuration serves full business without pilot flags, honors 
       SIDE_EFFECTS_ENABLED: 'true',
     } }] });
     assert.equal((await worker().fetch(origin + '/api/v1/health')).status, 200);
+    // Without CLERK_JWT_AUDIENCE, legacy convex audience must still be rejected.
+    await call('me/membership', undefined, { aud: 'convex', status: 401 });
+    // With explicit CLERK_JWT_AUDIENCE transition list, both blog-api-production and convex succeed,
+    // while multi-audience arrays and wrong-stage audiences remain rejected.
+    await harness.update({ root: dir, workers: [{ configPath, vars: {
+      ...prodBase, CLERK_JWT_AUDIENCE: 'blog-api-production,convex',
+      BACKEND_READS_ENABLED: 'true', BACKEND_WRITES_ENABLED: 'true', SIDE_EFFECTS_ENABLED: 'true',
+    } }] });
+    assert.equal((await call('me/membership', undefined, { aud: 'convex', status: 200 })).isPro, true);
+    assert.equal((await call('me/membership', undefined, { aud: 'blog-api-production', status: 200 })).isPro, true);
+    await call('me/membership', undefined, { aud: ['convex', 'blog-api-production'], status: 401 });
+    await call('me/membership', undefined, { aud: 'blog-api-dev', status: 401 });
     // Writable production mode enrols legitimate unmapped Clerk user_* accounts while blocking legacy conflicts and non-user subjects.
     assert.equal((await call('me/membership', undefined, { user: 'user_fresh1', status: 200 })).isPro, true);
     const enrolled = await (await getDB()).prepare('SELECT source, owner FROM identity_map WHERE subject=?').bind('user_fresh1').first();
