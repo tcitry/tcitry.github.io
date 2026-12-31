@@ -152,7 +152,9 @@ async function save(env: Env, row: Profile, user: Principal|null, patch: Patch) 
   return output;
 }
 
-export async function emailRequest(env: Env, user: Principal|null, action: string, input: unknown) {
+export async function emailRequest(
+  env: Env, user: Principal|null, action: string, input: unknown, options?: { frozenOnly?: boolean },
+) {
   const mine = action==='getMine' || action==='updateMine';
   const unsubscribe = action==='unsubscribeByToken';
   const read = action==='getMine' || action==='getByToken';
@@ -172,15 +174,16 @@ export async function emailRequest(env: Env, user: Principal|null, action: strin
     throw Error('INVALID_TOKEN');
   }
   if (read) return view(env,row,user);
+  if (options?.frozenOnly && row.mode!=='frozen') throw Error('UNAVAILABLE');
   const patch = patchFor(input,unsubscribe,isAuthor(env,row.owner,user));
   return save(env,row,user,patch);
 }
 
 // The oldest header omitted its category and meant "all". The interactive
 // mutation without a category historically meant "commentReply".
-export async function oneClick(env: Env, token: string, value: string|null): Promise<void> {
+export async function oneClick(env: Env, token: string, value: string|null, options?: { frozenOnly?: boolean }): Promise<void> {
   if (value!==null) category(value);
-  await emailRequest(env,null,'unsubscribeByToken',value===null ? {token,all:true} : {token,category:value});
+  await emailRequest(env,null,'unsubscribeByToken',value===null ? {token,all:true} : {token,category:value},options);
 }
 
 // Operator-only. No public route can start a freeze, choose a destination

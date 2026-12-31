@@ -2,6 +2,7 @@ import {ConvexError, v} from "convex/values";
 import type {Id} from "./_generated/dataModel";
 import {internalMutation, type MutationCtx} from "./_generated/server";
 import {canonicalPathname} from "./commentShared";
+import {requireAdmissionOpen} from "./writeBarrier";
 
 const importSource = v.union(v.literal("github_discussion"), v.literal("giscus"));
 
@@ -96,6 +97,7 @@ export const importBatch = internalMutation({
   },
   returns: importResult,
   handler: async (ctx, args) => {
+    await requireAdmissionOpen(ctx);
     const sorted = [...args.rows].sort((left, right) => left.createdAt - right.createdAt);
     const externalToId = new Map<string, Id<"comments">>();
     const pathDelta = new Map<string, number>();
@@ -161,6 +163,7 @@ export const rollback = internalMutation({
   args: {importSource},
   returns: v.object({deleted: v.number(), pathnames: v.record(v.string(), v.number())}),
   handler: async (ctx, args) => {
+    await requireAdmissionOpen(ctx);
     const rows = await ctx.db.query("comments").withIndex("by_importSource", q => q.eq("importSource", args.importSource)).collect();
     const notifications = await ctx.db.query("notifications").collect();
     const pathDelta = new Map<string, number>();
@@ -202,6 +205,7 @@ export const importReactions = internalMutation({
     comments: v.record(v.string(), v.number()),
   }),
   handler: async (ctx, args) => {
+    await requireAdmissionOpen(ctx);
     const pathDelta = new Map<string, number>();
     const commentDelta = new Map<string, number>();
     const statsByPath = new Map<string, Awaited<ReturnType<typeof readStats>>>();
@@ -261,6 +265,7 @@ export const rollbackReactions = internalMutation({
     comments: v.record(v.string(), v.number()),
   }),
   handler: async (ctx, args) => {
+    await requireAdmissionOpen(ctx);
     const articleRows = await ctx.db.query("articleLikes").withIndex("by_importSource", q => q.eq("importSource", args.importSource)).collect();
     const commentRows = await ctx.db.query("commentLikes").withIndex("by_importSource", q => q.eq("importSource", args.importSource)).collect();
     const pathDelta = new Map<string, number>();

@@ -1,5 +1,5 @@
 import { chatRequest, purgeDeletedChats } from './chat/directory';
-import { chatEnabled } from './chat/enabled';
+import { chatEnabled, chatReadsEnabled } from './chat/enabled';
 import { indexNowRequest } from './lib/index-now';
 export { ChatSession } from './chat/session';
 import { AccessError, authenticate, membership } from './lib/identity';
@@ -8,14 +8,18 @@ import { readerRequest } from './lib/reader';
 import { readerPath } from './lib/reader-path';
 import { commentRequest } from './lib/comments';
 import { consultationRequest } from './lib/consultations';
-import { flushSocial, socialEnabled, socialReady, socialSubscription } from './lib/social-events';
+import { flushSocial, socialEnabled, socialReady, socialSubscription, socialWritesEnabled } from './lib/social-events';
 import { socialOperations, socialStatus } from '../src/lib/social-operations';
 import { emailRequest, oneClick } from './lib/email-preferences';
 import { consumeEmail, dispatchEmail } from './lib/email-queue';
 import { optOut } from '../src/lib/email-one-click';
 import { attachmentUrl, readAttachment } from './lib/attachment-access';
 import { discardAttachment, uploadAttachment } from './lib/attachment-lifecycle';
-import { admitReaderWrite, flushBookmarks, pilotEnabled, subscribe } from './lib/bookmark-room';
+import { admitReaderWrite, flushBookmarks, subscribe } from './lib/bookmark-room';
+import {
+  attachmentsReadsEnabled, attachmentsWritesEnabled, coreReadsEnabled, coreWritesEnabled,
+  emailFrozenRelayEnabled, emailReadsEnabled, emailWritesEnabled, healthConfigValid,
+} from './lib/runtime-mode';
 export { RealtimeRoom } from './lib/bookmark-room';
 
 // Unrouted. Only isolated development harnesses opt into writes.
@@ -66,7 +70,8 @@ export default {
     const health = url.pathname === '/api/v1/health';
     const chat = /^\/api\/v1\/assistant\/(createConversation|listConversations|getConversation|sendMessage|listThreadMessages|cancel|deleteConversation)$/.exec(url.pathname)?.[1];
     if (chat) {
-      if (!chatEnabled(env) || request.method!=='POST' || url.search || request.headers.has('upgrade'))
+      const chatRead = chat==='listConversations' || chat==='getConversation' || chat==='listThreadMessages';
+      if (!(chatRead ? chatReadsEnabled(env) : chatEnabled(env)) || request.method!=='POST' || url.search || request.headers.has('upgrade'))
         return respond(404,'NOT_FOUND');
       try {
         const user = await authenticate(request,env);
@@ -87,13 +92,13 @@ export default {
     const email = /^\/api\/v1\/email\/(getMine|updateMine|getByToken|updateByToken|unsubscribeByToken|one-click)$/.exec(url.pathname)?.[1];
     if (email) {
       const config = env as Env & { EMAIL_TARGET?:string; EMAIL_TOKEN_KEY?:string; SITE_ORIGIN?:string };
-      const isolated = pilotEnabled(env) && config.EMAIL_TARGET==='isolated-v1';
-      const target = env.APP_ENV==='production' && config.EMAIL_TARGET==='cloudflare'
-        && env.BACKEND_READS_ENABLED==='true' && env.BACKEND_WRITES_ENABLED==='true'
-        && config.SITE_ORIGIN==='https://yindongliang.com';
-      if (!(isolated || target) || request.method!=='POST' || url.search || request.headers.has('upgrade'))
-        return respond(404,'NOT_FOUND');
       const link = email==='one-click';
+      const emailRead = email==='getMine' || email==='getByToken';
+      const optOutRoute = link || email==='unsubscribeByToken';
+      const frozenRelay = optOutRoute && !emailWritesEnabled(env) && emailFrozenRelayEnabled(env);
+      const allowed = emailRead ? emailReadsEnabled(env) : (emailWritesEnabled(env) || frozenRelay);
+      if (!allowed || request.method!=='POST' || url.search || request.headers.has('upgrade'))
+        return respond(404,'NOT_FOUND');
       if (url.origin!==config.SITE_ORIGIN || (!link && request.headers.get('origin')!==url.origin) ||
         (request.headers.has('sec-fetch-site') && request.headers.get('sec-fetch-site')!=='same-origin'))
         return respond(403,'FORBIDDEN');
@@ -105,10 +110,10 @@ export default {
         const input = await jsonInput(request,4096);
         if (link) {
           const {token,category} = optOut(input);
-          await oneClick(env,token,category);
+          await oneClick(env,token,category,{frozenOnly:frozenRelay});
           return new Response(null,{status:204,headers:{'cache-control':'private, no-store','referrer-policy':'no-referrer'}});
         }
-        const data = await emailRequest(env,user,email,input);
+        const data = await emailRequest(env,user,email,input,{frozenOnly:frozenRelay});
         return respond(200,'OK',data);
       } catch (error) {
         if (error instanceof AccessError) return respond(error.status,error.message);
@@ -124,6 +129,8 @@ export default {
       const events = social === 'events';
       if (url.search || request.headers.has('upgrade') || (!events && !Object.hasOwn(socialOperations, social)) ||
           (request.method !== 'POST' && !(events && request.method === 'GET'))) return respond(404, 'NOT_FOUND');
+      const access = events ? 'read' : socialOperations[social as keyof typeof socialOperations];
+      if (access === 'write' && !socialWritesEnabled(env)) return respond(404, 'NOT_FOUND');
       const origin = (env as Env & { SITE_ORIGIN?:string }).SITE_ORIGIN;
       if (url.origin !== origin || (request.method === 'POST' && request.headers.get('origin') !== origin) ||
           (request.headers.has('sec-fetch-site') && request.headers.get('sec-fetch-site') !== 'same-origin')) {
@@ -131,7 +138,6 @@ export default {
       }
       try {
         if (!await socialReady(env)) return respond(503,'UNAVAILABLE');
-        const access = socialOperations[social as keyof typeof socialOperations];
         const user = access === 'public' && !request.headers.has('authorization') ? null : await authenticate(request,env);
         const input = request.method === 'POST' ? await jsonInput(request, events ? 8192 : 73728) : undefined;
         if (user && user.expiresAt <= Date.now()) return respond(401,'UNAUTHENTICATED');
@@ -152,12 +158,15 @@ export default {
       }
     }
     const attachment = /^\/api\/v1\/attachments\/(comment|consultation)(?:\/([A-Za-z0-9_-]{1,256})(\/url)?)?$/.exec(url.pathname);
-    if (attachment && pilotEnabled(env) && (env as Env & { ATTACHMENT_PILOT?: string }).ATTACHMENT_PILOT === 'isolated-v1') {
+    if (attachment && attachmentsReadsEnabled(env)) {
       const [, purpose, id, resolve] = attachment;
       if (resolve && purpose !== 'comment') return respond(404, 'NOT_FOUND');
       const allowed = resolve ? ['GET'] : id ? ['GET', 'DELETE'] : ['POST'];
       if (url.search || request.headers.has('upgrade') || (purpose !== 'comment' && purpose !== 'consultation') ||
           !(allowed.includes(request.method) || request.method === 'OPTIONS')) return respond(404, 'NOT_FOUND');
+      if ((request.method === 'POST' || request.method === 'DELETE') && !attachmentsWritesEnabled(env)) {
+        return respond(404, 'NOT_FOUND');
+      }
       const origin = (env as Env & { SITE_ORIGIN?: string }).SITE_ORIGIN;
       if (origin !== url.origin || (request.method !== 'GET' && request.headers.get('origin') !== origin) ||
           (request.headers.has('sec-fetch-site') && request.headers.get('sec-fetch-site') !== 'same-origin')) {
@@ -168,7 +177,7 @@ export default {
       } });
       try {
         const stage = await env.DB.prepare('SELECT stage FROM backend_environment WHERE id=1').first('stage');
-        if (stage !== 'dev') return respond(503, 'UNAVAILABLE');
+        if (stage !== env.APP_ENV) return respond(503, 'UNAVAILABLE');
         const user = await authenticate(request, env);
         if (request.method === 'GET') {
           const response = await readAttachment(env.DB, env.ATTACHMENTS, user, purpose, id);
@@ -194,14 +203,16 @@ export default {
     }
     const reader = /^\/api\/v1\/reader\/(getReadingMark|setReadingMark|clearReadingMark|listReadingMarks|listPageTextAnnotations|listTextAnnotations|createTextAnnotation|deleteTextAnnotation|events)$/.exec(url.pathname)?.[1];
     const action = reader ?? /^\/api\/v1\/bookmarks\/(get|set|list|events)$/.exec(url.pathname)?.[1];
-    if (action && pilotEnabled(env)) {
+    if (action && coreReadsEnabled(env)) {
+      const write = ['set', 'setReadingMark', 'clearReadingMark', 'createTextAnnotation', 'deleteTextAnnotation'].includes(action);
+      if (write && !coreWritesEnabled(env)) return respond(404, 'NOT_FOUND');
       const article = reader === 'events' && request.method === 'POST';
       if (url.search || request.headers.has('upgrade') || request.method !== (action === 'events' && !article ? 'GET' : 'POST')) {
         return respond(404, 'NOT_FOUND');
       }
       try {
         const stage = await env.DB.prepare('SELECT stage FROM backend_environment WHERE id=1').first('stage');
-        if (stage !== 'dev') return respond(503, 'UNAVAILABLE');
+        if (stage !== env.APP_ENV) return respond(503, 'UNAVAILABLE');
         const user = await authenticate(request, env);
         if (action === 'events') {
           let scope = reader ? 'reader' : 'bookmarks';
@@ -245,11 +256,7 @@ export default {
         (!health && env.BACKEND_READS_ENABLED !== 'true')) {
       return respond(404, 'NOT_FOUND');
     }
-    if (!(env.BACKEND_READS_ENABLED === 'false' ||
-          (env.BACKEND_READS_ENABLED === 'true' && env.APP_ENV !== 'production')) ||
-        (env.BACKEND_WRITES_ENABLED !== 'false' && !pilotEnabled(env)) ||
-        env.SIDE_EFFECTS_ENABLED !== 'false' || env.CLOUDFLARE_EMAIL_ENABLED !== 'false' ||
-        !['dev', 'preview', 'production'].includes(env.APP_ENV)) return respond(503, 'UNAVAILABLE');
+    if (!healthConfigValid(env)) return respond(503, 'UNAVAILABLE');
     try {
       const row = await env.DB.prepare('SELECT stage FROM backend_environment WHERE id = 1').first<{stage:string}>();
       if (row?.stage !== env.APP_ENV) return respond(503, 'UNAVAILABLE');
@@ -267,6 +274,7 @@ export default {
   async scheduled(_controller, env) {
     if (chatEnabled(env)) await purgeDeletedChats(env);
     await dispatchEmail(env);
-    if (pilotEnabled(env)) await Promise.all([flushBookmarks(env), flushSocial(env)]);
+    if (coreReadsEnabled(env)) await flushBookmarks(env);
+    if (socialEnabled(env)) await flushSocial(env);
   },
 } satisfies ExportedHandler<Env>;

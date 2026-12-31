@@ -28,8 +28,10 @@ function settings(target,bindings) {
   const map=new Map();
   const resources=new Set(['d1','r2_bucket','queue','durable_object_namespace']);
   const allowed=new Set(['DB','REALTIME','CHAT','ATTACHMENTS','CHAT_REFERENCES','TASKS']);
+  const forbiddenPilots=new Set(['BOOKMARK_PILOT','SOCIAL_PILOT','ATTACHMENT_PILOT']);
   for (const item of bindings) {
-    check(typeof item.name==='string' && !map.has(item.name) && !/^(PUBLIC_)?CONVEX_/.test(item.name));
+    check(typeof item.name==='string' && !map.has(item.name) && !/^(PUBLIC_)?CONVEX_/.test(item.name)
+      && !forbiddenPilots.has(item.name));
     // Extra resource bindings could expose another stage or an offline archive.
     if (resources.has(item.type)) check(allowed.has(item.name));
     map.set(item.name,item);

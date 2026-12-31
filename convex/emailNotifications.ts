@@ -8,6 +8,7 @@ import {
 import {getEmailProvider, type EmailResult} from "./emailProvider";
 import {categoryEnabled} from "./emailPreferences";
 import {publicArticleTitle} from "./assistantPublicSearch";
+import {requireAdmissionOpen, requireSettlementOpen} from "./writeBarrier";
 
 const sendPayload = v.union(
   v.null(),
@@ -37,6 +38,7 @@ export const prepareCommentReplyEmail = internalMutation({
   args: {notificationId: v.id("notifications"), now: v.number()},
   returns: sendPayload,
   handler: async (ctx, {notificationId, now}) => {
+    await requireAdmissionOpen(ctx);
     const notification = await ctx.db.get("notifications", notificationId);
     const existingLog = await ctx.db.query("emailSendLog").withIndex("by_notificationId", q => q.eq("notificationId", notificationId)).unique();
     if (existingLog) return null;
@@ -121,6 +123,7 @@ export const finishEmailSend = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, {logId, threadKey, status, reason, providerMessageId}) => {
+    await requireSettlementOpen(ctx);
     const log = await ctx.db.get("emailSendLog", logId);
     if (!log || log.status !== "pending") return null;
     await ctx.db.patch("emailSendLog", logId, {status, reason, providerMessageId});

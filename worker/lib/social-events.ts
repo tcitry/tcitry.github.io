@@ -1,16 +1,21 @@
-import { pilotEnabled, subscribe } from './bookmark-room';
+import { subscribe } from './bookmark-room';
+import { expectedSocialMode, socialReadsEnabled, socialWritesEnabled } from './runtime-mode';
 import { readerPath } from './reader-path';
 import { digest, fields } from './social-page';
 import type { Principal } from './identity';
 
 export function socialEnabled(env: Env & { SOCIAL_PILOT?: string; ATTACHMENT_PILOT?: string }) {
-  return pilotEnabled(env) && env.SOCIAL_PILOT === 'isolated-v1' && env.ATTACHMENT_PILOT === 'isolated-v1';
+  return socialReadsEnabled(env);
 }
 
+export { socialWritesEnabled };
+
 export async function socialReady(env: Env) {
-  return socialEnabled(env) && !!await env.DB.withSession('first-primary').prepare(
-    "SELECT 1 FROM backend_environment e JOIN social_runtime s ON e.id=s.id " +
-    "WHERE e.id=1 AND e.stage='dev' AND s.mode='isolated-v1'").first();
+  const mode = expectedSocialMode(env);
+  if (!mode) return false;
+  return !!await env.DB.withSession('first-primary').prepare(
+    'SELECT 1 FROM backend_environment e JOIN social_runtime s ON e.id=s.id ' +
+    'WHERE e.id=1 AND e.stage=? AND s.mode=?').bind(env.APP_ENV, mode).first();
 }
 
 // Only the backend can address a private room. A client can choose a public

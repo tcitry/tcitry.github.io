@@ -130,7 +130,10 @@ test('missing, extra, ambiguous, foreign, disabled and plaintext bindings cannot
     assert.equal(calls.length,1);
   }
   for (const extra of [{name:'DB',type:'d1'},{name:'ARCHIVES',type:'r2_bucket'},
-    {name:'CONVEX_DEPLOY_KEY',type:'secret_text'}]) {
+    {name:'CONVEX_DEPLOY_KEY',type:'secret_text'},
+    {name:'BOOKMARK_PILOT',type:'plain_text',text:'isolated-v1'},
+    {name:'SOCIAL_PILOT',type:'plain_text',text:'isolated-v1'},
+    {name:'ATTACHMENT_PILOT',type:'plain_text',text:'isolated-v1'}]) {
     const {bindings,reject}=fixture(t);
     bindings.push(extra);
     await reject();

@@ -19,6 +19,11 @@ export const declared = {
     ...[128, 256, 512, 768, 1024, 1408, 1536, 2048, 2560, 3072, 4096].map(n => 'embeddings_' + n)],
   rateLimiter: ['rateLimits'],
 };
+// Cutover control tables are optional on older deployments/archives and are not
+// projected as business data. They are still audited when present.
+export const optionalControl = {
+  root: ['migrationBarrier'],
+};
 const metrics = ['rows', 'jsonBytes', 'largestRow', 'fileBytes', 'largestFile', 'pending', 'running',
   'deleted', 'imported', 'sent', 'queued', 'unknownDelivery'];
 const system = ['_storage', '_scheduled_functions'];
@@ -120,8 +125,9 @@ export async function auditTables(cli) {
     for (const table of expected) {
       if (!listed.has(table)) report[group + '.' + table] = { incomplete: true, notListed: true };
     }
+    const control = optionalControl[group] ?? [];
     for (const table of [...names, ...system]) {
-      jobs.push({group, table, undeclared: !expected.includes(table) && !system.includes(table)});
+      jobs.push({group, table, undeclared: !expected.includes(table) && !control.includes(table) && !system.includes(table)});
     }
   }
   async function consume() {
