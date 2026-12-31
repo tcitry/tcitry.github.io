@@ -14,6 +14,8 @@ export type RuntimeEnv = Env & {
 };
 
 const productionOrigin = 'https://yindongliang.com';
+const previewBaseHost = /^([a-z][a-z0-9-]{1,49}-preview)\.([a-z0-9][a-z0-9-]{0,62})\.workers\.dev$/;
+const previewAliasLabel = /^[a-z][a-z0-9-]*$/;
 
 function isBoolFlag(value: string | undefined): value is 'true' | 'false' {
   return value === 'true' || value === 'false';
@@ -22,6 +24,30 @@ function isBoolFlag(value: string | undefined): value is 'true' | 'false' {
 function isSecureOrigin(value: string | undefined): value is string {
   if (!value || !value.startsWith('https://')) return false;
   try { return new URL(value).origin === value; } catch { return false; }
+}
+
+// Production and dev require exact origin equality. Preview may configure the
+// canonical preview Worker origin (https://<worker>-preview.<subdomain>.workers.dev)
+// so any valid branch preview alias (<alias>-<worker>-preview.<subdomain>.workers.dev)
+// works against the shared isolated preview backend without relaxing same-origin checks.
+export function matchesSiteOrigin(
+  appEnv: string | undefined,
+  configuredOrigin: string | undefined,
+  candidateOrigin: string | undefined,
+): boolean {
+  if (!isSecureOrigin(configuredOrigin) || !isSecureOrigin(candidateOrigin)) return false;
+  if (candidateOrigin === configuredOrigin) return true;
+  if (appEnv !== 'preview' || configuredOrigin === productionOrigin || candidateOrigin === productionOrigin) return false;
+  const baseUrl = new URL(configuredOrigin);
+  const candidateUrl = new URL(candidateOrigin);
+  if (baseUrl.port || candidateUrl.port) return false;
+  const base = previewBaseHost.exec(baseUrl.hostname);
+  if (!base) return false;
+  const [, worker, subdomain] = base;
+  const suffix = `-${worker}.${subdomain}.workers.dev`;
+  if (!candidateUrl.hostname.endsWith(suffix)) return false;
+  const alias = candidateUrl.hostname.slice(0, -suffix.length);
+  return previewAliasLabel.test(alias) && alias.length + 1 + worker.length <= 63;
 }
 
 export function hasPilotFlags(env: RuntimeEnv): boolean {

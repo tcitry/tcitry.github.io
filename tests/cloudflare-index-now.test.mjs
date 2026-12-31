@@ -287,3 +287,39 @@ test('a corrupt old checkpoint and a delta above 10000 URLs stay retriable witho
   assert.equal(posts.length,1);
   assert.equal(posts[0].urlList.length,10000);
 });
+
+test('ASSETS binding reads sealed release metadata with zero loopback fetches and rejects shadowed routes',async t=>{
+  const {row,publish,calls,posts,live}=fixture(t);
+  const assetCalls=[];
+  const makeAssets=(shadow=null)=>({
+    async fetch(request) {
+      const pathname=new URL(request.url).pathname;
+      assetCalls.push(pathname);
+      if (shadow && pathname===shadow) return new Response('shadowed',{status:200});
+      if (pathname==='/blog-release.json') return new Response(live.marker,{status:200});
+      if (pathname==='/indexnow-pages.json') return new Response(live.pages,{status:200});
+      return new Response('not found',{status:404});
+    },
+  });
+  const ok=await publish({config:{ASSETS:makeAssets()}});
+  assert.equal(ok.status,200);
+  assert.equal(await ok.text(),'IndexNow: HTTP 200, 3 changed URLs, 3 public pages');
+  assert.equal(posts.length,1);
+  // Only the external IndexNow API call leaves the Worker; zero loopback fetches.
+  assert.deepEqual(calls.map(c=>c.url),['https://api.indexnow.org/indexnow']);
+  assert.ok(assetCalls.includes('/blog-release.json'));
+  assert.ok(assetCalls.includes('/indexnow-pages.json'));
+  assert.ok(assetCalls.includes(proof));
+  assert.ok(assetCalls.includes('/indexnow/release'));
+  assert.equal(row().snapshot,updated);
+
+  for (const shadowed of [proof,'/indexnow/release']) {
+    const prevSnapshot=row().snapshot;
+    live.pages=JSON.stringify([['/new/',b],['/same/',a],['/edit/',b]]);
+    const blocked=await publish({config:{ASSETS:makeAssets(shadowed)}});
+    assert.equal(blocked.status,502);
+    assert.equal(row().status,'verification-failed');
+    assert.equal(row().snapshot,prevSnapshot);
+    assert.equal(posts.length,1);
+  }
+});
