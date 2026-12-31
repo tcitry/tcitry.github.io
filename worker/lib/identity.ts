@@ -4,6 +4,7 @@ import { coreWritesEnabled, type RuntimeEnv } from './runtime-mode';
 type AuthEnv = Pick<Env, 'APP_ENV' | 'CLERK_FRONTEND_API_URL' | 'DB'> & {
   SITE_ORIGIN?: string;
   CLERK_JWT_KEY?: string;
+  CLERK_JWT_AUDIENCE?: string;
   CLERK_PRO_PLAN_SLUG?: string;
   CONSULTATION_ADMIN_TOKEN_IDENTIFIER?: string;
 };
@@ -42,17 +43,28 @@ export async function authenticate(request: Request, env: AuthEnv) {
   const header = request.headers.get('authorization');
   const bearer = header && header.length <= 16384 && /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(header);
   if (!bearer) deny();
-  const audience = 'blog-api-' + env.APP_ENV;
+  const defaultAudience = 'blog-api-' + env.APP_ENV;
+  const rawAudience = env.CLERK_JWT_AUDIENCE?.trim();
+  const allowedAudiences = rawAudience
+    ? rawAudience.split(',').map(item => item.trim()).filter(Boolean)
+    : [defaultAudience];
+  if (!allowedAudiences.length || allowedAudiences.some(item => !/^[a-z0-9-]+$/.test(item))) {
+    throw new AccessError('UNAVAILABLE');
+  }
+  const skewSeconds = 5;
   const claims = await verifyToken(bearer[1], {
-    jwtKey: key, issuer, audience, authorizedParties: [origin], clockSkewInMs: 0,
+    jwtKey: key, issuer, audience: allowedAudiences, authorizedParties: [origin], clockSkewInMs: skewSeconds * 1000,
   }).catch(deny);
   const { iss, sub, sid, azp, aud, exp, iat, nbf, v, sts, pla } = claims;
   const now = Math.floor(Date.now() / 1000);
+  const validAudience = typeof aud === 'string'
+    ? allowedAudiences.includes(aud)
+    : (Array.isArray(aud) && aud.length === 1 && typeof aud[0] === 'string' && allowedAudiences.includes(aud[0]));
   // A missing azp or aud must not silently bypass the configured constraints.
-  if (iss !== issuer || azp !== origin ||
-      !(aud === audience || (Array.isArray(aud) && aud.length === 1 && aud[0] === audience)) ||
-      !Number.isSafeInteger(exp) || exp <= now || !Number.isSafeInteger(iat) || iat > now ||
-      !Number.isSafeInteger(nbf) || nbf > now || v !== 2 ||
+  if (iss !== issuer || azp !== origin || !validAudience ||
+      !Number.isSafeInteger(exp) || exp <= now - skewSeconds ||
+      !Number.isSafeInteger(iat) || iat > now + skewSeconds ||
+      !Number.isSafeInteger(nbf) || nbf > now + skewSeconds || v !== 2 ||
       (sts !== undefined && sts !== 'active') || typeof sub !== 'string' ||
       !/^[A-Za-z0-9_-]+$/.test(sub) || typeof sid !== 'string' || !sid.trim()) deny();
   let row = await env.DB.prepare(

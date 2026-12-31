@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { assertSealedRelease, assetHashes } from './release-manifest.mjs';
-import { assertClerkIssuer, assertConvexSearchURL, assertProductionDeployKey, loadReaderEnvironment, readProductionReaderConfig, withoutReaderSecrets } from './reader-config.mjs';
+import { PRODUCTION_CONVEX_URL, assertClerkIssuer, assertConvexSearchURL, assertProductionDeployKey, loadReaderEnvironment, readProductionReaderConfig, withoutReaderSecrets } from './reader-config.mjs';
 import { assertProductionWorkersBranch } from './ci-branch.mjs';
 import { publishedReleaseSupersedes, resolveWorkersProductionDeploy } from './production-release-guard.mjs';
 import { assertPublishedHistoryRetained } from './route-lifecycle.mjs';
@@ -34,6 +34,9 @@ try {
   const reader = readProductionReaderConfig(configured);
   assert.deepEqual(reader, manifest.reader, 'Reader configuration changed after production verification.');
   const cloudflare=reader.backend==='cloudflare';
+  if (!cloudflare && reader.convexUrl === PRODUCTION_CONVEX_URL) {
+    throw new SupersededRelease('Production Convex deployment hushed-mallard-700 is permanently sealed after Cloudflare cutover. Set BLOG_BACKEND=cloudflare in Workers Builds and redeploy.');
+  }
   if (!cloudflare) assertProductionDeployKey(configured, reader);
   else assert.ok(manifest.aiSearch,'A Cloudflare release must include a sealed corpus');
   // Two main builds can overlap. Uploading the older sealed Worker replaces the
