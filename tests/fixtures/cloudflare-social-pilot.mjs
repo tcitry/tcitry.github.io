@@ -1,14 +1,22 @@
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
 
+const buffers = new WeakMap();
 async function version(reader) {
   const deadline = new AbortController();
+  let state = buffers.get(reader);
+  if (!state) buffers.set(reader, state = { decoder: new TextDecoder(), pending: '' });
   try {
-    const packet = await Promise.race([reader.read(),delay(5000,null,{signal:deadline.signal})]);
-    assert.ok(packet?.value && !packet.done,'Missing social invalidation');
-    const text = new TextDecoder().decode(packet.value);
-    assert.match(text,/^event: invalidate\ndata: \{"version":\d+\}\n\n$/);
-    return JSON.parse(text.split('data: ')[1]).version;
+    while (!state.pending.includes('\n\n')) {
+      const packet = await Promise.race([reader.read(),delay(5000,null,{signal:deadline.signal})]);
+      assert.ok(packet?.value && !packet.done,'Missing social invalidation');
+      state.pending += state.decoder.decode(packet.value, { stream: true });
+    }
+    const end = state.pending.indexOf('\n\n') + 2;
+    const frame = state.pending.slice(0, end);
+    state.pending = state.pending.slice(end);
+    assert.match(frame,/^event: invalidate\ndata: \{"version":\d+\}\n\n$/);
+    return JSON.parse(frame.split('data: ')[1]).version;
   } finally { deadline.abort(); }
 }
 

@@ -1,14 +1,22 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 
+const buffers = new WeakMap();
 export async function version(reader) {
   const controller = new AbortController();
+  let state = buffers.get(reader);
+  if (!state) buffers.set(reader, state = { decoder: new TextDecoder(), pending: '' });
   try {
-    const chunk = await Promise.race([reader.read(), delay(4500, null, { signal: controller.signal })]);
-    assert.ok(chunk?.value && !chunk.done, 'Bookmark event did not arrive');
-    const text = new TextDecoder().decode(chunk.value);
-    assert.match(text, /^data: \{"version":\d+\}\n\n$/);
-    return JSON.parse(text.slice(6)).version;
+    while (!state.pending.includes('\n\n')) {
+      const chunk = await Promise.race([reader.read(), delay(4500, null, { signal: controller.signal })]);
+      assert.ok(chunk?.value && !chunk.done, 'Bookmark event did not arrive');
+      state.pending += state.decoder.decode(chunk.value, { stream: true });
+    }
+    const end = state.pending.indexOf('\n\n') + 2;
+    const frame = state.pending.slice(0, end);
+    state.pending = state.pending.slice(end);
+    assert.match(frame, /^data: \{"version":\d+\}\n\n$/);
+    return JSON.parse(frame.slice(6)).version;
   } finally {
     controller.abort();
   }
