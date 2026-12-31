@@ -21,7 +21,7 @@ test('standalone backend configurations isolate all physical resources and prohi
     const refs = config.r2_buckets[1];
     assert.equal(refs.binding,'CHAT_REFERENCES');
     assert.equal(refs.remote,false);
-    assert.deepEqual(config.compatibility_flags,['nodejs_compat']);
+    assert.deepEqual(config.compatibility_flags,['nodejs_compat','global_fetch_strictly_public']);
     const archive = buildArchiveConfig(stage, registry);
     assertArchiveConfig(archive, stage, registry);
     const [archives] = archive.r2_buckets;
