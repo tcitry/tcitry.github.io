@@ -1,5 +1,5 @@
 import { verifyToken } from '@clerk/backend';
-import { coreWritesEnabled, type RuntimeEnv } from './runtime-mode';
+import { coreWritesEnabled, matchesSiteOrigin, type RuntimeEnv } from './runtime-mode';
 
 type AuthEnv = Pick<Env, 'APP_ENV' | 'CLERK_FRONTEND_API_URL' | 'DB'> & {
   SITE_ORIGIN?: string;
@@ -36,9 +36,11 @@ export async function authenticate(request: Request, env: AuthEnv) {
   if (!isSecureOrigin(issuer) || !isSecureOrigin(origin) || !key ||
       !['dev', 'preview', 'production'].includes(env.APP_ENV)) throw new AccessError('UNAVAILABLE');
   const url = new URL(request.url);
+  const requestOrigin = url.origin;
   const sentOrigin = request.headers.get('origin');
   const read = ['GET', 'HEAD'].includes(request.method) && !request.headers.has('upgrade');
-  if (url.origin !== origin || url.search || (sentOrigin !== origin && (sentOrigin !== null || !read)) ||
+  if (!matchesSiteOrigin(env.APP_ENV, origin, requestOrigin) || url.search ||
+      (sentOrigin !== requestOrigin && (sentOrigin !== null || !read)) ||
       request.headers.get('sec-fetch-site') === 'cross-site') throw new AccessError('FORBIDDEN');
   const header = request.headers.get('authorization');
   const bearer = header && header.length <= 16384 && /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(header);
@@ -53,7 +55,7 @@ export async function authenticate(request: Request, env: AuthEnv) {
   }
   const skewSeconds = 5;
   const claims = await verifyToken(bearer[1], {
-    jwtKey: key, issuer, audience: allowedAudiences, authorizedParties: [origin], clockSkewInMs: skewSeconds * 1000,
+    jwtKey: key, issuer, audience: allowedAudiences, authorizedParties: [requestOrigin], clockSkewInMs: skewSeconds * 1000,
   }).catch(deny);
   const { iss, sub, sid, azp, aud, exp, iat, nbf, v, sts, pla } = claims;
   const now = Math.floor(Date.now() / 1000);
@@ -61,7 +63,7 @@ export async function authenticate(request: Request, env: AuthEnv) {
     ? allowedAudiences.includes(aud)
     : (Array.isArray(aud) && aud.length === 1 && typeof aud[0] === 'string' && allowedAudiences.includes(aud[0]));
   // A missing azp or aud must not silently bypass the configured constraints.
-  if (iss !== issuer || azp !== origin || !validAudience ||
+  if (iss !== issuer || azp !== requestOrigin || !validAudience ||
       !Number.isSafeInteger(exp) || exp <= now - skewSeconds ||
       !Number.isSafeInteger(iat) || iat > now + skewSeconds ||
       !Number.isSafeInteger(nbf) || nbf > now + skewSeconds || v !== 2 ||

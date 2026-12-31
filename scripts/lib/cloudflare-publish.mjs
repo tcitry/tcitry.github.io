@@ -17,12 +17,16 @@ function cleanChildEnv(env,account,token) {
     CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV:'false',WRANGLER_SEND_METRICS:'false',BLOG_BACKEND:'cloudflare'});
 }
 
-function buildUnifiedGenerated(config,reader,target,account,liveSettings,{preview,routeMode,strategy}) {
+function buildUnifiedGenerated(config,reader,target,account,liveSettings,{preview,routeMode,strategy,subdomain}) {
   assert.ok(liveSettings && typeof liveSettings.plainVars==='object' && Array.isArray(liveSettings.secretNames),
     'Unified deployment requires verified live backend settings');
   const secrets=new Set(liveSettings.secretNames);
+  const canonicalSiteOrigin=preview
+    ? 'https://'+target.worker+'.'+subdomain+'.workers.dev'
+    : liveSettings.plainVars.SITE_ORIGIN??target.origin;
   const vars={
     ...liveSettings.plainVars,
+    SITE_ORIGIN:canonicalSiteOrigin,
     BLOG_BACKEND:'cloudflare',
     BLOG_STAGE:target.stage,
     BLOG_SITE_ORIGIN:target.origin,
@@ -154,7 +158,7 @@ export function deploymentPlan(config,manifest,env,branch,liveSettings) {
         ? [wrangler,'versions','upload','--message','candidate '+manifest.siteCommit.slice(0,7),'--config',configPath]
         : [wrangler,'deploy','--config',configPath]);
     const generated=liveSettings
-      ? buildUnifiedGenerated(config,reader,target,account,liveSettings,{preview,routeMode,strategy})
+      ? buildUnifiedGenerated(config,reader,target,account,liveSettings,{preview,routeMode,strategy,subdomain})
       : null;
     return {topology:'unified',routeMode,strategy,deployAction,target,generated,child,configPath,args};
   }
