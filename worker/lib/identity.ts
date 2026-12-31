@@ -1,4 +1,5 @@
 import { verifyToken } from '@clerk/backend';
+import { coreWritesEnabled, type RuntimeEnv } from './runtime-mode';
 
 type AuthEnv = Pick<Env, 'APP_ENV' | 'CLERK_FRONTEND_API_URL' | 'DB'> & {
   SITE_ORIGIN?: string;
@@ -54,9 +55,21 @@ export async function authenticate(request: Request, env: AuthEnv) {
       !Number.isSafeInteger(nbf) || nbf > now || v !== 2 ||
       (sts !== undefined && sts !== 'active') || typeof sub !== 'string' ||
       !/^[A-Za-z0-9_-]+$/.test(sub) || typeof sid !== 'string' || !sid.trim()) deny();
-  const row = await env.DB.prepare(
+  let row = await env.DB.prepare(
     'SELECT owner FROM identity_map WHERE issuer = ? AND subject = ?'
   ).bind(issuer, sub).first<{owner: string}>();
+  if (!row && coreWritesEnabled(env as RuntimeEnv) && /^user_[A-Za-z0-9_-]+$/.test(sub)) {
+    const candidate = issuer + '|' + sub;
+    await env.DB.prepare(
+      "INSERT INTO identity_map(issuer, subject, owner, source, created_at) " +
+      "SELECT ?1, ?2, ?3, 'enrolment', ?4 WHERE NOT EXISTS (" +
+      "SELECT 1 FROM identity_map WHERE owner = ?3) AND NOT EXISTS (" +
+      "SELECT 1 FROM legacy_identities WHERE owner = ?3)"
+    ).bind(issuer, sub, candidate, Date.now()).run();
+    row = await env.DB.prepare(
+      'SELECT owner FROM identity_map WHERE issuer = ? AND subject = ?'
+    ).bind(issuer, sub).first<{owner: string}>();
+  }
   if (!row || row.owner !== issuer + '|' + sub) throw new AccessError('FORBIDDEN');
   const author = env.CONSULTATION_ADMIN_TOKEN_IDENTIFIER?.trim();
   const ready = Boolean(author && author.startsWith(issuer + '|') && /^[A-Za-z0-9_-]+$/.test(author.slice(issuer.length + 1)));
