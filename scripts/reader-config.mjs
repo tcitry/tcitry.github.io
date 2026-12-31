@@ -23,7 +23,7 @@ export function cloudflareReader(env=process.env) {
 // scripts, or frontend compilation. Keep the deploy key in the parent only.
 export function releaseEnvironment(env) {
   return Object.fromEntries(Object.entries(env).filter(([key])=>
-    !/(?:^|_)(?:CONVEX|INDEXNOW|CLERK_SECRET|CLERK_JWT|BLOG_BACKEND_WORKER|BLOG_BACKEND_D1_ID)(?:_|$)/i.test(key)));
+    !/(?:^|_)(?:CONVEX|INDEXNOW|CLERK_SECRET|CLERK_JWT|BLOG_BACKEND_WORKER|BLOG_BACKEND_D1_ID|BLOG_BACKEND_SCRIPT_TAG|BLOG_ALLOW_DOMAIN_TAKEOVER)(?:_|$)/i.test(key)));
 }
 
 function wranglerPublicVars(root) {

@@ -49,11 +49,26 @@ export async function releaseInputs(root) {
   return { siteCommit, ...source, wranglerHash: sha256(config) };
 }
 
+export function workerEntryFromConfig(config) {
+  if (config?.main === undefined || config?.main === null) return null;
+  assert.equal(typeof config.main, 'string', 'Worker main entry must be a string path');
+  assert.ok(config.main.length > 0 && !config.main.startsWith('/') && !config.main.includes('..')
+    && !config.main.includes('\\') && /\.(?:ts|js|mjs)$/.test(config.main),
+  'Worker main entry must be a safe relative script path');
+  return config.main;
+}
+
 // Static-only fixtures/releases remain supported. A Worker that imports the
 // generated public references must seal those bytes along with its assets.
 export async function releaseCorpus(root, release) {
   const config = JSON.parse(await readFile(path.join(root, 'wrangler.jsonc'), 'utf8'));
-  if (config.main !== 'worker/index.ts') return null;
+  const entry = workerEntryFromConfig(config);
+  if (!entry) return null;
+  if (entry === 'worker/unified.ts') {
+    assert.ok(Object.hasOwn(release.assets, 'route-redirects.json')
+      && Object.hasOwn(release.assets, 'route-retirements.json'),
+    'Unified Worker release must seal route-redirects.json and route-retirements.json');
+  }
   const { assertCorpusRelease } = await import('./lib/ai-search-corpus.mjs');
   return (await assertCorpusRelease(root, release)).seal;
 }

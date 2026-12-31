@@ -1,7 +1,11 @@
 import { publicAIEndpoint } from '../../src/lib/public-ai-search-url.mjs';
 
 const site='https://yindongliang.com';
+const siteHostname=new URL(site).hostname;
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const requiredCompatDate='2026-09-07';
+const requiredCompatFlags=['nodejs_compat','global_fetch_strictly_public'];
+const requiredCron='*/5 * * * *';
 const clock="(CAST(strftime('%s','now') AS INTEGER)*1000 + CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 // D1 query uses POST even for reads. Only fixed SELECTs leave this process.
 // Never download the proof key, page list, lease owner or a private user row.
@@ -23,9 +27,12 @@ function secure(value) {
 }
 
 function settings(target,bindings) {
-  const {worker,databaseId,stage,issuer,origin,aiSearchUrl}=target;
+  const {worker,databaseId,stage,issuer,origin,aiSearchUrl,topology='split'}=target;
+  const unified=topology==='unified';
   check(Array.isArray(bindings));
   const map=new Map();
+  const plainVars={};
+  const secretNames=[];
   const resources=new Set(['d1','r2_bucket','queue','durable_object_namespace']);
   const allowed=new Set(['DB','REALTIME','CHAT','ATTACHMENTS','CHAT_REFERENCES','TASKS']);
   const forbiddenPilots=new Set(['BOOKMARK_PILOT','SOCIAL_PILOT','ATTACHMENT_PILOT']);
@@ -34,7 +41,11 @@ function settings(target,bindings) {
       && !forbiddenPilots.has(item.name));
     // Extra resource bindings could expose another stage or an offline archive.
     if (resources.has(item.type)) check(allowed.has(item.name));
+    if (unified && item.type==='service') check(false);
+    if (unified && (item.name==='BACKEND' || item.name==='EMAIL_BACKEND')) check(false);
     map.set(item.name,item);
+    if (item.type==='plain_text' && typeof item.text==='string') plainVars[item.name]=item.text;
+    if (item.type==='secret_text') secretNames.push(item.name);
   }
   const binding=(name,type)=>{
     const current=map.get(name);
@@ -54,6 +65,12 @@ function settings(target,bindings) {
     for (const name of ['INDEXNOW_TARGET','CHAT_TARGET','EMAIL_TARGET']) check(text(name)==='cloudflare');
     binding('INDEXNOW_RELEASE_SECRET','secret_text');
     binding('EMAIL_TOKEN_KEY','secret_text');
+    if (unified) {
+      check(typeof text('CLERK_JWT_AUDIENCE')==='string' && text('CLERK_JWT_AUDIENCE').length>0);
+      check(typeof text('CLERK_PRO_PLAN_SLUG')==='string' && text('CLERK_PRO_PLAN_SLUG').length>0);
+      binding('CLOUDFLARE_API_TOKEN','secret_text');
+      binding('CONSULTATION_ADMIN_TOKEN_IDENTIFIER','secret_text');
+    }
   } else {
     check(text('CLOUDFLARE_EMAIL_ENABLED')==='false' && !map.has('INDEXNOW_RELEASE_SECRET') &&
       !map.has('CLOUDFLARE_EMAIL_API_TOKEN') && (!map.has('INDEXNOW_TARGET') || text('INDEXNOW_TARGET')!=='cloudflare'));
@@ -73,7 +90,46 @@ function settings(target,bindings) {
       !obj.dispatch_namespace && (!obj.environment || obj.environment==='production'));
     objects.set(expected,obj.namespace_id);
   }
-  return objects;
+  return {objects,plainVars,secretNames:secretNames.sort()};
+}
+
+function checkUnifiedRuntime(result) {
+  check(result.compatibility_date===requiredCompatDate);
+  const flags=result.compatibility_flags;
+  check(Array.isArray(flags) && requiredCompatFlags.every(flag=>flags.includes(flag)));
+  const obs=result.observability;
+  check(obs?.redact_query_string===true && obs?.logs?.invocation_logs===false && obs?.traces?.enabled===false);
+  return {
+    compatibilityDate:result.compatibility_date,
+    compatibilityFlags:[...flags],
+    observability:{
+      redact_query_string:true,
+      logs:{invocation_logs:false},
+      traces:{enabled:false},
+    },
+  };
+}
+
+export function assertBuildsTriggerAlignment(triggers,expected) {
+  check(Array.isArray(triggers) && expected && typeof expected==='object');
+  const {
+    branch='main',
+    buildCommand,
+    deployCommand,
+    repository,
+    expectedCount=1,
+    deployHookCount,
+    minDeployHooks=0,
+  }=expected;
+  const matching=triggers.filter(item=>(item?.branch_includes??[]).includes(branch));
+  check(triggers.length===expectedCount && matching.length===expectedCount);
+  for (const trigger of matching) {
+    check(typeof trigger.build_command==='string' && trigger.build_command===buildCommand);
+    check(typeof trigger.deploy_command==='string' && trigger.deploy_command===deployCommand);
+    if (repository) check(trigger.repo_connection?.repo_name===repository || trigger.repository===repository);
+  }
+  if (minDeployHooks>0) check(Number.isInteger(deployHookCount) && deployHookCount>=minDeployHooks);
+  return true;
 }
 
 async function checkObjects(api,worker,objects) {
@@ -132,7 +188,15 @@ async function checkQueues(api,worker) {
 export async function assertCloudflareTarget(target,env,request=fetch) {
   let step='configuration';
   try {
-    const {worker,databaseId,stage,origin,issuer}=target;
+    const {
+      worker,databaseId,stage,origin,issuer,
+      topology='split',routeMode,allowDomainTakeover=false,expectedScriptTag,
+      legacySiteWorker='tcitry-blog',
+    }=target;
+    const unified=topology==='unified';
+    check(['split','unified'].includes(topology));
+    if (unified && stage==='production') check(['candidate','custom-domain'].includes(routeMode));
+    if (expectedScriptTag!==undefined) check(typeof expectedScriptTag==='string' && /^[a-f0-9]{32}$/.test(expectedScriptTag));
     const {CLOUDFLARE_ACCOUNT_ID:account,CLOUDFLARE_API_TOKEN:token}=env;
     check(['production','preview'].includes(stage) && typeof worker==='string' && worker.length<=50 &&
       /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/.test(worker) && worker.endsWith('-'+stage) &&
@@ -153,9 +217,17 @@ export async function assertCloudflareTarget(target,env,request=fetch) {
       check(data?.success===true && !data.errors?.length && data.result);
       return data;
     }
+    if (expectedScriptTag!==undefined) {
+      step='Worker identity';
+      const {result:scripts}=await api('/workers/scripts');
+      check(Array.isArray(scripts));
+      const matched=scripts.find(item=>item.id===worker);
+      check(matched && matched.tag===expectedScriptTag);
+    }
     step='Worker bindings';
     const {result}=await api('/workers/scripts/'+worker+'/settings');
-    const objects=settings(target,result.bindings);
+    const {objects,plainVars,secretNames}=settings(target,result.bindings);
+    const runtime=unified ? checkUnifiedRuntime(result) : null;
     step='D1 metadata';
     const path='/d1/database/'+databaseId;
     const {result:db}=await api(path);
@@ -177,6 +249,27 @@ export async function assertCloudflareTarget(target,env,request=fetch) {
     }
     step='Queues';
     await checkQueues(api,worker);
+    let customDomainOwner;
+    if (unified && stage==='production') {
+      step='Cron triggers';
+      const {result:schedules}=await api('/workers/scripts/'+worker+'/schedules');
+      const crons=schedules?.schedules;
+      check(Array.isArray(crons) && crons.length===1 && crons[0]?.cron===requiredCron);
+      step='Custom Domain';
+      const {result:domains}=await api('/workers/domains/records');
+      check(Array.isArray(domains));
+      const matching=domains.filter(item=>item.hostname===siteHostname);
+      check(matching.length===1 && matching[0].enabled===true);
+      customDomainOwner=matching[0].service;
+      if (routeMode==='candidate') {
+        check(customDomainOwner===legacySiteWorker && customDomainOwner!==worker);
+      } else {
+        check(customDomainOwner===worker || (customDomainOwner===legacySiteWorker && allowDomainTakeover===true));
+      }
+    }
+    if (unified) {
+      return {plainVars,secretNames,...runtime,...(customDomainOwner?{customDomainOwner}:{})};
+    }
   } catch {
     // API diagnostics can contain credentials, binding values or network paths.
     throw Error('Cloudflare target preflight failed ('+step+').');

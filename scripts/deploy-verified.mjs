@@ -125,7 +125,9 @@ try {
     'Assets changed during upload. Check the active production version, then rebuild and redeploy from an isolated checkout.');
   console.log('Deployment finished; all sealed assets remained unchanged during upload.');
   await assertSealedRelease(root, manifest);
-  if (manifest.aiSearch) {
+  if (manifest.aiSearch && plan?.topology === 'unified' && plan.routeMode === 'candidate') {
+    console.log(`Candidate unified Worker uploaded to ${plan.target.worker} without modifying yindongliang.com routing or live references.`);
+  } else if (manifest.aiSearch) {
     // The online release marker verifies the published revision before ingestion.
     const verificationEnv = { ...env };
     for (const name of Object.keys(verificationEnv)) {
