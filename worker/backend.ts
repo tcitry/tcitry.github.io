@@ -260,7 +260,11 @@ export default {
     try {
       const row = await env.DB.prepare('SELECT stage FROM backend_environment WHERE id = 1').first<{stage:string}>();
       if (row?.stage !== env.APP_ENV) return respond(503, 'UNAVAILABLE');
-      if (health) return respond(200, 'OK');
+      if (health) {
+        const res = respond(200, 'OK');
+        res.headers.set('x-backend-compat', 'prod-v2');
+        return res;
+      }
       const user = await authenticate(request, env);
       return respond(200, 'OK', member ? membership(user, env) : { isAdmin: user.isAdmin, ready: user.ready });
     } catch (error) {

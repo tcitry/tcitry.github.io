@@ -14,10 +14,11 @@ import {tokens} from './cloudflare-session.mjs';
 import {installModel,waitTurns} from './chat-workerd.mjs';
 
 const root=fileURLToPath(new URL('../../',import.meta.url));
-// #469 supports the same D1, DO and R2 data but predates the IndexNow endpoint.
-const previous='ac42471e5ea832f95b0f60d7ba6ae9ce077f4a9e';
+// V1 (#475) is the pinned production-compatible rollback baseline sharing the
+// exact same D1 (0001-0011), Agents DO, R2, and outbox/pending schema.
+const previous='58ace899203e75920c7c31a0b2ed9273a61905bc';
 const generated=join(root,'.generated');
-const origin='https://rehearsal.example.invalid';
+const origin='https://yindongliang.com';
 const image=Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==','base64');
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const pathname='/docs/Linux/Golang/00-overview/';
@@ -26,6 +27,9 @@ const registry=createLocalRegistry();
 const pilot='isolated-v1';
 const pilotFlags={BACKEND_READS_ENABLED:'true',BACKEND_WRITES_ENABLED:'true',BOOKMARK_PILOT:pilot,
   SOCIAL_PILOT:pilot,ATTACHMENT_PILOT:pilot,EMAIL_TARGET:pilot,CHAT_TARGET:pilot};
+const productionFlags={BACKEND_READS_ENABLED:'true',BACKEND_WRITES_ENABLED:'true',
+  SIDE_EFFECTS_ENABLED:'true',CLOUDFLARE_EMAIL_ENABLED:'false',
+  CHAT_TARGET:'cloudflare',EMAIL_TARGET:'cloudflare',INDEXNOW_TARGET:'cloudflare'};
 const tableNames=['bookmarks','reading_marks','text_annotations','operation_receipts','rate_limit_charges',
   'comments','comment_stats','article_likes','notifications','consultation_threads','consultation_messages',
   'attachment_uploads','comment_images','chat_directory','assistant_conversations','email_preferences','outbox'];
@@ -175,7 +179,7 @@ async function productionGuard(createTestHarness,dir) {
 async function entry(dir,kind,vars,rollback) {
   const name=(rollback?'rollback':'reload')+'-'+kind;
   const backend=kind==='previous'?'./previous/worker/backend':'../../worker/backend';
-  const config=buildBackendConfig('dev',registry);
+  const config=buildBackendConfig('production',registry);
   config.main='./'+name+'.ts';
   config.d1_databases[0].migrations_dir=join(root,'migrations');
   Object.assign(config.vars,vars);
@@ -207,13 +211,13 @@ async function entry(dir,kind,vars,rollback) {
 }
 
 async function exercise(createTestHarness,dir,rollback) {
-  const stage='dev';
+  const stage='production';
   const start=performance.now();
   const {clerkIssuer:issuer,worker:name}=registry[stage];
   const auth=tokens(issuer,origin);
   const vars={
     SITE_ORIGIN:origin,CLERK_JWT_KEY:auth.key,CLERK_PRO_PLAN_SLUG:'pro',CONSULTATION_ADMIN_TOKEN_IDENTIFIER:issuer+'|author',
-    ...pilotFlags,
+    ...productionFlags,
     EMAIL_TOKEN_KEY:randomBytes(32).toString('hex'),CLOUDFLARE_ACCOUNT_ID:'f'.repeat(32),
     CLOUDFLARE_API_TOKEN:'test-token-value-not-a-real-credential',
     AI_SEARCH_PUBLIC_URL:'https://fixture.search.ai.cloudflare.com/search',
@@ -230,17 +234,13 @@ async function exercise(createTestHarness,dir,rollback) {
     await harness.update({root:dir,workers:[{...versions[kind],vars:overrides}]});
     version=kind;
   };
-  // Probe an actual difference in the Worker, independently of the wrapper
-  // label. Both versions reject IndexNow offline, without publishing anything.
+  // Probe an actual behavioral difference between V1 (previous) and V2
+  // (candidate) in production config, independently of the wrapper label.
   async function checkVersion() {
-    const result=await worker().fetch(origin+'/indexnow/release');
-    assert.equal(result.status,404);
-    if(version==='previous') {
-      assert.deepEqual(await result.json(),{code:'NOT_FOUND'});
-    } else {
-      assert.equal(result.headers.get('x-robots-tag'),'noindex');
-      assert.equal(await result.text(),'');
-    }
+    const result=await worker().fetch(origin+'/api/v1/health');
+    assert.equal(result.status,200);
+    assert.deepEqual(await result.json(),{code:'OK'});
+    assert.equal(result.headers.get('x-backend-compat'),version==='previous'?null:'prod-v2');
   }
   const duration=[],finishes=[],phases={};
   let rejected=0;
@@ -309,7 +309,7 @@ async function exercise(createTestHarness,dir,rollback) {
     await DB.prepare('INSERT INTO backend_environment VALUES(1,?)').bind(stage).run();
     for(const u of ['memberA','memberB','author'])
       await DB.prepare("INSERT INTO identity_map VALUES(?,?,?,'import',0)").bind(issuer,u,issuer+'|'+u).run();
-    await DB.prepare("INSERT INTO social_runtime VALUES(1,'isolated-v1')").run();
+    await DB.prepare("INSERT INTO social_runtime VALUES(1,'production')").run();
     await DB.prepare("INSERT INTO email_runtime VALUES(1,'active',1)").run();
     await checkVersion();
     assert.equal((await request('me/membership')).isPro,true);
@@ -379,8 +379,10 @@ async function exercise(createTestHarness,dir,rollback) {
     const before=await snapshot(conversationId,removed);
     const recovery=performance.now();
     // B: stop admitting writes after the candidate has accepted traffic.
-    // Verify that a delayed client cannot modify D1, R2 or a live session.
+    // Verify that a delayed client cannot modify D1, R2 or a live session,
+    // while read-only inspection remains available for incident verification.
     await change('candidate',{BACKEND_WRITES_ENABLED:'false'});
+    assert.equal((await request('bookmarks/get',{pathname})).bookmarked,false);
     await request('reader/setReadingMark',mark('later'),{status:404});
     await request('attachments/consultation',randomUUID(),{upload:true,status:404});
     await chat('sendMessage',{conversationId,prompt:'late',requestId:randomUUID()},404);
@@ -388,8 +390,8 @@ async function exercise(createTestHarness,dir,rollback) {
     await request('email/updateMine',{enabled:true},{status:404});
     assert.deepEqual(await snapshot(conversationId,removed),before);
     await worker().evictDurableObject('CHAT',{name:conversationId});
-    // Restore only the previous application's code. No storage resets,
-    // database apply, replay of old backups or migrations are allowed here.
+    // Restore only the previous production-compatible application's code. No
+    // storage resets, database apply, replay of old backups or migrations here.
     await change(base,{BACKEND_WRITES_ENABLED:'false'});
     await checkVersion();
     assert.deepEqual(await snapshot(conversationId,removed),before);
