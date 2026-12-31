@@ -36,3 +36,35 @@
 3. 核对唯一写入端和回退点后，先解除 Workers Builds 冻结，再解除 GitHub 冻结。两处值均清空或设为 `0`，取消临时内容版本固定。在站点 main 手动运行一次 **Build updated Blog content**。核对云构建结果与线上 `/blog-release.json` 的两个版本、环境和语料摘要。工作流收到成功响应只表示请求已受理。
 4. IndexNow 通过原验证文件响应 GET 和 HEAD。生产发布钩子仅受理 60 秒内签名的空 POST，核对线上标记、页面清单和密钥文件，使用 D1 时钟申请 120 秒租约。无差异不投递。单批超过 10,000 条、摘要变化、超时或服务失败均不推进基线。仅 200 或 202 推进，202 仍待服务商验证。若失败，检查租约与失败阶段，确认当前线上版本后补跑最新构建。服务商可能已收到超时请求，避免并发重试。不得手工清租约、强改快照或通过预览补发。
 5. 目标已接收业务写入后，只回退到兼容当前 D1、Durable Objects 和 R2 的已验证应用版本。不要简单清除后端选择开关或用旧备份覆盖新写入。
+
+## 统一单 Worker 拓扑（DEV-3181）
+
+`DEV-3183` 正式切换前，仓库默认仍按 `BLOG_WORKER_TOPOLOGY=split` 走现有双 Worker 路径，确保普通 `main` 构建与内容更新继续安全发布 `tcitry-blog`。需要生成或部署合并单 Worker 时，显式设置 `BLOG_WORKER_TOPOLOGY=unified`：
+
+| 阶段 | `BLOG_WORKER_TOPOLOGY` | 关键变量 | 目标 Worker / 入口 | 路由与域名行为 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| 切换前日常（默认） | `split`（或缺省） | `BLOG_BACKEND=cloudflare` | `tcitry-blog` / `worker/index.ts` → `BACKEND` | `yindongliang.com` 归 `tcitry-blog` | 兼容回退路径，不变更既有生产拓扑 |
+| 切换前候选上传 | `unified` | `BLOG_UNIFIED_ROUTE_MODE=candidate`，可选 `BLOG_UNIFIED_DEPLOY_ACTION=upload-version` | `BLOG_BACKEND_WORKER` / `worker/unified.ts` | `routes: []`，仅在域名仍归 `tcitry-blog` 时放行 | 跳过线上域名验收、R2 指针切换、IndexNow 与语料同步 |
+| 正式接管与切换后 | `unified` | `BLOG_UNIFIED_ROUTE_MODE=custom-domain`；仅首次换绑设 `BLOG_ALLOW_DOMAIN_TAKEOVER=1` | `BLOG_BACKEND_WORKER` / `worker/unified.ts` | `yindongliang.com` Custom Domain | 保留全部线上绑定、变量、密钥、Cron 与隐私日志配置 |
+
+### 生成配置与预检
+
+- 本地干跑配置：`npm run migration:env -- <dev|preview|production> --local --unified [--check]`，生成受限文件 `.generated/wrangler-unified.<env>.json`（`0600`，`account_id: "local-dry-run-only"`，禁止 `services`、`ARCHIVES` 与 `PUBLIC_CONVEX_URL`）。
+- 统一目标预检：`scripts/lib/cloudflare-target.mjs` 在 `unified` 模式下额外校验：
+  - 无 `service` 自绑定或遗留 `BACKEND` / `EMAIL_BACKEND`；
+  - `compatibility_date: "2026-09-07"` 与 `compatibility_flags: ["nodejs_compat", "global_fetch_strictly_public"]`；
+  - 隐私日志：`observability.redact_query_string: true`、`logs.invocation_logs: false`、`traces.enabled: false`；
+  - 生产必须具备 `CLERK_JWT_AUDIENCE`、`CLERK_PRO_PLAN_SLUG` 及 5 项必需 secret（`CLERK_JWT_KEY`、`CLOUDFLARE_API_TOKEN`、`CONSULTATION_ADMIN_TOKEN_IDENTIFIER`、`EMAIL_TOKEN_KEY`、`INDEXNOW_RELEASE_SECRET`）；
+  - 生产 Cron 固定 `*/5 * * * *`，Custom Domain 归属与 `routeMode` 精确匹配；
+  - 可选 `BLOG_BACKEND_SCRIPT_TAG` 校验脚本 tag 不漂移；
+  - `assertBuildsTriggerAlignment` 核对 Builds 触发器数量、分支、仓库、构建/部署命令与 Deploy Hook。
+- 生成发布配置时完整继承已核实的线上 plain-text vars，不写入空 vars、不推导新数据库/桶/队列、不修改 DO migration `v1`，也不把 secret 名称写入 `vars`。
+
+### 版本化 R2 引用同步
+
+`syncReferences` 改为两步写入：先上传不可变版本对象 `versions/<corpusHash>.json`，再次复核线上 `/blog-release.json` 未被新版本覆盖后，才切换当前指针 `references.json`。任何一步失败或发布被新版本取代时，线上 `references.json` 保持前一版本不变。
+
+### 回退命令要点
+
+- **切换前 / 候选期**：不设 `BLOG_WORKER_TOPOLOGY`（或设为 `split`），`tcitry-blog` 原路径完全不受影响。
+- **接管后仅需回退静态/路由入口**：先确认 D1/DO/R2 兼容，再在受控授权下执行 Custom Domain 反向换绑回 `tcitry-blog`（`override_existing_origin: true`），严禁用旧 D1/DO 快照覆盖新写入，也不得在回退期间重新开启 Convex。

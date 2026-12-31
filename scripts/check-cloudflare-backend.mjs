@@ -3,7 +3,9 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildBackendConfig, createLocalRegistry, assertBackendConfig } from './cloudflare-environment.mjs';
+import {
+  buildBackendConfig, buildUnifiedConfig, createLocalRegistry, assertBackendConfig, assertUnifiedConfig,
+} from './cloudflare-environment.mjs';
 import { verifySessions } from '../tests/fixtures/cloudflare-session.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -35,7 +37,23 @@ try {
     if (stage === 'dev') {
       cli('wrangler/bin/wrangler.js', ['types', '../backend-types.d.ts', '--strict-vars=false', '--config', configPath]);
       cli('typescript/bin/tsc', ['-p', '../../worker/tsconfig.backend.json']);
+      cli('typescript/bin/tsc', ['-p', '../../worker/tsconfig.unified.json']);
     }
+    const unified = buildUnifiedConfig(stage, registry);
+    assertUnifiedConfig(unified, stage, registry);
+    const unifiedAssetsDir = join(dir, 'assets-' + stage);
+    await mkdir(unifiedAssetsDir, { recursive: true });
+    const unifiedConfigPath = join(dir, stage + '-unified.json');
+    await writeFile(unifiedConfigPath, JSON.stringify({
+      ...unified,
+      main: relative(dir, join(root, 'worker/unified.ts')),
+      d1_databases: [{ ...unified.d1_databases[0], migrations_dir: relative(dir, join(root, 'migrations')) }],
+      assets: { ...unified.assets, directory: relative(dir, unifiedAssetsDir) },
+    }), { flag: 'wx', mode: 0o600 });
+    const { unstable_readConfig } = await import('wrangler');
+    const parsedUnified = unstable_readConfig({ config: unifiedConfigPath });
+    assert.equal(parsedUnified.name, registry[stage].worker);
+    assert.equal(parsedUnified.services?.length ?? 0, 0);
     const out = join(dir, 'bundle-' + stage);
     cli('wrangler/bin/wrangler.js', ['deploy', '--dry-run', '--config', configPath, '--outdir', out]);
     workers.push({configPath, prebuiltWorkerDir: out});

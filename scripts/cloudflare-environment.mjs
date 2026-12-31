@@ -8,7 +8,17 @@ import { isDeepStrictEqual } from 'node:util';
 // Wrangler account selection. No implicit environment, inherited bindings or routes.
 const environments = ['dev', 'preview', 'production'];
 const generated = fileURLToPath(new URL('../.generated', import.meta.url));
-const usage = 'Usage: npm run migration:env -- <dev|preview|production> [--local [--archive]] [--check]';
+const usage = 'Usage: npm run migration:env -- <dev|preview|production> [--local [--archive|--unified]] [--check]';
+
+export const UNIFIED_RUN_WORKER_FIRST = Object.freeze([
+  '/api/*',
+  '/*.md',
+  '/_a7s/*',
+  '/404/',
+  '/email/unsubscribe',
+  '/email/unsubscribe/',
+  '/indexnow/release',
+]);
 
 function requireCondition(ok, message) {
   if (!ok) throw new Error(message);
@@ -148,6 +158,56 @@ export function assertBackendConfig(config, environment, registry) {
     'Backend configuration differs from the approved local environment.');
 }
 
+export function buildUnifiedConfig(environment, registry) {
+  const config = localConfig(environment, registry, false);
+  const { worker, databaseId, clerkIssuer, clerkPublishableKey } = registry[environment];
+  return {
+    ...config,
+    main: '../worker/unified.ts',
+    compatibility_flags: ['nodejs_compat', 'global_fetch_strictly_public'],
+    vars: {
+      APP_ENV: environment,
+      BLOG_BACKEND: 'cloudflare',
+      BLOG_STAGE: environment,
+      CLERK_FRONTEND_API_URL: clerkIssuer,
+      PUBLIC_CLERK_PUBLISHABLE_KEY: clerkPublishableKey,
+      BACKEND_READS_ENABLED: 'false',
+      BACKEND_WRITES_ENABLED: 'false',
+      SIDE_EFFECTS_ENABLED: 'false',
+      CLOUDFLARE_EMAIL_ENABLED: 'false',
+    },
+    assets: {
+      binding: 'ASSETS',
+      directory: '../dist',
+      html_handling: 'force-trailing-slash',
+      run_worker_first: [...UNIFIED_RUN_WORKER_FIRST],
+    },
+    d1_databases: [{
+      binding: 'DB', database_name: `${worker}-db`, database_id: databaseId,
+      migrations_dir: '../migrations', remote: false,
+    }],
+    r2_buckets: [
+      { binding: 'ATTACHMENTS', bucket_name: `${worker}-attachments`, remote: false },
+      { binding: 'CHAT_REFERENCES', bucket_name: `${worker}-references`, remote: false },
+    ],
+    queues: {
+      producers: [{ binding: 'TASKS', queue: `${worker}-tasks`, remote: false }],
+      consumers: [{ queue: `${worker}-tasks`, dead_letter_queue: `${worker}-dlq`, max_retries: 3 }],
+    },
+    durable_objects: { bindings: [
+      { name: 'REALTIME', class_name: 'RealtimeRoom' },
+      { name: 'CHAT', class_name: 'ChatSession' },
+    ] },
+    migrations: [{ tag: 'v1', new_sqlite_classes: ['RealtimeRoom', 'ChatSession'] }],
+    triggers: { crons: ['*/5 * * * *'] },
+  };
+}
+
+export function assertUnifiedConfig(config, environment, registry) {
+  requireCondition(isDeepStrictEqual(config, buildUnifiedConfig(environment, registry)),
+    'Unified Worker configuration differs from the approved local environment.');
+}
+
 async function readJSON(file) {
   try {
     const target = path.join(generated, file);
@@ -158,15 +218,22 @@ async function readJSON(file) {
 
 async function main([environment, ...options]) {
   const archive = options.includes('--archive');
+  const unified = options.includes('--unified');
   requireCondition(environments.includes(environment) && new Set(options).size === options.length
+    && !(archive && unified)
     && (!archive || options.includes('--local'))
-    && options.every(option => ['--local', '--check', '--archive'].includes(option)), usage);
+    && options.every(option => ['--local', '--check', '--archive', '--unified'].includes(option)), usage);
   if (!options.includes('--check')) await mkdir(generated, { recursive: true, mode: 0o700 });
   requireCondition((await lstat(generated)).isDirectory(), 'Expected .generated to be a directory.');
   const registry = options.includes('--local') ? createLocalRegistry() : await readJSON('cloudflare-environments.json');
-  const file = `wrangler-${archive ? 'archive' : 'backend'}.${environment}.json`;
+  const kind = archive ? 'archive' : unified ? 'unified' : 'backend';
+  const file = `wrangler-${kind}.${environment}.json`;
   if (!options.includes('--check')) {
-    const config = archive ? buildArchiveConfig(environment, registry) : buildBackendConfig(environment, registry);
+    const config = archive
+      ? buildArchiveConfig(environment, registry)
+      : unified
+        ? buildUnifiedConfig(environment, registry)
+        : buildBackendConfig(environment, registry);
     const temp = path.join(generated, `.${file}.${randomUUID()}.tmp`);
     await writeFile(temp, JSON.stringify(config, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
     try {
@@ -176,7 +243,7 @@ async function main([environment, ...options]) {
       throw error;
     }
   }
-  const verify = archive ? assertArchiveConfig : assertBackendConfig;
+  const verify = archive ? assertArchiveConfig : unified ? assertUnifiedConfig : assertBackendConfig;
   verify(await readJSON(file), environment, registry);
   console.log(`Verified local-only config .generated/${file}. No deployment or remote resource checks performed.`);
 }

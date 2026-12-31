@@ -6,7 +6,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  assertArchiveConfig, assertBackendConfig, buildArchiveConfig, buildBackendConfig, createLocalRegistry,
+  UNIFIED_RUN_WORKER_FIRST, assertArchiveConfig, assertBackendConfig, assertUnifiedConfig,
+  buildArchiveConfig, buildBackendConfig, buildUnifiedConfig, createLocalRegistry,
 } from '../scripts/cloudflare-environment.mjs';
 
 test('standalone backend configurations isolate all physical resources and prohibit external side effects', () => {
@@ -203,4 +204,68 @@ test('CLI only writes ignored local files, can check without rewriting and passe
   assert.equal(run(script, 'dev').status, 0);
   assert.equal(run(script, 'dev', '--check').status, 0);
   assert.equal(JSON.parse(readFileSync(pathToFile, 'utf8')).name, 'independent-dev');
+});
+
+test('unified single-Worker configurations reuse backend identity, drop service bindings and enforce privacy', t => {
+  const registry = createLocalRegistry();
+  for (const stage of ['dev', 'preview', 'production']) {
+    const config = buildUnifiedConfig(stage, registry);
+    assertUnifiedConfig(config, stage, registry);
+    assert.equal(config.name, registry[stage].worker);
+    assert.equal(config.main, '../worker/unified.ts');
+    assert.deepEqual(config.compatibility_flags, ['nodejs_compat', 'global_fetch_strictly_public']);
+    assert.equal(config.services, undefined);
+    assert.equal(config.vars.PUBLIC_CONVEX_URL, undefined);
+    assert.equal(config.vars.BLOG_BACKEND, 'cloudflare');
+    assert.equal(config.vars.BLOG_STAGE, stage);
+    assert.equal(config.assets.binding, 'ASSETS');
+    assert.deepEqual(config.assets.run_worker_first, [...UNIFIED_RUN_WORKER_FIRST]);
+    assert.ok(config.assets.run_worker_first.includes('/indexnow/release'));
+    assert.equal(config.observability.redact_query_string, true);
+    assert.equal(config.observability.logs.invocation_logs, false);
+    assert.equal(config.observability.traces.enabled, false);
+    assert.deepEqual(config.migrations, [{ tag: 'v1', new_sqlite_classes: ['RealtimeRoom', 'ChatSession'] }]);
+    assert.deepEqual(config.triggers.crons, ['*/5 * * * *']);
+    assert.equal(config.r2_buckets.length, 2);
+  }
+  for (const mutate of [
+    c => c.services = [{ binding: 'BACKEND', service: registry.dev.worker }],
+    c => c.observability.logs.invocation_logs = true,
+    c => c.observability.traces.enabled = true,
+    c => c.compatibility_flags = ['nodejs_compat'],
+    c => c.migrations[0].tag = 'v2',
+    c => c.migrations[0].new_sqlite_classes = ['ChatSession'],
+    c => c.vars.PUBLIC_CONVEX_URL = 'https://legacy.convex.cloud',
+    c => c.r2_buckets.push({ binding: 'ARCHIVES', bucket_name: 'x', remote: false }),
+    c => c.assets.run_worker_first = ['/api/*'],
+  ]) {
+    const config = buildUnifiedConfig('dev', registry);
+    mutate(config);
+    assert.throws(() => assertUnifiedConfig(config, 'dev', registry), /differs/);
+  }
+  const cwd = realpathSync(mkdtempSync(path.join(tmpdir(), 'blog-unified-env-')));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  mkdirSync(path.join(cwd, 'scripts'));
+  mkdirSync(path.join(cwd, 'dist'));
+  const script = 'scripts/cloudflare-environment.mjs';
+  copyFileSync(new URL(`../${script}`, import.meta.url), path.join(cwd, script));
+  const run = (...args) => spawnSync(process.execPath, args, {
+    cwd, encoding: 'utf8',
+    env: { HOME: cwd, WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANNER: 'true' },
+  });
+  assert.equal(run(script, 'dev', '--local', '--unified', '--archive').status, 1);
+  assert.equal(run(script, 'dev', '--local', '--unified').status, 0);
+  assert.equal(run(script, 'dev', '--local', '--unified', '--check').status, 0);
+  const unifiedFile = path.join(cwd, '.generated/wrangler-unified.dev.json');
+  assert.equal(statSync(unifiedFile).mode & 0o077, 0);
+  const wrangler = fileURLToPath(import.meta.resolve('wrangler'));
+  const parsed = run('-e', `
+    const {unstable_readConfig} = require(process.argv[1]);
+    const parsed = unstable_readConfig({config: process.argv[2]});
+    const assert = require("node:assert/strict");
+    assert.equal(parsed.main, require("node:path").resolve("worker/unified.ts"));
+    assert.equal(parsed.services?.length ?? 0, 0);
+    assert.equal(parsed.assets.binding, "ASSETS");
+  `, wrangler, unifiedFile);
+  assert.equal(parsed.status, 0, parsed.stderr);
 });

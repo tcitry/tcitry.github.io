@@ -99,3 +99,24 @@ Workers Builds 通过 `WORKERS_CI_BRANCH` 识别分支（见 [Cloudflare 文档]
 1. 向非 `main` 分支 push，确认 Workers Builds 使用 `build:preview` / `deploy:preview` 成功。
 2. 打开 PR 评论中的 preview URL，确认页面为 noindex，Clerk 登录走 development，Convex 数据写入 staging。
 3. 确认未触发 AI Search 文章同步，生产站点与 `hushed-mallard-700` 无变化。
+
+## 统一单 Worker 预览交接（DEV-3181 → DEV-3177）
+
+包含 Durable Object 类（`ChatSession` / `RealtimeRoom`）的合并包 `worker/unified.ts` **不支持** `wrangler versions upload --preview-alias` 生成 Version URL。切换至统一单 Worker 预览时，请使用 `BLOG_WORKER_TOPOLOGY=unified` 与以下配置：
+
+| 变量 | 说明 |
+| --- | --- |
+| `BLOG_WORKER_TOPOLOGY` | 设为 `unified` |
+| `PREVIEW_DEPLOY_STRATEGY` | `isolated-worker`（默认，部署到隔离测试 Worker `https://<worker>.<subdomain>.workers.dev`）或 `cloudflare-preview`（使用 `wrangler preview --name <alias> --ignore-base-config --worker-name <worker>`） |
+| `PREVIEW_LOCK_BRANCH` | 可选；设置后拒绝其他分支覆盖同一隔离预览 Worker |
+| `PREVIEW_BLOG_BACKEND_WORKER` | 隔离预览 Worker 名称（以 `-preview` 结尾，不得与生产相同） |
+| `PREVIEW_BLOG_BACKEND_D1_ID` | 隔离测试 D1 UUID（不得与生产相同） |
+| `PREVIEW_BLOG_BACKEND_SCRIPT_TAG` | 可选；锁定目标预览脚本 tag |
+| `PREVIEW_CLOUDFLARE_ACCOUNT_ID` / `PREVIEW_CLOUDFLARE_API_TOKEN` | 仅授权预览资源的独立部署凭据 |
+| `PREVIEW_WORKERS_SUBDOMAIN` | `workers.dev` 子域标签 |
+| `PREVIEW_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk development `pk_test_` key |
+| `PREVIEW_AI_SEARCH_PUBLIC_URL` | 公开只读搜索端点 |
+
+边界约束：
+- 合并预览配置不包含 `services`（无 `BACKEND`）、不包含 `ai_search` 绑定、不包含生产 `triggers.crons`、不调用 IndexNow、不写入 R2 `references.json`、不同步 AI Search 语料。
+- `deploy:preview` 上传后使用剥离 Cloudflare 凭据的环境运行 `scripts/verify-deployment.mjs --env preview --origin <preview-origin>`，校验 `noindex` 与 `/blog-release.json` 版本一致。

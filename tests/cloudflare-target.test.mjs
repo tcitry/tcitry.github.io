@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
-import { assertCloudflareTarget } from '../scripts/lib/cloudflare-target.mjs';
+import { assertBuildsTriggerAlignment, assertCloudflareTarget } from '../scripts/lib/cloudflare-target.mjs';
 import { createLocalRegistry, buildBackendConfig } from '../scripts/cloudflare-environment.mjs';
 
 const env={CLOUDFLARE_ACCOUNT_ID:'f'.repeat(32),CLOUDFLARE_API_TOKEN:'private-fixture'};
@@ -250,4 +250,122 @@ test('errors and redirects cannot disclose secrets, raw API responses or configu
     ()=>Response.json({success:false,errors:[{message:'private-fixture'}]}),
     ()=>Response.redirect('https://other.invalid'),()=>new Response(null,{status:403}),
   ]) await reject(bad);
+});
+
+function unifiedFixture(t,stage='production',overrides={}) {
+  const f=fixture(t,stage);
+  const production=stage==='production';
+  const scriptTag='1'.repeat(32);
+  if (production) {
+    f.bindings.push(
+      {name:'CLERK_JWT_AUDIENCE',type:'plain_text',text:'blog-api-production'},
+      {name:'CLERK_PRO_PLAN_SLUG',type:'plain_text',text:'pro_user'},
+      {name:'CLOUDFLARE_API_TOKEN',type:'secret_text'},
+      {name:'CONSULTATION_ADMIN_TOKEN_IDENTIFIER',type:'secret_text'},
+    );
+  }
+  const state={
+    compatibilityDate:'2026-09-07',
+    compatibilityFlags:['nodejs_compat','global_fetch_strictly_public'],
+    observability:{redact_query_string:true,logs:{invocation_logs:false},traces:{enabled:false}},
+    schedules:[{cron:'*/5 * * * *'}],
+    domains:[{hostname:'yindongliang.com',enabled:true,service:overrides.domainOwner??'tcitry-blog'}],
+    scriptTag,
+  };
+  Object.assign(f.target,{
+    topology:'unified',
+    ...(production?{routeMode:overrides.routeMode??'candidate',allowDomainTakeover:overrides.allowDomainTakeover??false}:{}),
+    ...(overrides.expectedScriptTag!==undefined?{expectedScriptTag:overrides.expectedScriptTag}:{}),
+  });
+  const base=f.request;
+  const request=async(url,options)=>{
+    const path=url.slice(prefix.length);
+    const ok=result=>Response.json({success:true,result,errors:[]});
+    if (path==='/workers/scripts') return ok([{id:f.target.worker,tag:state.scriptTag}]);
+    if (path==='/workers/scripts/'+f.target.worker+'/settings') {
+      return ok({
+        bindings:f.bindings,
+        compatibility_date:state.compatibilityDate,
+        compatibility_flags:state.compatibilityFlags,
+        observability:state.observability,
+      });
+    }
+    if (path==='/workers/scripts/'+f.target.worker+'/schedules') return ok({schedules:state.schedules});
+    if (path==='/workers/domains/records') return ok(state.domains);
+    return base(url,options);
+  };
+  const run=(fn=request)=>assertCloudflareTarget(f.target,env,fn);
+  const reject=async(fn)=>assert.rejects(run(fn),error=>
+    /^Cloudflare target preflight failed \([A-Za-z0-9 ]+\)\.$/.test(error.message) && !error.cause);
+  return {...f,state,request,run,reject};
+}
+
+test('unified production and preview targets verify runtime privacy, secrets, cron, domain owner and script tag',async t=>{
+  const candidate=unifiedFixture(t,'production',{routeMode:'candidate',expectedScriptTag:'1'.repeat(32)});
+  const res=await candidate.run();
+  assert.equal(res.compatibilityDate,'2026-09-07');
+  assert.equal(res.customDomainOwner,'tcitry-blog');
+  assert.equal(res.plainVars.CLERK_JWT_AUDIENCE,'blog-api-production');
+  assert.ok(res.secretNames.includes('CONSULTATION_ADMIN_TOKEN_IDENTIFIER'));
+  assert.ok(!Object.hasOwn(res.plainVars,'CLERK_JWT_KEY'));
+  assert.ok(!Object.hasOwn(res.plainVars,'CLOUDFLARE_API_TOKEN'));
+
+  // Candidate deploy must reject if domain already belongs to backend (avoid accidental detach).
+  candidate.state.domains[0].service=candidate.target.worker;
+  await candidate.reject();
+
+  // Custom-domain mode requires allowDomainTakeover while still on tcitry-blog.
+  const preTakeover=unifiedFixture(t,'production',{routeMode:'custom-domain',allowDomainTakeover:false});
+  await preTakeover.reject();
+  preTakeover.target.allowDomainTakeover=true;
+  assert.equal((await preTakeover.run()).customDomainOwner,'tcitry-blog');
+
+  // Once cut over, custom-domain mode passes without allowDomainTakeover.
+  const postTakeover=unifiedFixture(t,'production',{routeMode:'custom-domain',domainOwner:'blog-backend-local-production'});
+  postTakeover.state.domains[0].service=postTakeover.target.worker;
+  assert.equal((await postTakeover.run()).customDomainOwner,postTakeover.target.worker);
+
+  const preview=unifiedFixture(t,'preview');
+  const pRes=await preview.run();
+  assert.equal(pRes.plainVars.APP_ENV,'preview');
+  assert.equal(pRes.customDomainOwner,undefined);
+});
+
+test('unified target rejects self-bindings, missing secrets, bad privacy flags, cron/tag drift and builds drift',async t=>{
+  for (const mutate of [
+    f=>f.bindings.push({name:'BACKEND',type:'service',service:f.target.worker}),
+    f=>f.bindings.push({name:'ANY_SERVICE',type:'service',service:'other'}),
+    f=>f.bindings.splice(f.bindings.findIndex(b=>b.name==='CONSULTATION_ADMIN_TOKEN_IDENTIFIER'),1),
+    f=>f.bindings.splice(f.bindings.findIndex(b=>b.name==='CLOUDFLARE_API_TOKEN'),1),
+    f=>f.state.compatibilityDate='2025-01-01',
+    f=>f.state.compatibilityFlags=['nodejs_compat'],
+    f=>f.state.observability.logs.invocation_logs=true,
+    f=>f.state.observability.traces.enabled=true,
+    f=>f.state.observability.redact_query_string=false,
+    f=>f.state.schedules=[{cron:'*/15 * * * *'}],
+    f=>f.state.scriptTag='2'.repeat(32),
+  ]) {
+    const f=unifiedFixture(t,'production',{expectedScriptTag:'1'.repeat(32)});
+    mutate(f);
+    await f.reject();
+  }
+  const goodTrigger={branch_includes:['main'],build_command:'npm run build:workers',deploy_command:'npm run deploy:verified',repo_connection:{repo_name:'tcitry.github.io'}};
+  assert.equal(assertBuildsTriggerAlignment([goodTrigger],{
+    branch:'main',buildCommand:'npm run build:workers',deployCommand:'npm run deploy:verified',repository:'tcitry.github.io',
+    deployHookCount:1,minDeployHooks:1,
+  }),true);
+  for (const bad of [
+    [],
+    [goodTrigger,goodTrigger],
+    [{...goodTrigger,branch_includes:['dev']}],
+    [{...goodTrigger,deploy_command:'npx wrangler deploy'}],
+    [{...goodTrigger,repo_connection:{repo_name:'other'}}],
+  ]) {
+    assert.throws(()=>assertBuildsTriggerAlignment(bad,{
+      branch:'main',buildCommand:'npm run build:workers',deployCommand:'npm run deploy:verified',repository:'tcitry.github.io',
+    }));
+  }
+  assert.throws(()=>assertBuildsTriggerAlignment([goodTrigger],{
+    branch:'main',buildCommand:'npm run build:workers',deployCommand:'npm run deploy:verified',deployHookCount:0,minDeployHooks:1,
+  }));
 });
