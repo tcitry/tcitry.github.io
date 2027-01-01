@@ -4,7 +4,6 @@ import {components, internal} from "./_generated/api";
 import type {Doc, Id} from "./_generated/dataModel";
 import {env, httpAction, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx} from "./_generated/server";
 import {invalid, requireCommentIdentity} from "./commentShared";
-import {requireAdmissionOpen, requireSourceReadsOpen} from "./writeBarrier";
 
 const maxBytes = 5 * 1024 * 1024;
 const uploadLifetime = 24 * 60 * 60 * 1000;
@@ -93,16 +92,12 @@ async function accessibleImage(ctx: QueryCtx, imageId: Id<"commentImages">, comm
 
 export const getUrl = query({
   args: {imageId: v.id("commentImages")}, returns: v.union(v.string(), v.null()),
-  handler: async (ctx, {imageId}) => {
-    requireSourceReadsOpen();
-    return (await accessibleImage(ctx, imageId, true)) ? fileUrl(imageId) : null;
-  },
+  handler: async (ctx, {imageId}) => (await accessibleImage(ctx, imageId, true)) ? fileUrl(imageId) : null,
 });
 
 export const resolveFile = internalQuery({
   args: {imageId: v.id("commentImages")}, returns: v.union(v.object({storageId: v.id("_storage"), contentType: v.string()}), v.null()),
   handler: async (ctx, {imageId}) => {
-    requireSourceReadsOpen();
     const image = await accessibleImage(ctx, imageId);
     return image ? {storageId: image.storageId, contentType: image.contentType} : null;
   },
@@ -111,7 +106,6 @@ export const resolveFile = internalQuery({
 export const discard = mutation({
   args: {imageId: v.id("commentImages")}, returns: v.null(),
   handler: async (ctx, {imageId}) => {
-    await requireAdmissionOpen(ctx);
     const {tokenIdentifier: owner} = await requireCommentIdentity(ctx);
     const image = await ctx.db.get("commentImages", imageId);
     if (!image) return null;
@@ -125,7 +119,6 @@ export const discard = mutation({
 export const beginUpload = internalMutation({
   args: {}, returns: v.null(),
   handler: async ctx => {
-    await requireAdmissionOpen(ctx);
     const {tokenIdentifier: owner} = await requireCommentIdentity(ctx);
     const result = await uploadLimiter.limit(ctx, "commentUploads", {key: owner});
     if (!result.ok) throw new ConvexError({code: "RATE_LIMITED", message: "上传过于频繁，请稍后重试。"});
@@ -136,7 +129,6 @@ export const beginUpload = internalMutation({
 export const register = internalMutation({
   args: {storageId: v.id("_storage"), contentType: v.string(), purpose: v.union(v.literal("comment"), v.literal("consultation"))}, returns: v.id("commentImages"),
   handler: async (ctx, {storageId, contentType, purpose}) => {
-    await requireAdmissionOpen(ctx);
     const {tokenIdentifier: owner} = await requireCommentIdentity(ctx);
     const metadata = await ctx.db.system.get("_storage", storageId);
     // Only the validating HTTP action calls this internal mutation. Storage's
@@ -151,7 +143,6 @@ export const register = internalMutation({
 export const expireUpload = internalMutation({
   args: {imageId: v.id("commentImages")}, returns: v.null(),
   handler: async (ctx, {imageId}) => {
-    await requireAdmissionOpen(ctx);
     const image = await ctx.db.get("commentImages", imageId);
     if (image && !image.commentId && !image.messageId && image.createdAt + uploadLifetime <= Date.now()) {
       await ctx.storage.delete(image.storageId);
@@ -233,7 +224,7 @@ export const upload = httpAction(async (ctx, request) => {
     const data = failure instanceof ConvexError && typeof failure.data === "object" && failure.data ? failure.data : null;
     const code = data && "code" in data && typeof data.code === "string" ? data.code : "UPLOAD_FAILED";
     const message = data && "message" in data && typeof data.message === "string" ? data.message : "图片上传未完成，请稍后重试。";
-    const status = code === "UNAUTHENTICATED" ? 401 : code === "FILE_TOO_LARGE" ? 413 : code === "INVALID_ARGUMENT" ? 400 : code === "RATE_LIMITED" ? 429 : code === "UNAVAILABLE" ? 503 : 500;
+    const status = code === "UNAUTHENTICATED" ? 401 : code === "FILE_TOO_LARGE" ? 413 : code === "INVALID_ARGUMENT" ? 400 : code === "RATE_LIMITED" ? 429 : 500;
     return new Response(JSON.stringify({code, message}), {status, headers});
   }
 });

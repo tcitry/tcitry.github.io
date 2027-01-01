@@ -1,14 +1,13 @@
 import {v, type Infer} from "convex/values";
 import type {Doc} from "./_generated/dataModel";
 import {internal} from "./_generated/api";
-import {internalAction, internalMutation, type MutationCtx} from "./_generated/server";
+import {env, internalAction, internalMutation, type MutationCtx} from "./_generated/server";
 import {
   EMAIL_THROTTLE_MS, articleTitleFromPath, commentThreadKey, markdownExcerpt, siteUrl,
 } from "./emailShared";
 import {getEmailProvider, type EmailResult} from "./emailProvider";
 import {categoryEnabled} from "./emailPreferences";
 import {publicArticleTitle} from "./assistantPublicSearch";
-import {requireAdmissionOpen, requireSettlementOpen} from "./writeBarrier";
 
 const sendPayload = v.union(
   v.null(),
@@ -38,7 +37,6 @@ export const prepareCommentReplyEmail = internalMutation({
   args: {notificationId: v.id("notifications"), now: v.number()},
   returns: sendPayload,
   handler: async (ctx, {notificationId, now}) => {
-    await requireAdmissionOpen(ctx);
     const notification = await ctx.db.get("notifications", notificationId);
     const existingLog = await ctx.db.query("emailSendLog").withIndex("by_notificationId", q => q.eq("notificationId", notificationId)).unique();
     if (existingLog) return null;
@@ -79,7 +77,7 @@ export const prepareCommentReplyEmail = internalMutation({
     if (!origin) return skip("invalid_site_url");
     const commentUrl = `${origin}${reply.pathname}#comment-${reply._id}`;
     const unsubscribeUrl = `${origin}/email/unsubscribe/?token=${encodeURIComponent(prefs.unsubscribeToken)}`;
-    const oneClick = new URL("/email/unsubscribe", origin);
+    const oneClick = new URL("/email/unsubscribe", env.CONVEX_SITE_URL);
     oneClick.searchParams.set("token", prefs.unsubscribeToken);
     oneClick.searchParams.set("category", "commentReply");
     const subject = `「${title}」收到新回复`;
@@ -123,7 +121,6 @@ export const finishEmailSend = internalMutation({
   },
   returns: v.null(),
   handler: async (ctx, {logId, threadKey, status, reason, providerMessageId}) => {
-    await requireSettlementOpen(ctx);
     const log = await ctx.db.get("emailSendLog", logId);
     if (!log || log.status !== "pending") return null;
     await ctx.db.patch("emailSendLog", logId, {status, reason, providerMessageId});

@@ -1,15 +1,15 @@
-import {useReaderList} from './reader-hooks-panels';
-import {api} from './reader-hooks';
 import {Button} from '@heroui/react';
+import {usePaginatedQuery} from 'convex/react';
+import {api} from '../../../convex/_generated/api';
 import surface from '../demos/DemoSurface.module.css';
 import styles from './ReaderPanel.module.css';
 import './reader.css';
 
 export default function ReaderLibrary() {
-  const {results, status, loadMore, failed, retry} = useReaderList(api.reader.listLibrary, {}, {initialNumItems: 20});
+  const {results, status, loadMore} = usePaginatedQuery(api.reader.listLibrary, {}, {initialNumItems: 20});
 
   return <section className={`${surface.surface} ${styles.panel}`} aria-label="收藏列表" aria-busy={status === 'LoadingFirstPage'} data-reader-library data-book-island>
-    {failed ? <p role="alert">收藏暂时无法读取。<Button onPress={retry}>重试</Button></p> : status === 'LoadingFirstPage'
+    {status === 'LoadingFirstPage'
       ? <div className={styles.skeleton} aria-hidden="true"><span /><span /><span /></div>
       : <>
         {results.length === 0 ? <div className={styles.empty}>还没有收藏。点击文章文末的书签即可添加。</div> : <ul className={styles.list}>

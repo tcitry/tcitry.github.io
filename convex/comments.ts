@@ -7,7 +7,6 @@ import {accountPagination, canonicalPathname, commentAuthorImageUrl, commentAuth
 import {bindImages, deleteImages, imageResult, readCommentImages} from "./commentImages";
 import {ensureEmailPreferences} from "./emailPreferences";
 import {notifyCommentCreated} from "./notifications";
-import {requireAdmissionOpen, requireSourceReadsOpen} from "./writeBarrier";
 
 const rateLimiter = new RateLimiter(components.rateLimiter, {
   commentWrites: {kind: "token bucket", rate: 6, period: 60_000, capacity: 3},
@@ -45,7 +44,6 @@ export const getSummary = query({
 export const getMyLike = query({
   args: {pathname: v.string()}, returns: v.boolean(),
   handler: async (ctx, args) => {
-    requireSourceReadsOpen();
     const {tokenIdentifier: owner} = await requireCommentIdentity(ctx);
     const pathname = canonicalPathname(args.pathname);
     return Boolean(await ctx.db.query("articleLikes").withIndex("by_pathname_and_owner", q => q.eq("pathname", pathname).eq("owner", owner)).unique());
@@ -55,7 +53,6 @@ export const getMyLike = query({
 export const setLike = mutation({
   args: {pathname: v.string(), liked: v.boolean(), title: v.optional(v.string())}, returns: v.boolean(),
   handler: async (ctx, args) => {
-    await requireAdmissionOpen(ctx);
     const {tokenIdentifier: owner} = await requireCommentIdentity(ctx);
     const pathname = canonicalPathname(args.pathname);
     const title = args.title?.trim();
@@ -75,7 +72,6 @@ export const listLikedArticles = query({
   args: {paginationOpts: paginationOptsValidator},
   returns: paginationResultValidator(v.object({pathname: v.string(), title: v.string(), createdAt: v.number()})),
   handler: async (ctx, args) => {
-    requireSourceReadsOpen();
     const {tokenIdentifier: owner} = await requireCommentIdentity(ctx);
     accountPagination(args.paginationOpts);
     const result = await ctx.db.query("articleLikes").withIndex("by_owner_and_createdAt", q => q.eq("owner", owner)).order("desc").paginate(args.paginationOpts);
@@ -90,7 +86,6 @@ export const listMine = query({
     body: v.string(), createdAt: v.number(), parentId: v.optional(v.id("comments")), imageCount: v.number(),
   })),
   handler: async (ctx, args) => {
-    requireSourceReadsOpen();
     const {tokenIdentifier: owner} = await requireCommentIdentity(ctx);
     accountPagination(args.paginationOpts);
     const result = await ctx.db.query("comments")
@@ -112,7 +107,6 @@ export const listAdmin = query({
   args: {paginationOpts: paginationOptsValidator},
   returns: paginationResultValidator(adminComment),
   handler: async (ctx, args) => {
-    requireSourceReadsOpen();
     await requireCommentModerator(ctx);
     accountPagination(args.paginationOpts);
     const result = await ctx.db.query("comments")
@@ -130,7 +124,6 @@ export const listAdmin = query({
 export const setCommentLike = mutation({
   args: {pathname: v.string(), commentId: v.id("comments"), liked: v.boolean()}, returns: v.boolean(),
   handler: async (ctx, args) => {
-    await requireAdmissionOpen(ctx);
     const {tokenIdentifier: owner} = await requireCommentIdentity(ctx);
     const pathname = canonicalPathname(args.pathname);
     const comment = await ctx.db.get("comments", args.commentId);
@@ -154,7 +147,6 @@ const publicComment = v.object({
 export const list = query({
   args: {pathname: v.string(), paginationOpts: paginationOptsValidator}, returns: paginationResultValidator(publicComment),
   handler: async (ctx, args) => {
-    requireSourceReadsOpen();
     const identity = await requireCommentIdentity(ctx);
     const viewer = identity.tokenIdentifier;
     const pathname = canonicalPathname(args.pathname);
@@ -182,7 +174,6 @@ export const list = query({
 export const syncMyAuthorImage = mutation({
   args: {}, returns: v.object({updated: v.number()}),
   handler: async ctx => {
-    await requireAdmissionOpen(ctx);
     const identity = await requireCommentIdentity(ctx);
     const authorImageUrl = commentAuthorImageUrl(identity);
     if (!authorImageUrl) return {updated: 0};
@@ -205,7 +196,6 @@ export const add = mutation({
   },
   returns: v.id("comments"),
   handler: async (ctx, args) => {
-    await requireAdmissionOpen(ctx);
     const identity = await requireCommentIdentity(ctx);
     const owner = identity.tokenIdentifier;
     const pathname = canonicalPathname(args.pathname);
@@ -238,7 +228,6 @@ export const add = mutation({
 export const remove = mutation({
   args: {id: v.id("comments")}, returns: v.null(),
   handler: async (ctx, args) => {
-    await requireAdmissionOpen(ctx);
     const identity = await requireCommentIdentity(ctx);
     const owner = identity.tokenIdentifier;
     const row = await ctx.db.get("comments", args.id);

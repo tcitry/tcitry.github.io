@@ -2,15 +2,15 @@ import {useEffect, useId, useRef, useState, type SubmitEvent} from 'react';
 import {useAuth, useSession, useUser} from '@clerk/react';
 import {Button, Card, Tooltip} from '@heroui/react';
 import {DropZone, useDropZonePickerContext} from '@heroui-pro/react';
-import {api, useSocialAuth, useMutation, usePaginatedQuery} from '../social/social-hooks';
+import {useConvexAuth, useMutation, usePaginatedQuery} from 'convex/react';
+import {api} from '../../../convex/_generated/api';
 import type {Id} from '../../../convex/_generated/dataModel';
 import {useRefreshConvexToken} from '../auth/convex-token-refresh';
 import CommentComposer, {type CommentComposerHandle} from './CommentComposer';
 import {COMMENT_BODY_MAX_LENGTH, isCommentBodyOverLimit} from './comment-markdown';
 import CommentContent, {type CommentItem} from './CommentContent';
 import {HeartIcon, ImageIcon} from './CommentIcons';
-import {commentImageLimit, commentImageTypes} from './attachment-shared';
-import {useAttachmentActions} from './attachment-hooks';
+import {commentImageLimit, commentImageTypes, uploadCommentImage} from './comment-image-upload';
 import CommentQueryLoading, {useCommentQueryRetry} from './CommentQueryLoading';
 import CommentUsernameForm from './CommentUsernameForm';
 import {
@@ -57,7 +57,7 @@ export default function CommentThread({pathname, title}: {pathname: string; titl
   const {getToken, sessionClaims, isLoaded, isSignedIn} = useAuth();
   const {session} = useSession();
   const {user, isLoaded: userLoaded} = useUser();
-  const {isAuthenticated} = useSocialAuth();
+  const {isAuthenticated} = useConvexAuth();
   const refreshConvexToken = useRefreshConvexToken();
   const listQuery = useCommentQueryRetry();
   const {results, status, loadMore} = usePaginatedQuery(api.comments.list, listQuery.skip ? 'skip' : {pathname}, {initialNumItems: 20});
@@ -65,7 +65,7 @@ export default function CommentThread({pathname, title}: {pathname: string; titl
   const add = useMutation(api.comments.add);
   const remove = useMutation(api.comments.remove);
   const setLike = useMutation(api.comments.setCommentLike);
-  const {discard, upload: uploadImage} = useAttachmentActions('comment');
+  const discard = useMutation(api.commentImages.discard);
   const syncMyAuthorImage = useMutation(api.comments.syncMyAuthorImage);
   const syncedAuthorImage = useRef(false);
   const syncingAuthorImage = useRef(false);
@@ -205,7 +205,7 @@ export default function CommentThread({pathname, title}: {pathname: string; titl
         if (image.imageId) {imageIds.push(image.imageId); continue;}
         setImages(current => current.map(item => item.key === image.key ? {...item, status: 'uploading'} : item));
         try {
-          const imageId = await uploadImage(image.file, image.key, controller.signal);
+          const imageId = await uploadCommentImage(image.file, getToken, {signal: controller.signal});
           if (!active.current) return;
           imageIds.push(imageId);
           setImages(current => current.map(item => item.key === image.key ? {...item, imageId, status: 'uploaded'} : item));

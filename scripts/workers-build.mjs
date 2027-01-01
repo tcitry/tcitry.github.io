@@ -14,7 +14,7 @@ async function main() {
   }
   const readerEnv = loadReaderEnvironment(root, process.env, 'production');
   const reader = readProductionReaderConfig(readerEnv);
-  if(reader.backend!=='cloudflare') assertProductionDeployKey(readerEnv, reader);
+  assertProductionDeployKey(readerEnv, reader);
   await runWorkersContentBuild({
     root,
     siteEnvironment,

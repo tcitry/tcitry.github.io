@@ -5,12 +5,11 @@ export type EmailCategory = "commentReply" | "likes" | "newComment" | "newslette
 
 export const EMAIL_THROTTLE_MS = 10 * 60 * 1000;
 export const DEFAULT_SITE_URL = "https://yindongliang.com";
-export const EMAIL_PRODUCTION_DEPLOYMENT = "https://hushed-mallard-700.convex.cloud";
 
 export function siteUrl() {
   // Match the production deployment guard used by IndexNow. Never put a
   // development unsubscribe token into a link to the live site.
-  if (env.CONVEX_CLOUD_URL === EMAIL_PRODUCTION_DEPLOYMENT) return DEFAULT_SITE_URL;
+  if (env.CONVEX_CLOUD_URL === "https://hushed-mallard-700.convex.cloud") return DEFAULT_SITE_URL;
   const value = env.SITE_URL?.trim();
   if (!value) return null;
   if (value === "http://127.0.0.1:4321") return value;

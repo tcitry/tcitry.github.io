@@ -1,9 +1,9 @@
 import {Button, Dropdown} from '@heroui/react';
-import type {ReadingListStatus} from './reading-list';
+import type {Doc} from '../../../convex/_generated/dataModel';
 import surface from '../demos/DemoSurface.module.css';
 import './reader.css';
 
-export type ReadingStatus = ReadingListStatus;
+export type ReadingStatus = Doc<'readingMarks'>['status'];
 export const readingLabels: Record<ReadingStatus, string> = {
   later: '稍后读', skimmed: '已粗读', read: '已细读', studied: '已精读',
 };

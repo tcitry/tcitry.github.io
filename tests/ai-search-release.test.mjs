@@ -148,15 +148,3 @@ test('production marker verification refuses redirects, previews and request fai
   await assert.rejects(assertPublishedCorpus(manifest, { fetchImpl: async () => new Response('{}', { status: 302 }) }), /available production/);
   await assert.rejects(assertPublishedCorpus({ ...manifest, environment: 'preview' }), /Only production/);
 });
-
-test('unified Worker entry seals AI Search corpus and requires route maps', async t => {
-  const context = await fixture(t);
-  await writeFile(path.join(context.root, 'wrangler.jsonc'), JSON.stringify({ name: 'unified-fixture', main: 'worker/unified.ts', assets: { directory: './dist' } }));
-  await assert.rejects(releaseCorpus(context.root, context.release), /route-redirects\.json/);
-  const releaseWithMaps = {
-    ...context.release,
-    assets: { ...context.release.assets, 'route-redirects.json': 'a'.repeat(64), 'route-retirements.json': 'b'.repeat(64) },
-  };
-  const sealed = await releaseCorpus(context.root, releaseWithMaps);
-  assert.deepEqual(sealed, context.release.aiSearch);
-});

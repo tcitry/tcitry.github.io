@@ -23,18 +23,6 @@ async function fixture(t, generation = 'a') {
 const deferred = () => {let resolve; const promise = new Promise(done => {resolve = done;}); return {promise, resolve};};
 async function noScratch(generated) {assert.deepEqual((await readdir(generated)).filter(name => name.startsWith('preview-build-')), [], 'Finished or rejected builds remove their staging directory');}
 
-test('a Cloudflare preview cannot seal chunks retained from a failed build', async t => {
-  const {root,dist}=await fixture(t);
-  await put(dist,'blog-release.json',JSON.stringify({backend:'cloudflare',environment:'preview'}));
-  const before=process.env.BLOG_BACKEND;
-  t.after(()=>{ if(before===undefined) delete process.env.BLOG_BACKEND; else process.env.BLOG_BACKEND=before; });
-  process.env.BLOG_BACKEND='cloudflare';
-  const result=await buildSite({root,build:output=>render(output,'b'),finalize:async()=>{}});
-  assert.equal(result.retained,0);
-  assert.equal(await exists(path.join(dist,'_astro',asset('a'))),false);
-  assert.equal(await exists(path.join(dist,'_astro',asset('b'))),true);
-});
-
 test('preview keeps the complete served site available throughout build and finalization', async t => {
   const {root, dist, generated, manifest} = await fixture(t);
   const enteredBuild = deferred(), finishBuild = deferred(), enteredFinalize = deferred(), finishFinalize = deferred();

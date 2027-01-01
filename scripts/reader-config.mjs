@@ -13,19 +13,6 @@ const previewSourceNames = {
   CONVEX_DEPLOY_KEY: 'PREVIEW_CONVEX_DEPLOY_KEY',
 };
 
-export function cloudflareReader(env=process.env) {
-  assert.ok(env.BLOG_BACKEND===undefined || ['legacy','cloudflare'].includes(env.BLOG_BACKEND),
-    'Unknown BLOG_BACKEND selection');
-  return env.BLOG_BACKEND==='cloudflare';
-}
-
-// Production credentials must never reach preview children, npm lifecycle
-// scripts, or frontend compilation. Keep the deploy key in the parent only.
-export function releaseEnvironment(env) {
-  return Object.fromEntries(Object.entries(env).filter(([key])=>
-    !/(?:^|_)(?:CONVEX|INDEXNOW|CLERK_SECRET|CLERK_JWT|BLOG_BACKEND_WORKER|BLOG_BACKEND_D1_ID|BLOG_BACKEND_SCRIPT_TAG|BLOG_ALLOW_DOMAIN_TAKEOVER)(?:_|$)/i.test(key)));
-}
-
 function wranglerPublicVars(root) {
   let config;
   try { config = JSON.parse(readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8')); }
@@ -38,14 +25,11 @@ function wranglerPublicVars(root) {
 // examples use literal values so configuration never depends on shell expansion.
 // Production mode also reads wrangler.jsonc vars as the committed public defaults.
 export function loadReaderEnvironment(root, env = process.env, mode = 'production') {
-  if(cloudflareReader(env)) return releaseEnvironment(env);
   const loaded = mode === 'production' ? wranglerPublicVars(root) : {};
   for (const file of ['.env', '.env.local', `.env.${mode}`, `.env.${mode}.local`]) {
     try { Object.assign(loaded, parseEnv(readFileSync(path.join(root, file), 'utf8'))); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
-  // The release path must be selected explicitly by the invoking process.
-  delete loaded.BLOG_BACKEND;
   return { ...loaded, ...env };
 }
 
@@ -54,8 +38,6 @@ export function readProductionReaderConfig(env) {
   assert.ok(typeof key === 'string' && /^pk_live_[A-Za-z0-9+/_=-]+$/.test(key),
     'Set PUBLIC_CLERK_PUBLISHABLE_KEY to the Clerk production pk_live key; development keys cannot be published.');
   const clerkIssuerDomain = clerkIssuerFromPublishableKey(key, { production: true });
-  if(cloudflareReader(env)) return {backend:'cloudflare',clerkPublishableKey:key,
-    clerkIssuerDomain,aiSearchUrl:readProductionSearchURL(env)};
   const rawUrl = env.PUBLIC_CONVEX_URL;
   assert.ok(typeof rawUrl === 'string' && /^https:\/\/[a-z0-9]+(?:-[a-z0-9]+)*\.convex\.cloud\/?$/.test(rawUrl),
     'Set PUBLIC_CONVEX_URL to the production Convex HTTPS deployment URL (*.convex.cloud).');
@@ -92,7 +74,7 @@ export function assertConvexSearchURL(value, config) {
 }
 
 export function withoutReaderSecrets(env) {
-  return Object.fromEntries(Object.entries(env).filter(([name]) => !/^(?:CONVEX_|CLERK_|INDEXNOW_|PREVIEW_)/.test(name)));
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('CONVEX_') && !name.startsWith('CLERK_')));
 }
 
 function clerkIssuerFromPublishableKey(key, { production }) {
@@ -116,9 +98,8 @@ function clerkIssuerFromPublishableKey(key, { production }) {
 }
 
 export function mapPreviewReaderSources(env = process.env) {
-  const mapped = cloudflareReader(env) ? {BLOG_BACKEND:'cloudflare'} : {};
+  const mapped = {};
   for (const [target, source] of Object.entries(previewSourceNames)) {
-    if(mapped.BLOG_BACKEND && target.includes('CONVEX')) continue;
     const value = env[source];
     assert.ok(typeof value === 'string' && value.trim() && !/[\r\n\0]/.test(value),
       `Set ${source} before starting a Workers Builds preview.`);
@@ -134,8 +115,6 @@ export function readPreviewReaderConfig(env) {
   assert.ok(!/^pk_live_/.test(env.PUBLIC_CLERK_PUBLISHABLE_KEY ?? ''),
     'Preview builds cannot use a production Clerk publishable key.');
   const clerkIssuerDomain = clerkIssuerFromPublishableKey(key, { production: false });
-  if(cloudflareReader(env)) return {backend:'cloudflare',clerkPublishableKey:key,
-    clerkIssuerDomain,aiSearchUrl:readPreviewSearchURL(env)};
   const rawUrl = env.PUBLIC_CONVEX_URL;
   assert.ok(typeof rawUrl === 'string' && /^https:\/\/[a-z0-9]+(?:-[a-z0-9]+)*\.convex\.cloud\/?$/.test(rawUrl),
     'PREVIEW_PUBLIC_CONVEX_URL must be the shared staging Convex HTTPS deployment URL (*.convex.cloud).');
@@ -168,18 +147,12 @@ export function assertPreviewDeployKey(env, config = readPreviewReaderConfig(env
 export function assertPreviewReaderSources(env = process.env) {
   const mapped = mapPreviewReaderSources(env);
   const reader = readPreviewReaderConfig(mapped);
-  if(!cloudflareReader(mapped)) assertPreviewDeployKey(mapped, reader);
+  assertPreviewDeployKey({ ...mapped, CONVEX_DEPLOY_KEY: mapped.CONVEX_DEPLOY_KEY }, reader);
   return { mapped, reader };
 }
 
 /** Remove shared Workers Builds production reader values and deploy credentials from preview child env. */
 export function stripAmbientProductionEnv(env, root) {
-  if(cloudflareReader(env)) {
-    const clean=releaseEnvironment(env);
-    for(const key of Object.keys(clean))
-      if(/^(?:CLERK_|PUBLIC_CLERK_|AI_SEARCH_|SENTRY_|PUBLIC_SENTRY_|CLOUDFLARE_|CF_)/.test(key)) delete clean[key];
-    return clean;
-  }
   const stripped = { ...env };
   const wrangler = root ? wranglerPublicVars(root) : {};
   for (const name of ['CONVEX_DEPLOY_KEY', 'CONVEX_DEPLOYMENT', 'AI_SEARCH_PUBLIC_URL']) delete stripped[name];

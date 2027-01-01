@@ -1,5 +1,7 @@
 import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react';
-import {api, ChatError, normalizeAskText, useMutation, usePaginatedQuery, useQuery, useUIMessages, type Id, type UIMessage} from './chat-hooks';
+import {useMutation, usePaginatedQuery, useQuery} from 'convex/react';
+import {useUIMessages, type UIMessage} from '@convex-dev/agent/react';
+import {ConvexError} from 'convex/values';
 import {ClockArrowRotateLeft, Ellipsis, Plus, Xmark} from '@gravity-ui/icons';
 import {AlertDialog, Button, Dropdown, ListBox, Popover, Tooltip} from '@heroui/react';
 import {ChatConversation} from '@heroui-pro/react/chat-conversation';
@@ -9,6 +11,9 @@ import {ChatMessageActions} from '@heroui-pro/react/chat-message-actions';
 import {Markdown} from '@heroui-pro/react/markdown';
 import {PromptInput} from '@heroui-pro/react/prompt-input';
 import {PromptSuggestion} from '@heroui-pro/react/prompt-suggestion';
+import {api} from '../../../convex/_generated/api';
+import type {Id} from '../../../convex/_generated/dataModel';
+import {normalizeAskText} from '../../../convex/assistantQuote';
 import {deriveFollowUpSuggestions} from '../../lib/chat-follow-ups';
 import {armCopySuccess, formatAnswerFinishedAt, releaseCopySuccess, type CopyTimer} from './answer-finished-at';
 import {CitationSourcesFooter, injectCitationLinks, type ChatCitationSource, useCitationMarkdownComponents} from './citations';
@@ -44,7 +49,7 @@ function Welcome({onSuggestion, isDisabled}: {onSuggestion: (prompt: string) => 
 }
 
 function errorMessage(error: unknown) {
-  if (error instanceof ChatError && error.data && typeof error.data === 'object' && 'message' in error.data && typeof error.data.message === 'string') return error.data.message;
+  if (error instanceof ConvexError && error.data && typeof error.data === 'object' && 'message' in error.data && typeof error.data.message === 'string') return error.data.message;
   return '暂时无法完成操作，请稍后重试。';
 }
 
@@ -156,7 +161,7 @@ function Transcript({conversationId, threadId, expectEmpty, onHasMessages, onSug
   onHasMessages: (value: boolean) => void; onSuggestion: (prompt: string) => void; onRegenerate: (prompt: string, quote?: string) => void;
   busy: boolean; suggestionsDisabled: boolean;
 }) {
-  const messages = useUIMessages(api.assistant.listThreadMessages, {threadId, conversationId}, {initialNumItems: 20, stream: true});
+  const messages = useUIMessages(api.assistant.listThreadMessages, {threadId}, {initialNumItems: 20, stream: true});
   const turns = useMemo(() => {
     const groups = new Map<number, RenderMessage[]>();
     for (const message of messages.results) groups.set(message.order, [...(groups.get(message.order) ?? []), message]);
@@ -212,11 +217,8 @@ export default function AgentChat({onReady, requestedPrompt, onPromptConsumed}: 
   const busy = Boolean(conversation?.activeRun);
   useEffect(() => { onReady?.(); }, [onReady]);
   useEffect(() => {
-    if (conversation === null) {
-      setSelected(conversations.results.find(item => item.id !== currentId)?.id ?? null);
-      setHasMessages(false); setValue(''); setQuote(''); retry.current = null;
-    } else if (!deleting && !selected && conversations.results[0]) setSelected(conversations.results[0].id);
-  }, [selected, conversations.results, deleting, conversation, currentId]);
+    if (!selected && conversations.results[0]) setSelected(conversations.results[0].id);
+  }, [selected, conversations.results]);
   useEffect(() => {
     if (conversation && awaitingConversation.current === currentId) awaitingConversation.current = null;
   }, [conversation, currentId]);

@@ -15,14 +15,13 @@ import { canonicalizeOutputLinks, publicHtmlRoutes } from './canonical-links.mjs
 import { injectContext7Ask } from '../src/lib/context7-ask.mjs';
 import { agentMarkdownDocuments } from './lib/agent-markdown.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
-const cloudflare = process.env.BLOG_BACKEND === 'cloudflare';
 const output = await previewBuildOutput(root, process.env.BLOG_PREVIEW_OUTPUT_DIR, process.env.PUBLIC_SITE_ENV);
 // Preserve Astro's snapshot of the configuration actually compiled into JS.
 // Finalization can validate that snapshot, but must never recreate it from env.
 await rm(path.join(root, '.generated/release.json'), { force: true });
 await rm(path.join(root, '.generated/deployment.json'), { force: true });
 if (process.env.PUBLIC_SITE_ENV === 'production') await assertBuiltReaderConfig(root);
-else if (!cloudflare) await rm(path.join(root, '.generated/reader-build.json'), { force: true });
+else await rm(path.join(root, '.generated/reader-build.json'), { force: true });
 const content = JSON.parse(await readFile(path.join(root, '.generated/content.json'), 'utf8'));
 const routes = JSON.parse(await readFile(path.join(root, '.generated/routes.json'), 'utf8'));
 const escape = value => String(value).replace(/[<>&"']/g, char => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' })[char]);
@@ -101,9 +100,6 @@ const redirects = Object.keys(workerRules).length;
 const canonicalLinks = await canonicalizeOutputLinks(output, publicRoutes, workerRules);
 await writeFile(path.join(root, '.generated/build-summary.json'), JSON.stringify({ routes: routes.length, feeds: feedCount, redirects, staticRedirects: staticRules.length, canonicalLinks, preservedAliases, skippedCanonical, generatedAt: new Date().toISOString() }, null, 2));
 const corpus = JSON.parse(await readFile(path.join(root, '.generated/ai-search/manifest.json'), 'utf8'));
-if (corpus.revision.backend !== (cloudflare ? 'cloudflare' : undefined)) {
-  throw new Error('AI Search export and site build used different backends. Run prepare:content again.');
-}
 await put('/blog-release.json', JSON.stringify({ version: 1, routeHistoryVersion: 1, ...corpus.revision, corpusHash: corpus.corpusHash, environment: corpus.environment }) + '\n');
 if (process.env.PUBLIC_SITE_ENV === 'production') await assertBuiltReaderConfig(root);
 await injectContext7AskPages(output);

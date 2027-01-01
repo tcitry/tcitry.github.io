@@ -1,7 +1,5 @@
 # Workers Builds 预览部署
 
-下文记录切换前的默认路径。选择 `BLOG_BACKEND=cloudflare` 时，请按 [Cloudflare 发布路径与发布冻结](cloudflare-publication.md) 配置独立后端、预览、封存和内容补跑。
-
 非 `main` 分支的 push 和 pull request 可以通过 Cloudflare Workers Builds 生成 **Version URL** 预览。预览 Worker 不承接生产流量，前端连接 **共享 staging Convex** 与 **Clerk development（`pk_test_`）**，且 **不会** 同步 AI Search 索引或写入生产 Convex（`hushed-mallard-700`）。
 
 ## 命令
@@ -99,44 +97,3 @@ Workers Builds 通过 `WORKERS_CI_BRANCH` 识别分支（见 [Cloudflare 文档]
 1. 向非 `main` 分支 push，确认 Workers Builds 使用 `build:preview` / `deploy:preview` 成功。
 2. 打开 PR 评论中的 preview URL，确认页面为 noindex，Clerk 登录走 development，Convex 数据写入 staging。
 3. 确认未触发 AI Search 文章同步，生产站点与 `hushed-mallard-700` 无变化。
-
-## 统一单 Worker 预览交接与实测结果（DEV-3181 → DEV-3177）
-
-包含 Durable Object 类（`ChatSession` / `RealtimeRoom`）的合并包 `worker/unified.ts` **不支持** `wrangler versions upload --preview-alias` 生成 Version URL。切换至统一单 Worker 预览时，请使用 `BLOG_WORKER_TOPOLOGY=unified` 与以下配置：
-
-| 变量 | 说明 |
-| --- | --- |
-| `BLOG_WORKER_TOPOLOGY` | 设为 `unified` |
-| `PREVIEW_DEPLOY_STRATEGY` | `isolated-worker`（**当前唯一已验证可用策略**，部署到隔离测试 Worker `https://<worker>.<subdomain>.workers.dev`）；`cloudflare-preview` 在 Wrangler `4.155.0` open beta 下需额外 `"previews"` 配置块，且提示 Queue consumers 与 Durable Objects 存在限制/遗漏，暂不用于合并包 |
-| `PREVIEW_LOCK_BRANCH` | 推荐设为当前预览分支名；设置后拒绝其他分支覆盖同一隔离预览 Worker（已实测反例 exit `1`） |
-| `PREVIEW_BLOG_BACKEND_WORKER` | 隔离预览 Worker 名称（以 `-preview` 结尾，不得与生产相同），当前为 `tcitry-blog-backend-preview` |
-| `PREVIEW_BLOG_BACKEND_D1_ID` | 隔离测试 D1 UUID（不得与生产相同） |
-| `PREVIEW_BLOG_BACKEND_SCRIPT_TAG` | 可选；锁定目标预览脚本 tag |
-| `PREVIEW_CLOUDFLARE_ACCOUNT_ID` / `PREVIEW_CLOUDFLARE_API_TOKEN` | 仅授权预览资源的独立部署凭据 |
-| `PREVIEW_WORKERS_SUBDOMAIN` | `workers.dev` 子域标签 |
-| `PREVIEW_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk development `pk_test_` key |
-| `PREVIEW_AI_SEARCH_PUBLIC_URL` | 公开只读搜索端点 |
-
-非生产 Workers Builds 触发器所需密钥（与生产隔离，不在 Git 提交真实值）：
-
-- `BLOG_READ_TOKEN`：读取私有 `Blog` 内容仓
-- `HEROUI_AUTH_TOKEN`：安装私有依赖 `@heroui-pro/react`
-- `PREVIEW_CLOUDFLARE_API_TOKEN`：仅授权隔离预览 Worker / D1 / R2 / Queues 的部署令牌
-
-规范 URL 与来源校验规则：
-- 隔离预览的规范 origin 固定为 `https://<PREVIEW_BLOG_BACKEND_WORKER>.<PREVIEW_WORKERS_SUBDOMAIN>.workers.dev`（当前为 `https://tcitry-blog-backend-preview.iuv.workers.dev`）。
-- `worker/lib/identity.ts`、`worker/lib/site-router.ts`、`scripts/lib/cloudflare-target.mjs` 与 `scripts/lib/cloudflare-publish.mjs` 统一使用 `matchesSiteOrigin(stage, configuredOrigin, requestOrigin)` 校验 `SITE_ORIGIN` / `BLOG_SITE_ORIGIN` / JWT `azp`；缺少 `azp`、`azp` 指向其他域名、伪造 `Origin` 或 `sec-fetch-site: cross-site` 均被拒绝。
-- 旧占位 Worker `tcitry-blog-preview` 保留至 `DEV-3184` 统一退役，本阶段不删除。
-
-边界约束：
-- 合并预览配置不包含 `services`（无 `BACKEND`）、不包含 `ai_search` 绑定、不包含生产 `triggers.crons`、不调用 IndexNow、不写入 R2 `references.json`、不同步 AI Search 语料。
-- `deploy:preview` 上传后使用剥离 Cloudflare 凭据的环境运行 `scripts/verify-deployment.mjs --env preview --origin <preview-origin>`，校验 `noindex` 与 `/blog-release.json` 版本一致。
-
-### DEV-3177 实测记录（2026-12-31，UTC）
-
-- 分支：`feat/dev-3177-single-worker-preview`（内容提交 `c7526fbef`，1,459 页）。
-- 策略：`PREVIEW_DEPLOY_STRATEGY=isolated-worker`（`wrangler preview` open beta 因缺少 `"previews"` 块及 DO/Queue 限制被拒绝）。
-- 分支锁反例：`PREVIEW_LOCK_BRANCH=feat/other-branch` 退出码 `1`，拒绝覆盖。
-- 路由与静态验收：`verify-deployment.mjs --env preview` 全部通过（28/28 页面、7/7 feeds/sitemap、40/40 sitemap URL、480/480 重定向、2/2 退役 URL、56/56 资源/搜索、noindex 与 404）；`/api/v1/health` 返回 `200` 与 `x-backend-compat: prod-v2`；`/indexnow-pages.json`、`POST /indexnow/release`、`/api/chat`、`/api/internal/retrieve`、`/agents/anything` 均返回 `404`。
-- 身份与隔离读写验收：Clerk dev JWT 含精确 `azp` 匹配预览 origin，无 `azp` 的后端会话 JWT 被拒（`401`），伪造 `Origin` / `cross-site` 被拒（`404`）；`/api/v1/me/membership` 与 `/api/v1/me/consultation-role` 返回 `200`；预览 D1 收藏增查删、预览 R2 附件上传/读取/废弃（删后 `404`）、预览 DO `ChatSession` 增查列删（删后 `404`）全部通过，临时会话已吊销。
-- 生产零影响复核：`yindongliang.com/blog-release.json`、生产 D1（`bookmarks: 0`、`chats: 14`、`outbox: 0`、`attachment_uploads: 0`）与生产 R2 附件桶（`0`）均未发生变化。

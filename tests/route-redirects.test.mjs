@@ -101,9 +101,9 @@ test('Worker leaves canonical, missing, malformed, inherited and non-read reques
 test('Worker entry redirects before ASSETS, preserves API 404s and forwards other requests', async () => {
   // Evaluate the actual entry with a fixture map, without requiring a full site
   // build just to run unit tests. TypeScript is already a direct dev dependency.
-  const source = await readFile(new URL('../worker/lib/site-router.ts', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../worker/index.ts', import.meta.url), 'utf8');
   const { workerRules } = generate([hit, grid]);
-  const entry = ts.transpileModule(source.replace(/^import .*;\n/gm, '').replace(/^export /gm, '') + '\nreturn { fetch: (req, env, ctx) => handleSiteRequest(req, env, ctx, { redirects, retirements, unified: false }) };', { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
+  const entry = ts.transpileModule(source.replace(/^import .*;\n/gm, ''), { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
   const origin = 'https://yindongliang.com';
   const key = 'a'.repeat(32);
   const verify = async (url, options) => {
@@ -113,7 +113,7 @@ test('Worker entry redirects before ASSETS, preserves API 404s and forwards othe
     if (options.body === 'c'.repeat(32)) return Response.redirect('https://example.com/', 302);
     return new Response(null, {status: options.body === key ? 204 : 404});
   };
-  const worker = Function('siteOrigin', 'fetch', 'redirects', 'retirements', 'routeRedirectResponse', 'routeRetirementResponse', 'withContext7AskLink', 'withAgentAsset', 'matchesSiteOrigin', 'emailSite', entry)(origin, verify, workerRules, { '/gone/': 410 }, routeRedirectResponse, routeRetirementResponse, withContext7AskLink, withAgentAsset, () => false, () => { throw Error('unexpected email'); });
+  const worker = Function('siteOrigin', 'fetch', 'redirects', 'retirements', 'routeRedirectResponse', 'routeRetirementResponse', 'withContext7AskLink', 'withAgentAsset', entry.replace('export default', 'return'))(origin, verify, workerRules, { '/gone/': 410 }, routeRedirectResponse, routeRetirementResponse, withContext7AskLink, withAgentAsset);
   const calls = [];
   const assetResponse = new Response('asset', { status: 200 });
   const env = { ASSETS: { async fetch(request) { calls.push(request); return assetResponse; } } };
@@ -144,21 +144,21 @@ test('Worker entry redirects before ASSETS, preserves API 404s and forwards othe
 
 test('canonical HTML and pure assets use asset-first routing, misses fall back to the Worker', async () => {
   const { assets } = JSON.parse(await readFile(new URL('../wrangler.jsonc', import.meta.url), 'utf8'));
-  assert.deepEqual(assets.run_worker_first, ['/api/*', '/*.md', '/_a7s/*', '/404/', '/email/unsubscribe', '/email/unsubscribe/']);
+  assert.deepEqual(assets.run_worker_first, ['/api/*', '/*.md', '/_a7s/*', '/404/']);
   assert.equal(assets.not_found_handling ?? 'none', 'none', 'Browser navigation misses must reach the Worker');
   assert.equal(assets.html_handling, 'force-trailing-slash');
 });
 
 test('rewritten crawler visits use the same canonical page and send one sanitized background event', async () => {
-  const source = await readFile(new URL('../worker/lib/site-router.ts', import.meta.url), 'utf8');
-  const entry = ts.transpileModule(source.replace(/^import .*;\n/gm, '').replace(/^export /gm, '') + '\nreturn { fetch: (req, env, ctx) => handleSiteRequest(req, env, ctx, { redirects, retirements, unified: false }) };', {compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText;
+  const source = await readFile(new URL('../worker/index.ts', import.meta.url), 'utf8');
+  const entry = ts.transpileModule(source.replace(/^import .*;\n/gm, ''), {compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText;
   const origin = 'https://yindongliang.com';
   const events = [], assets = [], background = [];
   const collect = async (url, options) => {
     events.push({url, options});
     return Response.json({accepted:1, dropped:0}, {status:202});
   };
-  const worker = Function('siteOrigin', 'fetch', 'redirects', 'retirements', 'routeRedirectResponse', 'routeRetirementResponse', 'withContext7AskLink', 'withAgentAsset', 'matchesSiteOrigin', 'emailSite', entry)(origin, collect, generate([hit]).workerRules, {}, routeRedirectResponse, routeRetirementResponse, withContext7AskLink, withAgentAsset, () => false, () => { throw Error('unexpected email'); });
+  const worker = Function('siteOrigin', 'fetch', 'redirects', 'retirements', 'routeRedirectResponse', 'routeRetirementResponse', 'withContext7AskLink', 'withAgentAsset', entry.replace('export default','return'))(origin, collect, generate([hit]).workerRules, {}, routeRedirectResponse, routeRetirementResponse, withContext7AskLink, withAgentAsset);
   const env = {A7S_SECRET_KEY:'fixture', ASSETS:{async fetch(request) {
     const url = new URL(request.url);
     assets.push(url.pathname + url.search);
@@ -188,8 +188,7 @@ test('rewritten crawler visits use the same canonical page and send one sanitize
   const missing = await fetchPage('/_a7s/missing/');
   assert.equal(missing.status, 404);
   assert.equal(await missing.text(), 'custom missing');
-  // The bundled email entry has its own crawler and privacy test.
-  for (const path of ['/api/missing', '/favicon.ico']) await fetchPage('/_a7s'+path);
+  for (const path of ['/email/unsubscribe/', '/api/missing', '/favicon.ico']) await fetchPage('/_a7s'+path);
   assert.equal((await fetchPage('/_a7s'+hit, 'GPTBot', {}, {ASSETS:env.ASSETS})).status, 200);
   assert.equal(events.length, 1);
   await fetchPage('/_a7s/', 'Mozilla/5.0', {'signature-agent':'"https://example.com"'});

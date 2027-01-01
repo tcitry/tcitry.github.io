@@ -1,6 +1,7 @@
 import {Component, useEffect, useRef, useState, type MouseEvent, type ReactNode} from 'react';
 import {Button} from '@heroui/react';
-import {api, useMutation, usePaginatedQuery} from '../social/social-hooks';
+import {useMutation, usePaginatedQuery} from 'convex/react';
+import {api} from '../../../convex/_generated/api';
 import type {Id} from '../../../convex/_generated/dataModel';
 import {AuthLoading} from '../auth/SignInPanel';
 import styles from './NotificationsPanel.module.css';
