@@ -354,9 +354,13 @@ test('all 6 fault injections and unconverged watermarks block release', async ()
 });
 
 test('age encryption seal and unseal round-trip rejects tampered ciphertext and wrong identity', async t => {
+  const env = { ...process.env, PATH: '/Users/yindongliang/go/bin:' + (process.env.PATH ?? '') };
+  if (spawnSync('age-keygen', ['--version'], { env }).error?.code === 'ENOENT') {
+    t.skip('age-keygen CLI not installed in this environment');
+    return;
+  }
   const dir = await mkdtemp(join(tmpdir(), 'cf-age-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const env = { ...process.env, PATH: '/Users/yindongliang/go/bin:' + (process.env.PATH ?? '') };
   const keyText = execFileSync('age-keygen', [], { env, encoding: 'utf8' });
   const identityLine = keyText.split('\n').find(l => l.startsWith('AGE-SECRET-KEY-'));
   const recipient = keyText.split('\n').find(l => l.startsWith('# public key: ')).slice('# public key: '.length).trim();
