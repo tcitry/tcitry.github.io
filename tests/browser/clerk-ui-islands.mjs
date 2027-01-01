@@ -6,7 +6,6 @@ import {chromium} from 'playwright';
 // Same-page One Tap + comments + assistant islands. Clerk is a local fixture so
 // Account Portal / clerk-js CDN are never contacted.
 const bundle = await build({
-  outfile: 'islands.js',
   entryPoints: [new URL('../fixtures/clerk-ui-islands.tsx', import.meta.url).pathname],
   bundle: true, platform: 'browser', format: 'esm', write: false, jsx: 'automatic',
   define: {
@@ -21,11 +20,7 @@ const bundle = await build({
       build.onResolve({filter: /^@clerk\/react$/}, () => ({path: 'clerk', namespace: 'clerk-ui-fixture'}));
       build.onResolve({filter: /^convex(\/.*)?$/}, () => ({path: 'convex', namespace: 'convex-ui-fixture'}));
       build.onLoad({filter: /.*/, namespace: 'convex-ui-fixture'}, () => ({contents: `
-        export function usePaginatedQuery() { throw Error('Unexpected legacy query'); }
         export function useQuery() { return undefined; }
-        export function useMutation() {
-          return async () => { throw new Error('Unexpected write in anonymous Clerk fixture'); };
-        }
         export function useConvexAuth() { return {isAuthenticated: false, isLoading: false}; }
         export function ConvexProviderWithClerk({children}) { return children; }
         export class ConvexReactClient { close() { return Promise.resolve(); } }
@@ -35,10 +30,6 @@ const bundle = await build({
       build.onLoad({filter: /.*/, namespace: 'clerk-ui-fixture'}, () => ({contents: `
         export function useAuth() { return {isLoaded: true, isSignedIn: false}; }
         export function useUser() { return {isLoaded: true, isSignedIn: false, user: null}; }
-        export function SignInButton({children}) { return children; }
-        export function ClerkLoaded({children}) { return children; }
-        export function ClerkLoading() { return null; }
-        export function ClerkFailed() { return null; }
         export function useClerk() { return {}; }
         export function ClerkProvider({children, Clerk}) {
           if (Clerk && (Clerk.components == null || Clerk.onComponentsReady == null)) {
@@ -57,7 +48,7 @@ const bundle = await build({
     },
   }],
 });
-const islands = bundle.outputFiles.find(file=>file.path.endsWith('/islands.js')).text;
+const islands = bundle.outputFiles[0].text;
 const boot = `window.__clerkProviders = 0;
 window.__clerkReused = false;
 window.__clerkPassed = [];

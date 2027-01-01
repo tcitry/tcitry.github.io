@@ -1,8 +1,9 @@
 import {useState} from 'react';
 import {Button} from '@heroui/react';
 import {Segment} from '@heroui-pro/react/segment';
-import {api, useMutation, usePaginatedQuery} from '../social/social-hooks';
+import {useMutation, usePaginatedQuery} from 'convex/react';
 import type {Id} from '../../../convex/_generated/dataModel';
+import {api} from '../../../convex/_generated/api';
 import {AuthLoading} from '../auth/SignInPanel';
 import {ConsultationInbox} from '../consultations/ConsultationsPanel';
 import {commentBodyExcerpt} from '../comments/comment-markdown';

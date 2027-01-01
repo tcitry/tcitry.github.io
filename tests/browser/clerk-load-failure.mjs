@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdir, readFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {build} from 'esbuild';
 import {chromium} from 'playwright';
@@ -56,9 +54,7 @@ try {
   await page.waitForTimeout(100);
   assert.deepEqual(errors, []);
   assert.deepEqual(await page.evaluate(() => window.__unhandled), []);
-  const screenshots = process.env.BLOG_SCREENSHOT_DIR ?? join(tmpdir(), 'blog-clerk-fixtures');
-  await mkdir(screenshots, {recursive: true});
-  await page.screenshot({path: join(screenshots, 'clerk-blocked.png')});
+  await page.screenshot({path: '/home/ubuntu/dev-133-clerk-blocked.png'});
   console.log(`Clerk blocked-request fixture: blocked=${blocked}; pageerror=0; uncancelled unhandledrejection=0; friendly fallback visible; page button usable. SDK touch rejection fixture cancelled.`);
 } finally {
   await browser?.close();

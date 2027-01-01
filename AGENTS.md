@@ -46,7 +46,6 @@
 - 普通 `build` 生成 noindex 本地预览，不得发布到生产域名。生产发布流程、变量位置和内容更新触发以 `docs/continuous-deployment.md` 为准。
 - 合并站点 PR 到 `main` 会触发生产发布。按变更范围完成登录与权限链路、检查、测试、生产构建、产物验证和脱敏后，通过 PR 提交；配置或验收缺失时在任务分支明确记录，不直接推送 `main`。
 - 生产发布使用独立检出、独立依赖和独立 `dist/`，固定已审查的内容提交。不得上传可能被并行任务改写的共享产物。
-- `DEV-3183` 正式切换前，普通 `main` 发布默认维持 `BLOG_WORKER_TOPOLOGY=split`（`wrangler.jsonc` 仍指向 `tcitry-blog` / `worker/index.ts`）；合并单 Worker 配置通过 `BLOG_WORKER_TOPOLOGY=unified` 显式启用，详见 `docs/cloudflare-publication.md`。
 - 修改主题或渲染后运行项目定义的 check、test、build 和 verify；生产变更使用对应 production 验证。公开主题 CI 成功不代表博客已部署。
 
 <!-- convex-ai-start -->

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
-import { siteOrigin } from '../src/lib/public-url.mjs';
 import { agentMarkdownDocuments, isAgentPublicPage, renderPageMarkdown } from '../scripts/lib/agent-markdown.mjs';
 import {
   context7AskPageIndexSentence,
@@ -185,9 +184,9 @@ test('Markdown responses are noindex, canonicalize to HTML, and missing Markdown
 });
 
 test('the worker serves Markdown headers without changing HTML Link injection', async () => {
-  const source = await readFile(new URL('../worker/lib/site-router.ts', import.meta.url), 'utf8');
-  const entry = ts.transpileModule(source.replace(/^import .*;\n/gm, '').replace(/^export /gm, '') + '\nreturn { fetch: (req, env, ctx) => handleSiteRequest(req, env, ctx, { redirects, retirements, unified: false }) };', { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
-  const worker = Function('siteOrigin', 'redirects', 'retirements', 'routeRedirectResponse', 'routeRetirementResponse', 'withContext7AskLink', 'withAgentAsset', 'matchesSiteOrigin', 'emailSite', entry)(siteOrigin, {}, {}, routeRedirectResponse, routeRetirementResponse, withContext7AskLink, withAgentAsset, () => false, () => { throw Error('unexpected email'); });
+  const source = await readFile(new URL('../worker/index.ts', import.meta.url), 'utf8');
+  const entry = ts.transpileModule(source.replace(/^import .*;\n/gm, ''), { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
+  const worker = Function('redirects', 'retirements', 'routeRedirectResponse', 'routeRetirementResponse', 'withContext7AskLink', 'withAgentAsset', entry.replace('export default', 'return'))({}, {}, routeRedirectResponse, routeRetirementResponse, withContext7AskLink, withAgentAsset);
   const env = { ASSETS: { async fetch(request) {
     const { pathname } = new URL(request.url);
     if (pathname === '/missing.md') return new Response('<html>missing</html>', { status: 404, headers: { 'content-type': 'text/html' } });

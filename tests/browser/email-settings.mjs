@@ -116,41 +116,8 @@ try {
 
   console.log('Email settings UI: native HeroUI switches render with track/thumb in the real assistant panel.');
   const linkPage = await context.newPage();
-  linkPage.setDefaultTimeout(8000);
   const fixtureUrl = new URL('/tests/fixtures/services-ui.html', base).href;
-  const openLink = query => linkPage.goto(fixtureUrl + '?view=unsubscribe&anonymous=true&' + query);
-  const writes = () => linkPage.evaluate(() => window.__services.getState().writes);
-  const optOut = name => linkPage.getByRole('button',{name,exact:true});
-  for (const query of ['token=test-reader&category=unknown','token=test-reader&category=',
-    'token=test-reader&category=likes&category=likes','token=test-reader&token=test-reader','token=missing']) {
-    await openLink(query);
-    await linkPage.getByRole('alert').filter({hasText:'退订链接无效或已过期。'}).waitFor();
-    assert.deepEqual(await writes(),[]);
-  }
-  await openLink('token=test-reader');
-  await optOut('退订全部').waitFor();
-  assert.equal(await linkPage.getByText(/^确认退订/).count(),0);
-  assert.deepEqual(await writes(),[]);
-  await optOut('退订全部').click();
-  await linkPage.getByText('已退订全部邮件通知。').waitFor();
-  assert.deepEqual((await writes()).map(write=>write.args),[{token:'test-reader',all:true}]);
-  for (const [key,label] of [['likes','点赞'],['newComment','新评论'],['newsletter','Newsletter']]) {
-    await openLink('token=test-reader&category='+key);
-    const button = optOut('确认退订「'+label+'」');
-    await button.waitFor();
-    assert.deepEqual(await writes(),[]);
-    await button.click();
-    await linkPage.getByText('已退订「'+label+'」邮件。').waitFor();
-    assert.deepEqual((await writes()).map(write=>write.args),[{token:'test-reader',category:key}]);
-  }
-  await openLink('token=test-reader&category=commentReply');
-  await optOut('确认退订「评论回复」').waitFor();
-  await linkPage.evaluate(() => window.__services.setEmailPreferences('fixture-a',{enabled:true,commentReply:true}));
-  await linkPage.locator('[data-slot="switch"][data-selected="true"]').filter({hasText: '评论回复'}).waitFor();
-  assert.equal(new URL(linkPage.url()).search,'');
-  assert.deepEqual(await writes(),[],'GET and reactive reads must not change subscriptions');
-  assert.deepEqual(await linkPage.evaluate(()=>window.__services.getState().clientLifecycle),[], 'No Clerk login on the token page');
-  await optOut('确认退订「评论回复」').click();
+  await linkPage.goto(fixtureUrl + '?view=unsubscribe&anonymous=true&token=test-reader&category=commentReply');
   await linkPage.getByText('已退订「评论回复」邮件。', {exact: true}).waitFor();
   await linkPage.evaluate(() => window.__services.setEmailPreferences('fixture-a', {enabled: true, commentReply: true}));
   await linkPage.locator('[data-slot="switch"][data-selected="true"]').filter({hasText: '评论回复'}).waitFor();

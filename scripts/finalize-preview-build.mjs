@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveWorkersBranch } from './ci-branch.mjs';
 import { createPreviewProcessEnv, readPreviewReaderConfig, stripCloudflareCredentials } from './reader-config.mjs';
-import { assetHashes, cleanCommit, releaseInputs } from './release-manifest.mjs';
+import { cleanCommit } from './release-manifest.mjs';
 import { run } from './theme-package.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -25,17 +25,7 @@ try {
     readFile(path.join(root, 'dist/blog-release.json'), 'utf8').then(JSON.parse),
   ]);
   assert.equal(process.env.BLOG_CONTENT_COMMIT, release.contentCommit, 'Preview content commit does not match the built release marker');
-  let seal={};
-  if(reader.backend==='cloudflare') {
-    assert.equal(release.backend,'cloudflare');
-    assert.equal(release.siteCommit,siteCommit);
-    assert.equal(release.environment,'preview');
-    assert.equal(await cleanCommit(path.resolve(process.env.BLOG_DIR)),release.contentCommit);
-    assert.deepEqual(JSON.parse(await readFile(path.join(root,'.generated/reader-build.json'),'utf8')),reader);
-    seal={...await releaseInputs(root),assets:await assetHashes(path.join(root,'dist'))};
-  }
   await writeFile(output, JSON.stringify({
-    ...seal,
     version: 1,
     environment: 'preview',
     branch: resolveWorkersBranch(),

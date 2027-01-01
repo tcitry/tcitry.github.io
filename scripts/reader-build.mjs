@@ -17,7 +17,7 @@ export function readerBuildIntegration({ root, production, readerConfig }) {
         await rm(path.join(generated, 'reader-build.json'), { force: true });
       },
       'astro:build:done': async () => {
-        if (!production && captured.backend!=='cloudflare') return;
+        if (!production) return;
         await mkdir(generated, { recursive: true });
         await writeFile(path.join(generated, 'reader-build.json'), JSON.stringify(captured, null, 2) + '\n');
       },

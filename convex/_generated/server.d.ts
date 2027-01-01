@@ -42,10 +42,7 @@ type Env = {
   readonly CLOUDFLARE_EMAIL_ENABLED: string | undefined;
   readonly CLOUDFLARE_EMAIL_FROM: string | undefined;
   readonly CONSULTATION_ADMIN_TOKEN_IDENTIFIER: string | undefined;
-  readonly EMAIL_UNSUBSCRIBE_TARGET: string | undefined;
   readonly INDEXNOW_RELEASE_SECRET: string | undefined;
-  readonly MIGRATION_SOURCE_READS_DISABLED: string | undefined;
-  readonly MIGRATION_WRITE_MODE: string | undefined;
   readonly SITE_URL: string | undefined;
 };
 

@@ -1,7 +1,11 @@
-import {ReaderSession} from './reader-hooks-panels';
-import {api, useReaderAuth, useReaderIdentity, useReaderClerk, useReaderQuery, useReaderMutation, useReaderStorage, type AnnotationId} from './reader-hooks';
 import {useEffect, useRef} from 'react';
+import {useAuth, useClerk} from '@clerk/react';
+import {useConvexAuth, useMutation, useQuery} from 'convex/react';
+import {ConvexProviderWithClerk} from 'convex/react-clerk';
+import {api} from '../../../convex/_generated/api';
+import type {Id} from '../../../convex/_generated/dataModel';
 import {openClerkSignIn} from '../auth/clerk-signin';
+import useSessionConvexClient from '../auth/useSessionConvexClient';
 import {
   clearAnnotationDraft,
   drainAnnotationSaves,
@@ -19,10 +23,14 @@ function announce(message: string) {
   if (status) status.textContent = message;
 }
 
+function storage() {
+  try { return window.sessionStorage; }
+  catch { return null; }
+}
+
 function AnnotationIntent() {
-  const {isLoaded, isSignedIn} = useReaderIdentity();
-  const clerk = useReaderClerk();
-  const session = useReaderStorage();
+  const {isLoaded, isSignedIn} = useAuth();
+  const clerk = useClerk();
   const signedIn = Boolean(isLoaded && isSignedIn);
   const signedInRef = useRef(signedIn);
   const loadedRef = useRef(isLoaded);
@@ -33,6 +41,7 @@ function AnnotationIntent() {
     const onAction = (event: Event) => {
       const draft = parseAnnotationDraft(event instanceof CustomEvent ? event.detail : null);
       if (!draft) return;
+      const session = storage();
       if (!loadedRef.current || !signedInRef.current) {
         if (session) saveAnnotationDraft(session, {...draft, fresh: true});
         if (loadedRef.current && !signedInRef.current) {
@@ -52,10 +61,11 @@ function AnnotationIntent() {
     };
     document.addEventListener('blog:text-annotation', onAction);
     return () => document.removeEventListener('blog:text-annotation', onAction);
-  }, [clerk, session]);
+  }, [clerk]);
 
   useEffect(() => {
     if (!signedIn) return;
+    const session = storage();
     if (!session) return;
     const draft = readAnnotationDraft(session);
     if (draft?.type === 'note' && draft.fresh) {
@@ -66,33 +76,32 @@ function AnnotationIntent() {
     }
     const mark = takeStoredMark(session);
     if (mark) enqueueAnnotationSave(mark);
-  }, [signedIn, session]);
+  }, [signedIn]);
 
   return null;
 }
 
 function AnnotationPainter({pathname}: {pathname: string}) {
-  const {isAuthenticated} = useReaderAuth();
-  const {data: marks, failed} = useReaderQuery(api.reader.listPageTextAnnotations, isAuthenticated ? {pathname} : 'skip');
+  const {isAuthenticated} = useConvexAuth();
+  const marks = useQuery(api.reader.listPageTextAnnotations, isAuthenticated ? {pathname} : 'skip');
   useEffect(() => {
-    if (failed) announce('高亮暂时无法读取，请稍后重试。');
     const root = articleContentRoot();
     if (!root || !marks) return undefined;
     const release = paintAnnotations(root, marks);
     const hash = window.location.hash;
     if (hash.startsWith('#annotation-')) focusAnnotation(decodeURIComponent(hash.slice('#annotation-'.length)));
     return release;
-  }, [marks, pathname, failed]);
+  }, [marks, pathname]);
   return null;
 }
 
 function AnnotationRemover() {
-  const remove = useReaderMutation(api.reader.deleteTextAnnotation);
+  const remove = useMutation(api.reader.deleteTextAnnotation);
   useEffect(() => {
     const onClear = (event: Event) => {
       const id = event instanceof CustomEvent ? event.detail?.id : undefined;
       if (typeof id !== 'string' || !id) return;
-      void remove({id: id as AnnotationId})
+      void remove({id: id as Id<'textAnnotations'>})
         .then(() => announce('已取消高亮'))
         .catch(() => announce('未能取消高亮，请稍后重试。'));
     };
@@ -103,9 +112,8 @@ function AnnotationRemover() {
 }
 
 function AnnotationWriter() {
-  const session = useReaderStorage();
-  const {isAuthenticated} = useReaderAuth();
-  const create = useReaderMutation(api.reader.createTextAnnotation);
+  const {isAuthenticated} = useConvexAuth();
+  const create = useMutation(api.reader.createTextAnnotation);
   const createRef = useRef(create);
   createRef.current = create;
 
@@ -123,7 +131,10 @@ function AnnotationWriter() {
           if (!batch.length) break;
           for (let index = 0; index < batch.length; index++) {
             const draft = batch[index];
-            if (stopped) return;
+            if (stopped) {
+              batch.slice(index).forEach(enqueueAnnotationSave);
+              break;
+            }
             try {
               await createRef.current({
                 pathname: draft.pathname,
@@ -133,14 +144,14 @@ function AnnotationWriter() {
                 prefix: draft.prefix,
                 suffix: draft.suffix,
               });
-              if (stopped) return;
+              const session = storage();
               const stored = session ? readAnnotationDraft(session) : null;
               if (session && stored && stored.type === draft.type && stored.pathname === draft.pathname && stored.quote === draft.quote) {
                 clearAnnotationDraft(session);
               }
               announce('已高亮');
             } catch {
-              if (!stopped) announce('未能保存，请稍后重试。');
+              announce('未能保存，请稍后重试。');
             }
           }
         }
@@ -158,21 +169,27 @@ function AnnotationWriter() {
       stopped = true;
       unsubscribe();
     };
-  }, [isAuthenticated, session]);
+  }, [isAuthenticated]);
   return null;
 }
 
+function AnnotationSession({url, pathname}: {url: string; pathname: string}) {
+  const client = useSessionConvexClient(url);
+  return <ConvexProviderWithClerk client={client} useAuth={useAuth}>
+    {pathname ? <AnnotationPainter pathname={pathname} /> : null}
+    <AnnotationRemover />
+    <AnnotationWriter />
+  </ConvexProviderWithClerk>;
+}
+
 export default function ReaderAnnotations({launcher}: {launcher: HTMLElement}) {
+  const url = import.meta.env.PUBLIC_CONVEX_URL ?? '';
   const pathname = launcher.closest<HTMLElement>('[data-blog-chat-widget]')?.dataset.readerPathname ?? '';
-  const {isLoaded, isSignedIn, userId, sessionId} = useReaderIdentity();
+  const {isLoaded, isSignedIn, userId, sessionId} = useAuth();
   return <>
     <AnnotationIntent />
-    {isLoaded && isSignedIn
-      ? <ReaderSession key={`${userId ?? ''}:${sessionId ?? ''}`}>
-        {pathname ? <AnnotationPainter pathname={pathname} /> : null}
-        <AnnotationRemover />
-        <AnnotationWriter />
-      </ReaderSession>
+    {url && isLoaded && isSignedIn
+      ? <AnnotationSession key={`${userId ?? ''}:${sessionId ?? ''}`} url={url} pathname={pathname} />
       : null}
   </>;
 }

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
-import { siteOrigin } from '../src/lib/public-url.mjs';
 import {
   CONTEXT7_ASK_ENDPOINT,
   CONTEXT7_ASK_SITE_KEY,
@@ -105,9 +104,9 @@ test('HTML responses append the search Link header and keep existing Link values
 });
 
 test('the worker forwards assets and appends Link only on HTML page responses', async () => {
-  const source = await readFile(new URL('../worker/lib/site-router.ts', import.meta.url), 'utf8');
-  const entry = ts.transpileModule(source.replace(/^import .*;\n/gm, '').replace(/^export /gm, '') + '\nreturn { fetch: (req, env, ctx) => handleSiteRequest(req, env, ctx, { redirects, retirements, unified: false }) };', { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
-  const worker = Function('siteOrigin', 'redirects', 'retirements', 'routeRedirectResponse', 'routeRetirementResponse', 'withContext7AskLink', 'withAgentAsset', 'matchesSiteOrigin', 'emailSite', entry)(siteOrigin, {}, {}, routeRedirectResponse, routeRetirementResponse, withContext7AskLink, withAgentAsset, () => false, () => { throw Error('unexpected email'); });
+  const source = await readFile(new URL('../worker/index.ts', import.meta.url), 'utf8');
+  const entry = ts.transpileModule(source.replace(/^import .*;\n/gm, ''), { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
+  const worker = Function('redirects', 'retirements', 'routeRedirectResponse', 'routeRetirementResponse', 'withContext7AskLink', 'withAgentAsset', entry.replace('export default', 'return'))({}, {}, routeRedirectResponse, routeRetirementResponse, withContext7AskLink, withAgentAsset);
   const script = new Response('export {}', { headers: { 'content-type': 'text/javascript' } });
   const env = { ASSETS: { async fetch() { return script; } } };
   assert.equal(await worker.fetch(new Request('https://yindongliang.com/_astro/app.js'), env), script);

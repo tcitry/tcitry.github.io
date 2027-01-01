@@ -1,16 +1,14 @@
 import {useState} from 'react';
 import {Button, Modal} from '@heroui/react';
+import type {Id} from '../../../convex/_generated/dataModel';
 import surface from '../demos/DemoSurface.module.css';
-import {useAttachmentImage} from './attachment-hooks';
-import type {AttachmentPurpose} from './attachment-shared';
+import useAuthenticatedImage from './useAuthenticatedImage';
 import './comment-images.css';
 
-export interface CommentImage {id: string; url?: string; contentType: string; size: number}
+export interface CommentImage {id: Id<'commentImages'>; url: string; contentType: string; size: number}
 
-function ImagePreview({image, index, label, purpose}: {
-  image: CommentImage; index: number; label: string; purpose: AttachmentPurpose;
-}) {
-  const {source, failed, retry} = useAttachmentImage(purpose, image);
+function ImagePreview({image, index, label}: {image: CommentImage; index: number; label: string}) {
+  const {source, failed, retry} = useAuthenticatedImage(image.url);
   const [portalContainer, setPortalContainer] = useState<HTMLElement | null>(null);
   return <div className="blog-comments__image" ref={setPortalContainer}>
     {source ? <Modal>
@@ -32,11 +30,9 @@ function ImagePreview({image, index, label, purpose}: {
   </div>;
 }
 
-export default function CommentImages({images, label = '评论图片', purpose = 'comment'}: {
-  images: CommentImage[]; label?: string; purpose?: AttachmentPurpose;
-}) {
+export default function CommentImages({images, label = '评论图片'}: {images: CommentImage[]; label?: string}) {
   if (!images.length) return null;
   return <div className="blog-comments__images" data-single-image={images.length === 1 || undefined}>
-    {images.map((image, index) => <ImagePreview key={image.id} image={image} index={index} label={label} purpose={purpose} />)}
+    {images.map((image, index) => <ImagePreview key={image.id} image={image} index={index} label={label} />)}
   </div>;
 }

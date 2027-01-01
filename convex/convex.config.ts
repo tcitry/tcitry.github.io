@@ -13,14 +13,11 @@ const app = defineApp({ env: {
   CLOUDFLARE_ACCOUNT_ID: v.optional(v.string()),
   CLOUDFLARE_API_TOKEN: v.optional(v.string()),
   CLOUDFLARE_EMAIL_ENABLED: v.optional(v.string()),
-  EMAIL_UNSUBSCRIBE_TARGET: v.optional(v.string()),
   CLOUDFLARE_EMAIL_ACCOUNT_ID: v.optional(v.string()),
   CLOUDFLARE_EMAIL_API_TOKEN: v.optional(v.string()),
   CLOUDFLARE_EMAIL_FROM: v.optional(v.string()),
   INDEXNOW_RELEASE_SECRET: v.optional(v.string()),
   SITE_URL: v.optional(v.string()),
-  MIGRATION_WRITE_MODE: v.optional(v.string()),
-  MIGRATION_SOURCE_READS_DISABLED: v.optional(v.string()),
 } });
 app.use(rateLimiter);
 app.use(agent);

@@ -1,9 +1,11 @@
-import {ReaderSession, ReaderSignIn} from './reader-hooks-panels';
-import {useReaderIdentity, useReaderAuth} from './reader-hooks';
 import {Component, useEffect, useState, type ReactNode} from 'react';
-import {AuthLoading} from '../auth/SignInPanel';
+import {useAuth} from '@clerk/react';
+import {useConvexAuth} from 'convex/react';
+import {ConvexProviderWithClerk} from 'convex/react-clerk';
+import SignInPanel, {AuthLoading} from '../auth/SignInPanel';
 import AuthSyncRetry from '../auth/AuthSyncRetry';
 import {AUTH_BOOKMARK_UNAVAILABLE} from '../auth/convex-auth-control';
+import useSessionConvexClient from '../auth/useSessionConvexClient';
 import ArticleReader from './ArticleReader';
 import ReaderLibrary from './ReaderLibrary';
 import surfaceStyles from '../demos/DemoSurface.module.css';
@@ -23,8 +25,8 @@ class ReaderBoundary extends Component<{children: ReactNode}, {failed: boolean}>
 }
 
 function ReaderAccount(props: ReaderProps) {
-  const {isLoaded, userId, sessionId} = useReaderIdentity();
-  const {isAuthenticated, isLoading} = useReaderAuth();
+  const {isLoaded, userId, sessionId} = useAuth();
+  const {isAuthenticated, isLoading} = useConvexAuth();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     setSlow(false);
@@ -37,7 +39,7 @@ function ReaderAccount(props: ReaderProps) {
 
   return <>
     {!userId
-      ? <ReaderSignIn
+      ? <SignInPanel
         title="登录后收藏"
         description="登录后收藏文章，并查看你的收藏。"
         action
@@ -53,13 +55,29 @@ function ReaderAccount(props: ReaderProps) {
   </>;
 }
 
+function SessionClient({convexUrl, ...props}: ReaderProps & {convexUrl: string}) {
+  const client = useSessionConvexClient(convexUrl);
+  return <ConvexProviderWithClerk client={client} useAuth={useAuth}>
+    <ReaderAccount {...props} />
+  </ConvexProviderWithClerk>;
+}
+
+function SessionReader(props: ReaderProps & {convexUrl: string}) {
+  const {userId, sessionId} = useAuth();
+  // Auth-sensitive queries share their function/args across users. Discard the
+  // entire client cache synchronously when the Clerk session changes.
+  return <SessionClient key={`${userId ?? 'anonymous'}:${sessionId ?? ''}`} {...props} />;
+}
+
 export default function ReaderRoot(props: ReaderProps) {
+  const clerkKey = import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY ?? '';
+  const convexUrl = import.meta.env.PUBLIC_CONVEX_URL ?? '';
   return <section className={`${surfaceStyles.surface} reader-shell`} aria-label={props.library ? '收藏' : '文章收藏工具'}
     data-book-island data-reader-root data-pagefind-ignore data-sentry-mask>
     <ReaderBoundary>
-      <ReaderSession fallback={<p className="reader-account-hint">收藏功能尚未开放。</p>}>
-        <ReaderAccount {...props} />
-      </ReaderSession>
+      {clerkKey && convexUrl
+        ? <SessionReader {...props} convexUrl={convexUrl} />
+        : <p className="reader-account-hint">收藏功能尚未开放。</p>}
     </ReaderBoundary>
   </section>;
 }

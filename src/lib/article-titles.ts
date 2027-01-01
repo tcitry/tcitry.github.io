@@ -1,4 +1,4 @@
-import {articleStoragePath} from './article-storage-path';
+import {articleStoragePath} from '../../convex/articleStoragePath';
 import {publicSearchReferences} from './search-ai-client';
 
 export interface ArticleTitleItem {pathname: string; title?: string}

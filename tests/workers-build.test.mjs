@@ -26,11 +26,6 @@ async function fixture(t) {
   await mkdir(path.join(directory, 'src/lib'), {recursive: true});
   await copyFile(new URL('../src/lib/public-ai-search-url.mjs', import.meta.url), path.join(directory, 'src/lib/public-ai-search-url.mjs'));
   const log = path.join(directory, 'commands.jsonl');
-  const readerEnv = `
-    backend: process.env.BLOG_BACKEND, clerk: process.env.PUBLIC_CLERK_PUBLISHABLE_KEY,
-    search: process.env.AI_SEARCH_PUBLIC_URL,
-    restricted: Object.keys(process.env).filter(name =>
-      /CONVEX|INDEXNOW|CLOUDFLARE_|^(PREVIEW_)?CF_|CLERK_SECRET|CLERK_JWT|BLOG_BACKEND_(WORKER|D1_ID)|GITHUB_TOKEN/.test(name)),`;
   await writeFile(path.join(directory, 'bin', 'git'), `#!${process.execPath}
 const fs = require('node:fs');
 const cp = require('node:child_process');
@@ -38,10 +33,7 @@ const args = process.argv.slice(2);
 const clone = args.includes('clone');
 const stateFile = process.env.FIXTURE_LOG + '.state';
 const state = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : { main: process.env.FIXTURE_MAIN_COMMIT, head: null };
-const record = { command: 'git', args, ${readerEnv}
-  contentToken: !!process.env.BLOG_READ_TOKEN, proToken: !!process.env.HEROUI_AUTH_TOKEN,
-  deployToken: !!process.env.CLOUDFLARE_API_TOKEN, convexToken: !!process.env.CONVEX_DEPLOY_KEY,
-  clerkSecret: !!process.env.CLERK_SECRET_KEY, siteEnvironment: process.env.PUBLIC_SITE_ENV };
+const record = { command: 'git', args, contentToken: !!process.env.BLOG_READ_TOKEN, proToken: !!process.env.HEROUI_AUTH_TOKEN, deployToken: !!process.env.CLOUDFLARE_API_TOKEN, convexToken: !!process.env.CONVEX_DEPLOY_KEY, clerkSecret: !!process.env.CLERK_SECRET_KEY, siteEnvironment: process.env.PUBLIC_SITE_ENV };
 if (clone) {
   record.askpassUser = cp.execFileSync(process.env.GIT_ASKPASS, ['Username'], { encoding: 'utf8' }).trim();
   record.askpassMatches = cp.execFileSync(process.env.GIT_ASKPASS, ['Password'], { encoding: 'utf8' }).trim() === process.env.BLOG_READ_TOKEN;
@@ -76,7 +68,7 @@ if (step && process.env.FIXTURE_FAIL === step) process.exit(1);
 import fs from 'node:fs';
 const args = process.argv.slice(2);
 const script = args.at(-1);
-fs.appendFileSync(process.env.FIXTURE_LOG, JSON.stringify({ command: 'npm', args, ${readerEnv}
+fs.appendFileSync(process.env.FIXTURE_LOG, JSON.stringify({ command: 'npm', args,
   contentToken: !!process.env.BLOG_READ_TOKEN, proToken: !!process.env.HEROUI_AUTH_TOKEN,
   repository: !!process.env.BLOG_CONTENT_REPOSITORY, blog: process.env.BLOG_DIR,
   contentPin: process.env.BLOG_CONTENT_COMMIT ?? null, deployToken: !!process.env.CLOUDFLARE_API_TOKEN, githubToken: !!process.env.GITHUB_TOKEN,
@@ -90,7 +82,7 @@ if (script === 'verify:release') fs.writeFileSync(process.env.FIXTURE_LOG + '.ve
 if (process.env.FIXTURE_FAIL === script) process.exit(1);
 `);
   const env = {
-    PATH: path.join(directory, 'bin'), HOME: directory,
+    ...process.env, PATH: `${path.join(directory, 'bin')}${path.delimiter}${process.env.PATH}`,
     TMPDIR: path.join(directory, 'tmp'), npm_execpath: npm, FIXTURE_LOG: log,
     BLOG_CONTENT_REPOSITORY: 'test-owner/private-content', BLOG_READ_TOKEN: 'test-private-token-123',
     HEROUI_AUTH_TOKEN: 'test-pro-token-456', SKIP_DEPENDENCY_INSTALL: '1',
@@ -102,12 +94,14 @@ if (process.env.FIXTURE_FAIL === script) process.exit(1);
     CONVEX_DEPLOY_KEY: 'prod:production-fixture-123|fixture-convex-secret', CLERK_SECRET_KEY: 'fixture-unused-clerk-secret',
     WORKERS_CI: '1', WORKERS_CI_BRANCH: 'main',
   };
+  delete env.PUBLIC_SITE_ENV;
+  delete env.BLOG_CONTENT_COMMIT;
   return {
     directory, env,
     async run(overrides = {}) {
       let result;
       try {
-        result = { ...await execute(process.execPath, [script], { env: { ...env, ...overrides }, cwd: directory }), code: 0 };
+        result = { ...await execute(process.execPath, [script], { env: { ...env, ...overrides } }), code: 0 };
       } catch (error) {
         result = { stdout: error.stdout, stderr: error.stderr, code: error.code };
       }
@@ -227,45 +221,6 @@ test('Workers build accepts an optional full pin only after checking its ancestr
   assert.ok(!result.output.includes(mainCommit));
   assert.deepEqual(await readdir(path.join(context.directory, 'tmp')), ['unrelated']);
 });
-
-for (const [sourceName, pin] of [['latest main', undefined], ['pinned content', pinnedCommit]]) {
-  test(`Cloudflare Workers build seals ${sourceName} without Convex or deployment credentials in children`, async t => {
-    const context = await fixture(t);
-    delete context.env.PUBLIC_CONVEX_URL;
-    delete context.env.CONVEX_DEPLOY_KEY;
-    const result = await context.run({
-      BLOG_BACKEND: 'cloudflare', ...(pin ? { BLOG_CONTENT_COMMIT: pin } : {}),
-      BLOG_BACKEND_WORKER: 'fixture-production', BLOG_BACKEND_D1_ID: 'production-id',
-      INDEXNOW_RELEASE_SECRET: 'fixture-signing-secret', PREVIEW_CLOUDFLARE_API_TOKEN: 'preview-token',
-    });
-    assert.equal(result.code, 0, result.output);
-    const selected = pin ?? mainCommit;
-    const steps = result.commands.filter(command => command.command === 'npm');
-    assert.equal(result.commands.filter(command => command.args.includes('origin/main^{commit}')).length, 1);
-    assert.deepEqual(result.commands.filter(command => command.args.includes('merge-base')).map(command => command.args.slice(-3)),
-      pin ? [['--is-ancestor', pin, mainCommit]] : []);
-    assert.deepEqual(result.commands.find(command => command.args.includes('checkout')).args.slice(-2), ['--detach', selected]);
-    assert.deepEqual(steps.map(step => step.args), [
-      ['run', 'setup:cloudflare'], ['run', 'build'], ['run', 'check:cloudflare'], ['run', 'test:cloudflare'], ['run', 'verify:release'],
-    ]);
-    assert.deepEqual(steps.map(step => step.contentPin), [null, null, null, null, selected]);
-    assert.deepEqual(steps.map(step => step.proToken), [true, false, false, false, false]);
-    for (const command of result.commands) {
-      assert.deepEqual(command.restricted, []);
-      assert.equal(command.contentToken, command.args.includes('clone'));
-      assert.equal(command.backend, command.args.includes('test:cloudflare') ? undefined : 'cloudflare');
-      assert.equal(command.siteEnvironment, command.args.includes('test:cloudflare') ? undefined : 'production');
-    }
-    for (const step of [steps[1], steps[2], steps[4]]) {
-      assert.equal(step.clerk, context.env.PUBLIC_CLERK_PUBLISHABLE_KEY);
-      assert.equal(step.search, context.env.AI_SEARCH_PUBLIC_URL);
-    }
-    assert.match(result.output, /Production build verified/);
-    for (const secret of [mainCommit, selected, context.env.BLOG_CONTENT_REPOSITORY, context.env.BLOG_READ_TOKEN,
-      context.env.HEROUI_AUTH_TOKEN, 'fixture-signing-secret', steps[0].blog]) assert.ok(!result.output.includes(secret));
-    assert.deepEqual(await readdir(path.join(context.directory, 'tmp')), ['unrelated']);
-  });
-}
 
 test('Workers build resolves main once and stays detached if the remote-tracking branch later changes', async t => {
   const context = await fixture(t);

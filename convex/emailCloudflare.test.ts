@@ -1,4 +1,3 @@
-import {EMAIL_PRODUCTION_DEPLOYMENT} from "./emailShared";
 import {afterEach, beforeEach, describe, expect, test, vi} from "vitest";
 import {getEmailProvider, type EmailMessage} from "./emailProvider";
 
@@ -14,7 +13,6 @@ const messageId = "<id@example.test>";
 const response = (result: Record<string, unknown>) => Response.json({success: true, result: {message_id: messageId, ...result}});
 
 beforeEach(() => {
-  vi.stubEnv("CONVEX_CLOUD_URL", EMAIL_PRODUCTION_DEPLOYMENT);
   vi.stubEnv("CLOUDFLARE_EMAIL_ENABLED", "true");
   vi.stubEnv("CLOUDFLARE_EMAIL_ACCOUNT_ID", account);
   vi.stubEnv("CLOUDFLARE_EMAIL_API_TOKEN", "test-token");
@@ -29,13 +27,6 @@ afterEach(() => {
 });
 
 describe("Cloudflare Email Sending", () => {
-  test("development and a retired writer cannot send, even if credentials and switch are present", () => {
-    vi.stubEnv("CONVEX_CLOUD_URL", "https://example.convex.cloud");
-    expect(getEmailProvider()).toBeNull();
-    vi.stubEnv("CONVEX_CLOUD_URL", EMAIL_PRODUCTION_DEPLOYMENT);
-    vi.stubEnv("EMAIL_UNSUBSCRIBE_TARGET", "cloudflare");
-    expect(getEmailProvider()).toBeNull();
-  });
   test.each([
     ["ENABLED", undefined], ["ENABLED", "false"], ["ENABLED", "1"], ["ENABLED", "TRUE"],
     ["ACCOUNT_ID", undefined], ["ACCOUNT_ID", "../other"], ["API_TOKEN", undefined], ["API_TOKEN", " "],

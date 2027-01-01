@@ -5,7 +5,6 @@ import {env, mutation, query, type MutationCtx, type QueryCtx} from "./_generate
 import {getEmailProvider} from "./emailProvider";
 import {internal} from "./_generated/api";
 import {invalid, requireCommentIdentity} from "./commentShared";
-import {requireAdmissionOpen, requireSourceReadsOpen} from "./writeBarrier";
 
 export const UNREAD_COUNT_CAP = 99;
 
@@ -103,7 +102,6 @@ async function currentTarget(ctx: QueryCtx, row: Doc<"notifications">) {
 export const list = query({
   args: {paginationOpts: paginationOptsValidator}, returns: paginationResultValidator(view),
   handler: async (ctx, args) => {
-    requireSourceReadsOpen();
     const {tokenIdentifier: recipient} = await requireCommentIdentity(ctx);
     pagination(args.paginationOpts);
     const result = await ctx.db.query("notifications").withIndex("by_recipient_and_createdAt", q => q.eq("recipient", recipient)).order("desc").paginate(args.paginationOpts);
@@ -127,7 +125,6 @@ async function accessibleUnreadCount(ctx: QueryCtx, recipient: string) {
 export const hasUnread = query({
   args: {}, returns: v.boolean(),
   handler: async ctx => {
-    requireSourceReadsOpen();
     const {tokenIdentifier: recipient} = await requireCommentIdentity(ctx);
     return (await accessibleUnreadCount(ctx, recipient)) > 0;
   },
@@ -136,7 +133,6 @@ export const hasUnread = query({
 export const unreadCount = query({
   args: {}, returns: v.number(),
   handler: async ctx => {
-    requireSourceReadsOpen();
     const {tokenIdentifier: recipient} = await requireCommentIdentity(ctx);
     return accessibleUnreadCount(ctx, recipient);
   },
@@ -145,7 +141,6 @@ export const unreadCount = query({
 export const markRead = mutation({
   args: {id: v.id("notifications")}, returns: v.null(),
   handler: async (ctx, {id}) => {
-    await requireAdmissionOpen(ctx);
     const {tokenIdentifier: recipient} = await requireCommentIdentity(ctx);
     const row = await ctx.db.get("notifications", id);
     if (!row || row.recipient !== recipient) throw new ConvexError({code: "NOT_FOUND", message: "这条消息不存在或不可访问。"});

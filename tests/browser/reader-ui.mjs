@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdir, mkdtemp, rm} from 'node:fs/promises';
+import {mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -12,8 +12,6 @@ import {herouiProAliases, installHeroUiProCssStubs} from '../fixtures/heroui-pro
 // Run real UI components against an in-memory hook fixture. No build, deploy,
 // Clerk account, Convex deployment, telemetry, or production data is involved.
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const artifacts = process.env.BLOG_SCREENSHOT_DIR ?? join(tmpdir(), 'blog-reader-fixtures');
-await mkdir(artifacts, {recursive: true});
 await installHeroUiProCssStubs();
 const cacheDir = await mkdtemp(join(tmpdir(), 'reader-ui-vite-'));
 const stub = fileURLToPath(new URL('../fixtures/heroui-pro-stub.tsx', import.meta.url));
@@ -204,7 +202,7 @@ try {
     assert.ok(fillRatio >= 0.75 && fillRatio <= 0.95, `Fill follows the viewport ratio, got ${fillRatio}`);
     assert.equal(progressWrites(await state(page)).length, 0, 'Scrolling does not write reading progress');
     assert.equal((await state(page)).writes.some(write => String(write.name).includes('ReadingMark')), false, 'The track never writes reading status');
-    await page.screenshot({path: join(artifacts, 'reading-progress-scrolled.png')});
+    await page.screenshot({path: '/opt/cursor/artifacts/reading-progress-scrolled.png'});
     const count = (await state(page)).writes.length;
     await page.evaluate(() => window.scrollTo(0, 0));
     await waitForTrack(page, 0, 2);
@@ -214,10 +212,10 @@ try {
     assert.ok(Number(await bar.getAttribute('aria-valuenow')) <= 2, 'The track follows the current position back to the top');
     assert.equal(progressReads(await state(page)).length, 0, 'The track still does not read saved progress');
     assert.equal((await page.locator('[data-reading-progress]').innerText()).trim(), '');
-    await page.screenshot({path: join(artifacts, 'reading-progress-desktop.png')});
+    await page.screenshot({path: '/opt/cursor/artifacts/reading-progress-desktop.png'});
     await page.setViewportSize({width: 390, height: 720});
     await assertProgressHidden(page, 390);
-    await page.screenshot({path: join(artifacts, 'reading-progress-phone.png')});
+    await page.screenshot({path: '/opt/cursor/artifacts/reading-progress-phone.png'});
     await page.setViewportSize({width: 768, height: 720});
     await bar.waitFor();
     const tablet = await bar.boundingBox();
@@ -307,7 +305,7 @@ try {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true,
         `Article controls fit ${width}px`);
       await page.screenshot({path: join('/tmp', `reader-ui-article-${width}.png`)});
-      if (width === 390) await page.screenshot({path: join(artifacts, 'reading-progress-article-390.png')});
+      if (width === 390) await page.screenshot({path: '/opt/cursor/artifacts/reading-progress-article-390.png'});
 
       await page.goto(new URL('/tests/fixtures/reader-ui.html?view=library', base).href);
       const library = page.locator('[data-reader-library]');
@@ -354,7 +352,7 @@ try {
     assert.equal(await list.locator('.itemPath, [data-reading-progress-list]').count(), 0);
     assert.equal(await list.getByRole('heading', {name: '进度', exact: true}).count(), 0);
     assert.equal(await page.getByText('进度', {exact: true}).count(), 0, 'There is no separate progress section');
-    await page.screenshot({path: join(artifacts, 'reading-list-merged.png')});
+    await page.screenshot({path: '/opt/cursor/artifacts/reading-list-merged.png'});
     await list.getByRole('button', {name: '筛选阅读标记：全部状态', exact: true}).click();
     await page.getByRole('menuitemradio', {name: '稍后读', exact: true}).click();
     await page.waitForFunction(() => document.querySelectorAll('[data-reading-marks] li').length === 1);
@@ -409,7 +407,7 @@ try {
         });
         assert.ok(scrolledFill >= 0.45 && scrolledFill <= 0.7, `Fill follows the scroll ratio at ${width}px, got ${scrolledFill}`);
       }
-      await page.screenshot({path: join(artifacts, `article-progress-bar-${width}.png`)});
+      await page.screenshot({path: `/opt/cursor/artifacts/article-progress-bar-${width}.png`});
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.waitForFunction(() => window.scrollY < 2);
       await waitForTrack(page, 0, 2);

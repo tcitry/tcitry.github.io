@@ -152,9 +152,6 @@ function AuthLastEffect({client, authContext}: {client: ConvexReactClient; authC
   }, [client, authContext]);
   return null;
 }
-export function ConvexProvider({client, children}: {client: ConvexReactClient; children: ReactNode}) {
-  return <ClientContext.Provider value={client}>{children}</ClientContext.Provider>;
-}
 export function ConvexProviderWithClerk({client, children}: {client: ConvexReactClient; children: ReactNode}) {
   const {userId, sessionId} = useAuth();
   const authContext = userId ? `${userId}:${sessionId}` : null;
@@ -355,12 +352,8 @@ function useRequest(reference: Parameters<typeof getFunctionName>[0]) {
   return useCallback(async (args: Record<string, unknown> = {}) => {
     const userId = client.record.userId;
     writes.push({name, userId, args});
-    if (name === 'emailPreferences:unsubscribeByToken' && args.token === 'test-reader') {
-      const keys = ['commentReply', 'likes', 'newComment', 'newsletter'];
-      if (args.all !== true && !keys.includes(String(args.category))) throw Error('Invalid fixture category');
-      const patch = args.all === true ? {enabled:false, commentReply:false, likes:false, newComment:false, newsletter:false}
-        : {[String(args.category)]:false};
-      emailPreferences.set('fixture-a', {...emailPreferencesView('fixture-a'), ...patch});
+    if (name === 'emailPreferences:unsubscribeByToken' && args.token === 'test-reader' && args.category === 'commentReply') {
+      emailPreferences.set('fixture-a', {...emailPreferencesView('fixture-a'), commentReply: false});
       publish();
       return emailPreferencesView('fixture-a');
     }

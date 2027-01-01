@@ -1,6 +1,5 @@
 import {Component, type ReactNode} from 'react';
 import {Button} from '@heroui/react';
-import {backendErrorCategory} from './service-errors';
 import styles from './ServiceBoundary.module.css';
 
 type Props = {
@@ -17,7 +16,10 @@ type Props = {
 export function serviceErrorCategory(error: unknown) {
   if (!(error instanceof Error)) return 'unknown';
   if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(error.message)) return 'asset_load_failed';
-  return backendErrorCategory(error);
+  if (error.message.includes('ConvexReactClient has already been closed')) return 'client_closed';
+  if (error.name === 'ConvexError') return 'query_rejected';
+  if (error.message.includes('[CONVEX Q(')) return 'query_failed';
+  return 'render_failed';
 }
 
 /** A local render/query failure must not require a full-page reload. */
@@ -46,6 +48,7 @@ export default class ServiceBoundary extends Component<Props, {failed: boolean; 
       (this.props.onDismissFailure ?? this.props.onClose)?.();
       return;
     }
+    // A disconnected Convex socket normally reconnects itself without throwing.
     // Only retry a caught error once, even if many browser events fire later.
     if (serviceErrorCategory(error) !== 'asset_load_failed' && this.automaticRetries === 0 && navigator.onLine !== false) {
       this.clearTimer();

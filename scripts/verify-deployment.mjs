@@ -9,8 +9,6 @@ import { headerRobotsValue, indexingConflict, indexingDirectives, renderAssetHea
 import { buildDocsNavigation, scopeDocsNavigation } from '../src/lib/docs-navigation.mjs';
 import { sidebarLinkKeys } from '../src/components/book/helpers.ts';
 import { assertDocsSidebarScope } from './lib/docs-sidebar.mjs';
-import { markdownCanonicalURL, markdownPathnames } from '../src/lib/markdown-routes.mjs';
-import { isAgentPublicPage } from './lib/agent-markdown.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 export const canonicalOrigin = siteOrigin;
@@ -345,9 +343,6 @@ export async function waitForPublishedRelease({ origin, expected, fetchImpl = fe
     const marker = await response.json();
     assert.equal(marker.siteCommit, expected.siteCommit, 'Production has not switched to this reviewed release');
     assert.equal(marker.contentCommit, expected.contentCommit, 'Production content revision does not match this release');
-    // The same revisions can be built on either side of a cutover.
-    assert.equal(marker.backend, expected.backend, 'Published backend differs from the reviewed release');
-    if (expected.backend === 'cloudflare') assert.deepEqual(marker, expected, 'Published release marker mismatch');
     return marker;
   }, { attempts, delayMs, sleep: wait, onRetry });
 }
@@ -365,56 +360,10 @@ export function assertPublishedHtmlPage(response, route, sidebar) {
   return response;
 }
 
-// Inspect executable assets rather than searching public prose or examples.
-// The historical data-convex-comments selector still anchors the same footer.
-export function assertCloudflareScript(source, label) {
-  const legacy = /(?:\.convex\.(?:cloud|site)\b|PUBLIC_CONVEX_(?:SITE_)?URL|CONVEX_DEPLOY_KEY|ConvexReactClient|@convex-dev\/agent\b|["']?(?:template|aud|audience)["']?\s*(?::|===?)\s*["'\x60]convex["'\x60])/i;
-  assert.ok(!legacy.test(source), 'Old backend or token audience in Cloudflare client: ' + label);
-}
-
-export function assertCloudflareHtml(html, label) {
-  for (const [tag, opening] of html.matchAll(/(<script\b[^>]*>)[\s\S]*?<\/script\s*>/gi)) {
-    const attrs = attributes(opening);
-    if (!attrs.type || /^(?:module|(?:text|application)\/(?:java|ecma)script)$/i.test(attrs.type)) {
-      assertCloudflareScript(tag, label);
-    }
-  }
-}
-
-export async function assertCloudflareBundle(directory) {
-  const missing = new Set(['me', 'bookmarks', 'reader', 'attachments', 'social', 'email', 'assistant']);
-  for (const name of await readdir(directory, { recursive: true })) {
-    if (!/\.m?js$/i.test(name)) continue;
-    const code = await readFile(path.join(directory, name), 'utf8');
-    assertCloudflareScript(code, name);
-    for (const [, endpoint] of code.matchAll(/["'\x60]\/api\/v1\/([a-z]+)\//g)) missing.delete(endpoint);
-  }
-  assert.equal(missing.size, 0, 'Missing same-origin API clients: ' + [...missing].join(', '));
-}
-
-export function assertCloudflareMarker(marker, environment) {
-  assert.equal(marker.backend, 'cloudflare', 'Expected a Cloudflare release marker');
-  assert.equal(marker.environment, environment, 'Wrong Cloudflare release environment');
-  assert.equal(marker.version, 1, 'Unknown release format');
-  assert.equal(marker.routeHistoryVersion, 1, 'Unknown URL history format');
-  assert.match(marker.siteCommit || '', /^[a-f0-9]{40}$/, 'Missing site revision');
-  assert.match(marker.contentCommit || '', /^[a-f0-9]{40}$/, 'Missing content revision');
-  assert.match(marker.corpusHash || '', /^[a-f0-9]{64}$/, 'Missing public search digest');
-}
-
-export function assertPublishedMarkdown(response, route, expected, localPreview = false) {
-  assert.equal(response.status, 200, 'Markdown status: ' + route);
-  assert.ok(response.body === expected, 'Markdown differs from this release: ' + route);
-  if (localPreview) return;
-  assert.match(response.headers.get('content-type') || '', /^text\/markdown\b/i, 'Markdown content type: ' + route);
-  assert.ok(sameDirectives(response.headers.get('x-robots-tag'), 'noindex, follow'), 'Markdown indexing policy: ' + route);
-  assert.ok(response.headers.get('link')?.includes('<' + markdownCanonicalURL(route) + '>; rel="canonical"'), 'Missing HTML canonical: ' + route);
-}
-
 export function assertComments(html, expected, route) {
   assert.ok(!/<script\b[^>]*src=["']https:\/\/giscus\.app\/client\.js/i.test(html), `Giscus must not be loaded: ${route}`);
   const markers = [...html.matchAll(/<section\b[^>]*\bdata-convex-comments(?=[\s=>])[^>]*>/gi)];
-  assert.equal(markers.length, expected ? 1 : 0, 'Comment eligibility: ' + route);
+  assert.equal(markers.length, expected ? 1 : 0, `Convex comment eligibility: ${route}`);
   if (expected) {
     const attrs = attributes(markers[0][0]);
     assert.equal(attrs['data-comment-pathname'], route, `Comments must use the canonical pathname: ${route}`);
@@ -436,14 +385,10 @@ async function main() {
     return;
   }
   const environment = values.env || process.env.PUBLIC_SITE_ENV;
-  const cloudflare = process.env.BLOG_BACKEND === 'cloudflare';
   assert.ok(modes.includes(environment), 'Specify --env production|preview or PUBLIC_SITE_ENV explicitly');
   const originURL = new URL(values.origin || process.env.VERIFY_ORIGIN || (environment === 'production' ? canonicalOrigin : 'http://127.0.0.1:4321'));
   assert.ok(['https:', 'http:'].includes(originURL.protocol) && !originURL.username && !originURL.password && originURL.pathname === '/' && !originURL.search && !originURL.hash, '--origin must be an HTTP(S) origin without credentials or a path');
   const origin = originURL.origin;
-  if (cloudflare && environment === 'preview') {
-    assert.notEqual(originURL.hostname, new URL(canonicalOrigin).hostname, 'Preview cannot target production');
-  }
   const localPreview = environment === 'preview' && ['127.0.0.1', 'localhost', '[::1]'].includes(originURL.hostname);
   if (localPreview) console.log('Local preview: Cloudflare response headers, HTTP redirects and immutable caching require the post-deployment check.');
   const timeout = Number(values['timeout-ms']);
@@ -480,12 +425,11 @@ async function main() {
   if (values['all-routes']) for (const route of routes) selected.add(route.url);
   const dist = path.join(root, 'dist');
   let releaseToken = 'verify';
-  if (cloudflare || environment === 'production') {
+  if (!localPreview && environment === 'production') {
     const expected = JSON.parse(await readFile(path.join(dist, 'blog-release.json'), 'utf8'));
-    if (cloudflare) assertCloudflareMarker(expected, environment);
     await waitForPublishedRelease({
       origin, expected, timeout,
-      onRetry: attempt => { if (attempt === 1) console.log('Waiting for the host to switch to this release'); },
+      onRetry: attempt => { if (attempt === 1) console.log('Waiting for production to switch to this release'); },
     });
     releaseToken = expected.siteCommit;
   }
@@ -494,7 +438,6 @@ async function main() {
     const key = bust ? `${route}#${attempt}` : route;
     if (!pending.has(key)) pending.set(key, (async () => {
       const url = new URL(route, origin);
-      assert.equal(url.origin, origin, 'Verification URL must stay on the selected host');
       if (bust) url.searchParams.set('verify', `${releaseToken}-${attempt}`);
       const response = await fetch(url, {
         redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(timeout),
@@ -530,29 +473,6 @@ async function main() {
     if (!localPreview) assert.match(response.headers.get('cache-control') || '', /\bno-cache\b/i, 'Recent updates must revalidate between releases');
     return response;
   });
-  if (cloudflare) {
-    for (const route of ['/api/chat', '/api/internal/retrieve']) {
-      assert.equal((await request(route)).status, 404, 'Old API must remain unavailable: ' + route);
-    }
-    const inventory = ['/route-history.json', '/route-retirements.json'];
-    if (environment === 'production') inventory.push('/indexnow-pages.json');
-    else assert.equal((await request('/indexnow-pages.json')).status, 404, 'Preview exposes an IndexNow checkpoint');
-    for (const route of inventory) {
-      const sealed = await readFile(path.join(dist, route), 'utf8');
-      await ready(route, response => {
-        assert.equal(response.status, 200, 'Missing release inventory: ' + route);
-        assert.ok(response.body === sealed, 'Published inventory differs from this release: ' + route);
-      });
-    }
-    for (const type of ['docs', 'posts']) {
-      const article = regular.find(page => page.type === type && page.html?.trim() && isAgentPublicPage(page));
-      assert.ok(article, 'Missing Markdown sample: ' + type);
-      for (const route of markdownPathnames(article.url)) {
-        const expected = await readFile(path.join(dist, decodeURIComponent(route)), 'utf8');
-        await ready(assetPathname(route), response => assertPublishedMarkdown(response, route, expected, localPreview));
-      }
-    }
-  }
   await batches([...selected], async route => {
     localPages.set(route, await readFile(path.join(dist, decodeURIComponent(route), 'index.html'), 'utf8'));
     const record = routeMap.get(route);
@@ -560,7 +480,6 @@ async function main() {
     const sidebar = record ? { expectedKeys: sidebarLinkKeys(scopeDocsNavigation(docsNavigation, page ?? record)) } : undefined;
     // Sidebar scope shares the status retry. The first 200 can still be the previous HTML.
     const response = await ready(assetPathname(route), response => assertPublishedHtmlPage(response, route, sidebar));
-    if (cloudflare) assertCloudflareHtml(response.body, route);
     assertCanonical(response.body, route); assertHtmlIndexing(response.body, environment, route, indexingContext(route));
     if (!localPreview) assertHeaderIndexing(response.headers.get('x-robots-tag'), environment, route, indexingContext(route));
     assertComments(response.body, record?.kind === 'page' && ['docs', 'posts', 'about', 'weekly', 'links'].includes(record.type), route);
@@ -681,7 +600,6 @@ async function main() {
       assert.ok(response.bytes > 0 && !/text\/html/i.test(response.headers.get('content-type') || ''), `Asset returned HTML or an empty body: ${route}`);
       if (/\.css$/.test(route)) assert.match(response.headers.get('content-type') || '', /text\/css/i, `CSS content type: ${route}`);
       if (/\.m?js$/.test(route)) assert.match(response.headers.get('content-type') || '', /(?:java|ecma)script/i, `JavaScript content type: ${route}`);
-      if (cloudflare && route.startsWith('/_astro/') && /\.m?js$/.test(route)) assertCloudflareScript(response.body, route);
       if (!localPreview && route.startsWith('/_astro/')) assert.match(response.headers.get('cache-control') || '', /immutable/i, `Hashed asset cache policy: ${route}`);
       return response;
     }, {
@@ -692,7 +610,7 @@ async function main() {
   const report = path.resolve(root, values.report || `.generated/deployment-verification-${environment}.json`);
   await mkdir(path.dirname(report), { recursive: true });
   await writeFile(report, JSON.stringify({ environment, origin, hostingChecks: !localPreview, expectedTheme: source, checkedAt: new Date().toISOString(), exhaustiveRoutes: values['all-routes'], checks }, null, 2));
-  console.log(`Verified ${environment} at ${origin}: ${selected.size} pages, ${checkedRedirects.length} legacy HTTP redirects, ${assets.size} assets, feeds/search/comments/indexing and actual 404 responses. Report: ${report}`);
+  console.log(`Verified ${environment} at ${origin}: ${selected.size} pages, ${checkedRedirects.length} legacy HTTP redirects, ${assets.size} assets, feeds/search/Convex comments/indexing and actual 404 responses. Report: ${report}`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

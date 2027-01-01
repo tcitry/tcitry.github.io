@@ -6,8 +6,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { action, internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { isConsultationAuthor, requireMemberIdentity, requireProMembership } from "./membership";
 import { bindConsultationImages, imageResult, readConsultationImages } from "./commentImages";
-import {notifyConsultationMessage, notifyConsultationReply} from "./notifications";
-import {requireAdmissionOpen, requireSourceReadsOpen} from "./writeBarrier";
+import { notifyConsultationMessage, notifyConsultationReply } from "./notifications";
 
 const limiter = new RateLimiter(components.rateLimiter, {
   consultationWrites: { kind: "token bucket", rate: 30, period: 60_000, capacity: 10 },
@@ -80,7 +79,6 @@ export const listThreads = query({
   args: { paginationOpts: paginationOptsValidator },
   returns: paginationResultValidator(threadView),
   handler: async (ctx, args) => {
-    requireSourceReadsOpen();
     const identity = await requireMemberIdentity(ctx);
     pagination(args.paginationOpts);
     const result = await ctx.db.query("consultationThreads")
@@ -94,7 +92,6 @@ export const listInbox = query({
   args: { paginationOpts: paginationOptsValidator },
   returns: paginationResultValidator(threadView),
   handler: async (ctx, args) => {
-    requireSourceReadsOpen();
     const identity = await requireMemberIdentity(ctx);
     if (!isConsultationAuthor(identity)) fail("FORBIDDEN", "此操作仅供博主使用。");
     pagination(args.paginationOpts);
@@ -107,17 +104,13 @@ export const listInbox = query({
 export const getThread = query({
   args: threadArgs,
   returns: threadView,
-  handler: async (ctx, args) => {
-    requireSourceReadsOpen();
-    return displayThread((await accessibleThread(ctx, args.threadId)).thread);
-  },
+  handler: async (ctx, args) => displayThread((await accessibleThread(ctx, args.threadId)).thread),
 });
 
 export const listMessages = query({
   args: { ...threadArgs, paginationOpts: paginationOptsValidator },
   returns: paginationResultValidator(messageView),
   handler: async (ctx, args) => {
-    requireSourceReadsOpen();
     await accessibleThread(ctx, args.threadId);
     pagination(args.paginationOpts);
     const result = await ctx.db.query("consultationMessages")
@@ -130,7 +123,6 @@ export const createPaid = internalMutation({
   args: createArgs,
   returns: v.id("consultationThreads"),
   handler: async (ctx, args) => {
-    await requireAdmissionOpen(ctx);
     const identity = await requireMemberIdentity(ctx);
     const title = text(args.title, 160), content = messageContent(args.content, args.imageIds), requestId = requestKey(args.requestId);
     const previous = await existingMessage(ctx, identity.tokenIdentifier, requestId);
@@ -165,7 +157,6 @@ export const start = action({
 });
 
 async function appendMessage(ctx: MutationCtx, args: { threadId: Id<"consultationThreads">; content: string; requestId: string; imageIds?: Id<"commentImages">[] }, sender: "member" | "author") {
-  await requireAdmissionOpen(ctx);
   const { thread, identity } = await accessibleThread(ctx, args.threadId);
   if (sender === "author") {
     if (!isConsultationAuthor(identity)) fail("FORBIDDEN", "此操作仅供博主使用。");
@@ -224,7 +215,6 @@ export const close = mutation({
   args: threadArgs,
   returns: v.null(),
   handler: async (ctx, args) => {
-    await requireAdmissionOpen(ctx);
     const { thread, identity } = await accessibleThread(ctx, args.threadId);
     if (thread.status !== "closed") {
       await limiter.limit(ctx, "consultationWrites", { key: identity.tokenIdentifier, throws: true });

@@ -1,31 +1,23 @@
 ---
+import BookLayout from '../../layouts/BookLayout.astro';
 import EmailUnsubscribe from '../../components/email/EmailUnsubscribe';
-import {publicURL} from '../../lib/public-url.mjs';
-import '../../styles/tailwind.css';
-import '../../styles/heroui-controls.css';
+import {content, createPage, navigation} from '../../lib/site';
+
+const page = createPage({
+  id: '@site:email-unsubscribe',
+  url: '/email/unsubscribe/',
+  title: '邮件通知',
+  description: '管理尹东亮博客的邮件通知与退订设置。',
+  type: 'reader',
+  hidden: true,
+  params: {siteOwned: true, comments: false},
+});
 ---
-<!-- The token is a credential. Never use the public analytics/advertising shell here. -->
-<!doctype html>
-<html lang="zh-CN" data-private-email>
-  <head>
-    <meta charset="utf-8" />
-    <meta name="referrer" content="no-referrer" />
-    <meta name="robots" content="noindex, nofollow" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="canonical" href={publicURL('/email/unsubscribe/')} />
-    <title>邮件通知 · 尹东亮博客</title>
-  </head>
-  <body>
-    <main data-sentry-mask data-pagefind-ignore>
-      <a href="/" rel="noreferrer">返回博客</a>
-      <EmailUnsubscribe client:only="react">
-        <p slot="fallback">正在加载…</p>
-      </EmailUnsubscribe>
-    </main>
-  </body>
-</html>
-<style>
-  body { margin: 0; font: 1rem/1.6 system-ui, sans-serif; color: #343a40; }
-  main { max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
-  a { color: #0055bb; font-size: .875rem; }
-</style>
+
+<BookLayout page={page} navigation={navigation} tags={content.tags} categories={content.categories}>
+  <div class="book-page markdown" style="max-width: 40rem; margin: 2rem auto; padding: 0 1rem;">
+    <EmailUnsubscribe client:only="react">
+      <p slot="fallback">正在加载…</p>
+    </EmailUnsubscribe>
+  </div>
+</BookLayout>

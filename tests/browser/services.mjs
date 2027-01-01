@@ -32,8 +32,7 @@ const server = await createServer({
     'import.meta.env.PUBLIC_CLERK_PUBLISHABLE_KEY': JSON.stringify('fixture-public-key'),
     'import.meta.env.PUBLIC_CONVEX_URL': JSON.stringify('https://fixture.convex.cloud'),
   },
-  // An unrelated workspace edit must not reload the fixture during navigation.
-  server: {host: '127.0.0.1', port: 0, hmr: false, watch: null}, logLevel: 'warn',
+  server: {host: '127.0.0.1', port: 0}, logLevel: 'warn',
 });
 let browser;
 const errors = [];
@@ -43,7 +42,6 @@ const state = (page) => page.evaluate(() => window.__services.getState());
 const backgroundWrite = write => ['membership:getMyMembership', 'comments:syncMyAuthorImage'].includes(write.name);
 const switchSession = (page, userId, sessionId) => page.evaluate(({userId, sessionId}) => window.__readerAuth.switchSession(userId, sessionId), {userId, sessionId});
 const tab = (page, name) => page.locator('.assistant-workspace__switcher').getByRole('radio', {name, exact: true});
-const commentEditor = page => page.locator('#comment-body[aria-label="你的评论"] [contenteditable="true"]');
 const notificationBell = page => page.locator('[data-workspace-notifications]');
 const myTab = (page, name) => page.getByRole('radiogroup', {name: '我的内容分类', exact: true}).getByRole('radio', {name, exact: true});
 function activeSessionClients({clients, clientLifecycle}) {
@@ -1340,18 +1338,17 @@ try {
       const retryLabel = waiting === 'summary' ? '重新读取评论数量' : '重新读取评论';
       await pendingPage.goto(new URL(`/tests/fixtures/services-ui.html?view=comments&waitingCommentQuery=${waiting}${waiting === 'summary' ? '&anonymous=true' : ''}`, base).href);
       await pendingPage.getByText(label, {exact: true}).waitFor();
-      const draft = commentEditor(pendingPage);
+      const draft = pendingPage.getByRole('textbox', {name: '你的评论', exact: true});
       let preview;
       if (waiting === 'summary') {
         assert.equal(await pendingPage.getByRole('textbox').count(), 0);
-        assert.equal(await commentEditor(pendingPage).count(), 0);
         assert.equal(await pendingPage.getByText('0 条评论', {exact: true}).count(), 0, 'An unresolved count is never shown as zero');
       } else {
         await pendingPage.getByText('1 条评论', {exact: true}).waitFor();
         await draft.fill('列表重试必须保留这份草稿。');
         await pendingPage.locator('input[type="file"]').setInputFiles(imageFile('waiting-list.png'));
         preview = await pendingPage.getByRole('img', {name: '待发布图片 1', exact: true}).getAttribute('src');
-        await draft.evaluate(editor => {window.__waitingDraftElement = editor;});
+        await pendingPage.evaluate(() => {window.__waitingDraftElement = document.getElementById('comment-body');});
       }
       await pendingPage.getByRole('alert').filter({hasText: message}).waitFor();
       assert.equal(await pendingPage.getByText(label, {exact: true}).count(), 0, 'The first query has a bounded loading state');
@@ -1361,8 +1358,8 @@ try {
       await pendingPage.getByText(label, {exact: true}).waitFor();
       await pendingPage.waitForFunction(({name, readsBefore}) => window.__services.getState().requests.filter(request => request.name === name).length > readsBefore, {name, readsBefore});
       if (waiting === 'list') {
-        assert.equal(await draft.textContent(), '列表重试必须保留这份草稿。');
-        assert.equal(await draft.evaluate(editor => window.__waitingDraftElement === editor), true, 'A list retry does not remount its composer');
+        assert.equal(await draft.inputValue(), '列表重试必须保留这份草稿。');
+        assert.equal(await pendingPage.evaluate(() => window.__waitingDraftElement === document.getElementById('comment-body')), true, 'A list retry does not remount its composer');
         assert.equal(await pendingPage.getByRole('img', {name: '待发布图片 1', exact: true}).getAttribute('src'), preview, 'Local image previews survive resubscribing the list');
       }
       await pendingPage.getByRole('alert').filter({hasText: message}).waitFor();
@@ -1373,13 +1370,13 @@ try {
         assert.ok((await state(pendingPage)).requests.every(request => request.name === 'comments:getSummary'), 'Anonymous retries and late recovery only read public counts');
       } else {
         await pendingPage.getByText('登录后可见的初始评论正文', {exact: true}).waitFor();
-        assert.equal(await draft.textContent(), '列表重试必须保留这份草稿。');
+        assert.equal(await draft.inputValue(), '列表重试必须保留这份草稿。');
         assert.equal(await pendingPage.getByRole('img', {name: '待发布图片 1', exact: true}).getAttribute('src'), preview);
         await pendingPage.evaluate(() => window.__services.waitForCommentQuery('comments:list', true));
         await pendingPage.getByText(label, {exact: true}).waitFor();
         await switchSession(pendingPage, 'fixture-b', 'session-pending-list-b');
         await draft.waitFor();
-        assert.equal(await draft.textContent(), '', 'A new account never inherits a timed-out query draft');
+        assert.equal(await draft.inputValue(), '', 'A new account never inherits a timed-out query draft');
         assert.equal(await pendingPage.getByRole('img', {name: '待发布图片 1', exact: true}).count(), 0);
         const beforeSignOut = (await state(pendingPage)).requests.filter(request => request.name === name).length;
         await switchSession(pendingPage, null, null);
@@ -1390,8 +1387,7 @@ try {
       }
       assert.equal(await pendingPage.getByText(message, {exact: true}).count(), 0, 'A late successful subscription clears the timeout automatically');
       assert.ok(await pendingPage.evaluate(() => window.__commentWaitDeadlines.length >= 2 && window.__commentWaitDeadlines.every(delay => delay === 15_000)));
-      const authorSyncs = waiting === 'summary' ? [] : ['fixture-a', 'fixture-b'].map(userId => ({name: 'comments:syncMyAuthorImage', userId, args: {}}));
-      assert.deepEqual((await state(pendingPage)).writes, authorSyncs, 'Waiting, retrying, and recovering never write comments, likes or attachments');
+      assert.deepEqual((await state(pendingPage)).writes, [], 'Waiting, retrying, and recovering never write comments, likes or attachments');
       assert.equal((await state(pendingPage)).commentImages.length, 0, 'Keeping an image draft does not upload it');
       await assertClientCleanup(pendingPage);
       console.log(`Pending comment ${waiting}: bounded wait, local resubscription, late recovery and draft/account isolation passed.`);
@@ -1409,7 +1405,6 @@ try {
     await page.getByText('1 条评论', {exact: true}).waitFor();
     assert.equal(await page.getByText('登录后可见的初始评论正文', {exact: true}).count(), 0);
     assert.equal(await page.getByRole('textbox').count(), 0);
-    assert.equal(await commentEditor(page).count(), 0);
     assert.deepEqual((await state(page)).requests.filter(request => request.name.startsWith('comments:')).map(request => request.name), ['comments:getSummary'], 'Anonymous comments request only the two public counts');
     const articleLike = page.getByRole('button', {name: '喜欢这篇文章', exact: true});
     assert.equal(await articleLike.textContent(), '0');
@@ -1418,7 +1413,7 @@ try {
     await page.getByText('登录后可见的初始评论正文', {exact: true}).waitFor();
     assert.equal((await state(page)).writes.filter(write => write.name === 'comments:setLike').length, 0, 'The anonymous heart opens login without writing an anonymous reaction');
     assert.equal(await page.getByRole('textbox', {name: '公开昵称'}).count(), 0, 'Comment author names are supplied by the authenticated account');
-    const body = commentEditor(page);
+    const body = page.getByRole('textbox', {name: '你的评论', exact: true});
     const submit = page.getByRole('button', {name: '发布评论', exact: true});
     const original = page.locator('#comment-comment_initial');
     const commentLike = original.getByRole('button', {name: '喜欢 测试读者 的评论', exact: true});
@@ -1436,9 +1431,7 @@ try {
     await page.getByText('<script>window.__unsafe = true</script>', {exact: true}).waitFor();
     assert.equal(await page.evaluate(() => window.__unsafe), undefined);
     await page.getByText('2 条评论', {exact: true}).waitFor();
-    const escapedComment = (await state(page)).comments[0];
-    assert.equal(escapedComment.body, '&lt;script&gt;window.\\_\\_unsafe = true&lt;/script&gt;', 'Only escaped Markdown is stored');
-    assert.equal(escapedComment.authorName, 'fixture-a-username');
+    assert.equal((await state(page)).comments.find(comment => comment.body.startsWith('<script>')).authorName, 'fixture-a-username');
     assert.equal((await state(page)).writes.filter(write => write.name === 'comments:add').some(write => 'authorName' in write.args), false, 'The client cannot choose or spoof a comment author name');
     await original.getByRole('button', {name: '回复', exact: true}).click();
     await body.fill('这是针对初始评论的回复。');
@@ -1446,16 +1439,16 @@ try {
     await page.getByText('这是针对初始评论的回复。', {exact: true}).waitFor();
     assert.equal((await state(page)).writes.filter(write => write.name === 'comments:add').at(-1).args.parentId, 'comment_initial');
     await page.getByText('3 条评论', {exact: true}).waitFor();
-    await body.locator('.is-editor-empty').waitFor();
-    const chrome = await body.evaluate(editor => {
+    const chrome = await page.evaluate(() => {
       const style = element => getComputedStyle(element);
-      const placeholder = getComputedStyle(editor.querySelector('.is-editor-empty'), '::before');
+      const textarea = document.querySelector('#comment-body');
+      const placeholder = getComputedStyle(textarea, '::placeholder');
       const cancel = document.querySelector('.blog-comments__cancel');
       const publish = document.querySelector('.blog-comments__publish');
       return {
-        editor: style(editor).fontSize,
-        editorPadding: [style(editor).paddingTop, style(editor).paddingLeft, style(editor).paddingRight],
-        placeholder: {content: placeholder.content, fontSize: placeholder.fontSize, opacity: placeholder.opacity},
+        textarea: style(textarea).fontSize,
+        textareaPadding: [style(textarea).paddingTop, style(textarea).paddingLeft, style(textarea).paddingRight],
+        placeholder: {fontSize: placeholder.fontSize, opacity: placeholder.opacity},
         counter: style(document.querySelector('.blog-comments__char-count')).fontSize,
         cancel: {fontSize: style(cancel).fontSize, fontWeight: style(cancel).fontWeight, opacity: style(cancel).opacity},
         publish: {fontSize: style(publish).fontSize, fontWeight: style(publish).fontWeight},
@@ -1464,38 +1457,39 @@ try {
         writeBorder: style(document.querySelector('.blog-comments__write')).borderTopWidth,
       };
     });
-    assert.equal(chrome.editor, '14px');
-    assert.deepEqual(chrome.editorPadding, ['12px', '16px', '16px']);
-    assert.deepEqual(chrome.placeholder, {content: '"写下你的想法…"', fontSize: '14px', opacity: '1'});
+    assert.equal(chrome.textarea, '14px');
+    assert.deepEqual(chrome.textareaPadding, ['18px', '0px', '0px']);
+    assert.deepEqual(chrome.placeholder, {fontSize: '14px', opacity: '1'});
     assert.equal(chrome.counter, '12px');
-    assert.deepEqual(chrome.cancel, {fontSize: '14px', fontWeight: '500', opacity: '0.5'}, 'Disabled cancel uses the HeroUI small button style');
-    assert.deepEqual(chrome.publish, {fontSize: '14px', fontWeight: '500'});
+    assert.deepEqual(chrome.cancel, {fontSize: '12px', fontWeight: '500', opacity: '1'}, 'Disabled cancel stays 12px/500 without fading to another type size');
+    assert.deepEqual(chrome.publish, {fontSize: '12px', fontWeight: '500'});
     assert.equal(chrome.topPad, '16px');
     assert.equal(chrome.replyPad, '16px');
     assert.equal(chrome.writeBorder, '0px', 'Rest-state composer has no inner field ring');
     await body.click();
-    const focused = await body.evaluate(editor => {
+    const focused = await page.evaluate(() => {
       const write = document.querySelector('.blog-comments__write');
+      const textarea = document.querySelector('#comment-body');
       const writeStyle = getComputedStyle(write);
-      const editorStyle = getComputedStyle(editor);
+      const textareaStyle = getComputedStyle(textarea);
       return {
         writeOutline: writeStyle.outlineStyle,
         writeOffset: writeStyle.outlineOffset,
         writeShadow: writeStyle.boxShadow,
-        editorOutline: editorStyle.outlineStyle,
-        editorShadow: editorStyle.boxShadow,
-        editorBorder: editorStyle.borderTopWidth,
-        editorTwRing: editorStyle.getPropertyValue('--tw-ring-color').trim(),
+        textareaOutline: textareaStyle.outlineStyle,
+        textareaShadow: textareaStyle.boxShadow,
+        textareaBorder: textareaStyle.borderTopWidth,
+        textareaTwRing: textareaStyle.getPropertyValue('--tw-ring-color').trim(),
       };
     });
     assert.equal(focused.writeOutline, 'none', 'Focused write has no outline chrome');
     assert.equal(focused.writeOffset, '0px');
     assert.equal(focused.writeShadow, 'none', 'Focused write has no field ring or box-shadow');
-    assert.equal(focused.editorOutline, 'none');
-    assert.equal(focused.editorShadow, 'none', 'HeroUI ring-focus does not paint a field box on the editor');
-    assert.equal(focused.editorTwRing, '');
-    assert.equal(focused.editorBorder, '0px');
-    await body.blur();
+    assert.equal(focused.textareaOutline, 'none');
+    assert.equal(focused.textareaShadow, 'none', 'HeroUI ring-focus does not paint a field box on the textarea');
+    assert.equal(focused.textareaTwRing, 'transparent');
+    assert.equal(focused.textareaBorder, '0px');
+    await page.evaluate(() => document.querySelector('#comment-body').blur());
     const blurred = await page.evaluate(() => {
       const write = document.querySelector('.blog-comments__write');
       return {shadow: getComputedStyle(write).boxShadow, outline: getComputedStyle(write).outlineStyle};
@@ -1525,20 +1519,22 @@ try {
     assert.equal(forced.media, true);
     assert.equal(forced.outlineStyle, 'none', 'Forced-colors also keeps the write area without a field outline');
     assert.equal(forced.shadow, 'none', 'Forced-colors does not restore a field ring');
-    await body.blur();
+    await page.evaluate(() => document.querySelector('#comment-body').blur());
     await page.emulateMedia({forcedColors: 'none'});
     for (const width of [375, 1280]) {
       await page.setViewportSize({width, height: 900});
       const edges = await page.evaluate(() => {
-        const editor = document.querySelector('#comment-body').getBoundingClientRect();
-        const placeholder = document.querySelector('#comment-body .is-editor-empty').getBoundingClientRect();
-        const upload = document.querySelector('.blog-comments__uploads [aria-label="添加图片"]').getBoundingClientRect();
-        const publish = document.querySelector('.blog-comments__publish').getBoundingClientRect();
-        return {left: editor.left - upload.left, right: editor.right - publish.right,
-          insetLeft: placeholder.left - editor.left, insetRight: editor.right - placeholder.right};
+        const textarea = document.querySelector('#comment-body');
+        const style = getComputedStyle(textarea);
+        return {
+          textLeft: textarea.getBoundingClientRect().left + parseFloat(style.paddingLeft),
+          iconLeft: document.querySelector('.blog-comments__uploads .drop-zone__trigger svg').getBoundingClientRect().left,
+          textRight: textarea.getBoundingClientRect().right - parseFloat(style.paddingRight),
+          publishRight: document.querySelector('.blog-comments__publish').getBoundingClientRect().right,
+        };
       });
-      assert.deepEqual(edges, {left: 0, right: 0, insetLeft: 17, insetRight: 17},
-        `${width}px editor aligns with toolbar actions and keeps the 1px shell plus 16px text inset`);
+      assert.ok(Math.abs(edges.textLeft - edges.iconLeft) < 1, `${width}px placeholder and image icon share one left inset (${edges.textLeft} vs ${edges.iconLeft})`);
+      assert.ok(Math.abs(edges.textRight - edges.publishRight) < 1, `${width}px placeholder and publish share one right inset (${edges.textRight} vs ${edges.publishRight})`);
     }
     const fileInput = page.locator('input[type="file"]');
     assert.equal(await fileInput.getAttribute('multiple'), '');
@@ -1566,7 +1562,7 @@ try {
       await uploadButton.scrollIntoViewIfNeeded();
       assert.ok(await page.evaluate(() => scrollY > 0), 'Tooltip regression covers an already scrolled article');
       const layoutBeforeHover = await page.evaluate(() => {
-        const selectors = ['.services-comments', '.book-footer', '.blog-comments__root', '.blog-comments__composer', '.blog-comments__uploads', '.blog-comments__submit', '.blog-comments__uploads [aria-label="添加图片"]', '.blog-comments__submit > button'];
+        const selectors = ['.services-comments', '.book-footer', '.blog-comments__root', '.blog-comments__composer', '.blog-comments__uploads', '.blog-comments__submit', '.drop-zone__trigger', '.blog-comments__submit > button'];
         window.__commentLayout = () => ({rects: selectors.map(selector => {const {x, y, width, height} = document.querySelector(selector).getBoundingClientRect(); return {selector, x, y, width, height};}), scroll: [scrollX, scrollY, document.documentElement.scrollWidth, document.documentElement.scrollHeight]});
         window.__commentLayouts = [];
         const record = () => {window.__commentLayouts.push(window.__commentLayout()); window.__commentLayoutFrame = requestAnimationFrame(record);};
@@ -1606,9 +1602,6 @@ try {
       await page.getByRole('status', {name: '已选择 1 张图片，最多 4 张'}).waitFor();
       assert.equal(uploadRequests.length, 0, 'The icon opens the actual file picker and keeps selection local until publish');
       const countBox = await composer.locator('.blog-comments__image-count').boundingBox();
-      const selectedPicker = await uploadButton.boundingBox();
-      assert.deepEqual([selectedPicker.width, selectedPicker.height, countBox.height], [40, 40, 16], 'Selection preserves the full picker target and a single line for the image count');
-      assert.ok(selectedPicker.x + selectedPicker.width < countBox.x, 'The image count stays clear of the upload action');
       assert.ok(countBox.x + countBox.width < (await page.locator('.blog-comments__submit').boundingBox()).x, 'The selected image count stays clear of the character count and publish action');
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${theme} ${width}px comments have no horizontal overflow`);
       await page.mouse.move(width - 2, 2);
@@ -1636,20 +1629,20 @@ try {
     const addsBeforeUploadFailure = (await state(page)).writes.filter(write => write.name === 'comments:add').length;
     await submit.click();
     await page.getByText('上传失败，再次发布可重试。', {exact: true}).waitFor();
-    assert.equal(await body.textContent(), '带图片的草稿在失败后必须保留。');
+    assert.equal(await body.inputValue(), '带图片的草稿在失败后必须保留。');
     assert.equal(await page.getByRole('button', {name: '移除图片 1', exact: true}).count(), 1);
     assert.equal((await state(page)).writes.filter(write => write.name === 'comments:add').length, addsBeforeUploadFailure, 'A failed upload does not publish a partial comment');
     await page.evaluate(() => window.__services.failNextComment());
     await submit.click();
     await page.getByRole('alert').filter({hasText: '评论未能发布，你的文字和图片仍保留在这里，请稍后重试。'}).waitFor();
-    assert.equal(await body.textContent(), '带图片的草稿在失败后必须保留。');
+    assert.equal(await body.inputValue(), '带图片的草稿在失败后必须保留。');
     assert.equal((await state(page)).commentImages.filter(image => !image.attached).length, 1);
     const uploadsBeforeSaveRetry = uploadRequests.length;
     imageNetwork.failNextImageRead = true;
     await submit.click();
     await page.getByText('带图片的草稿在失败后必须保留。', {exact: true}).waitFor();
     assert.equal(uploadRequests.length, uploadsBeforeSaveRetry, 'Retrying the comment save reuses its uploaded image');
-    assert.equal(await body.textContent(), '');
+    assert.equal(await body.inputValue(), '');
     assert.equal(await page.getByRole('button', {name: '移除图片 1', exact: true}).count(), 0);
     await page.getByText('4 条评论', {exact: true}).waitFor();
     await page.getByRole('alert').filter({hasText: '图片暂时无法加载'}).waitFor();
@@ -1673,17 +1666,17 @@ try {
     await submit.click();
     await page.getByRole('alert').filter({hasText: '评论未能发布，你的文字和图片仍保留在这里，请稍后重试。'}).waitFor();
     const discardedImage = (await state(page)).commentImages.find(image => !image.attached).id;
-    const draftBody = await body.textContent();
+    const draftBody = await body.inputValue();
     await page.evaluate(() => window.__services.failNextDiscard());
     await page.locator('.blog-comments__composer').getByRole('button', {name: '取消', exact: true}).click();
     await page.getByRole('alert').filter({hasText: '图片暂未移除，请稍后重试。'}).waitFor();
-    assert.equal(await body.textContent(), draftBody, 'A failed cancel discard keeps the comment draft');
+    assert.equal(await body.inputValue(), draftBody, 'A failed cancel discard keeps the comment draft');
     assert.equal(await page.getByRole('img', {name: '待发布图片 1', exact: true}).count(), 1, 'The uploaded draft stays visible after a failed discard');
     assert.ok((await state(page)).commentImages.some(image => image.id === discardedImage && !image.attached), 'The unattached image remains until discard succeeds');
     await page.locator('.blog-comments__composer').getByRole('button', {name: '取消', exact: true}).click();
     await page.waitForFunction(imageId => !window.__services.getState().commentImages.some(image => image.id === imageId), discardedImage);
     assert.equal(await page.getByRole('img', {name: '待发布图片 1', exact: true}).count(), 0);
-    assert.equal(await body.textContent(), '', 'A successful cancel retry clears the composer after discard');
+    assert.equal(await body.inputValue(), '', 'A successful cancel retry clears the composer after discard');
     assert.equal((await state(page)).writes.filter(write => write.name === 'commentImages:discard').at(-1).args.imageId, discardedImage);
     await fileInput.setInputFiles(imageFile('image-only.png', 'portrait'));
     await submit.click();
@@ -1711,19 +1704,18 @@ try {
     await body.fill('评论未保存草稿');
     await switchSession(page, 'fixture-b', 'session-b');
     await body.waitFor();
-    assert.equal(await body.textContent(), '');
+    assert.equal(await body.inputValue(), '');
     assert.equal(await page.getByRole('button', {name: '移除图片 1', exact: true}).count(), 0, 'Image drafts are cleared when the account changes');
     assert.equal(await commentLike.getAttribute('aria-pressed'), 'false', 'A new account sees its own like state');
     assert.equal(await commentLike.textContent(), '1', 'The aggregate like count remains public across accounts');
     await switchSession(page, 'fixture-no-username', 'session-no-username');
-    await page.getByRole('textbox', {name: '用户名', exact: true}).waitFor();
-    assert.equal(await page.locator('.blog-comments__editor-author').getAttribute('aria-label'), '设置用户名');
+    await page.getByText('设置用户名', {exact: true}).waitFor();
     assert.equal(await page.getByText('Fixture User', {exact: true}).count(), 0, 'Missing username never falls back to the private Clerk full name');
     assert.equal(await page.getByText('当前账户', {exact: true}).count(), 0, 'The composer asks for a username instead of a generic account label');
     await body.fill('缺少用户名时保留的草稿。');
     await submit.click();
     await page.getByRole('alert').filter({hasText: '请先设置用户名，再发布评论。'}).waitFor();
-    assert.equal(await body.textContent(), '缺少用户名时保留的草稿。');
+    assert.equal(await body.inputValue(), '缺少用户名时保留的草稿。');
     await page.getByRole('textbox', {name: '用户名', exact: true}).fill('ab');
     await page.getByRole('button', {name: '保存用户名', exact: true}).click();
     await page.getByRole('alert').filter({hasText: '用户名须为 4–64 个字符'}).waitFor();
