@@ -129,3 +129,44 @@ test('preview build ignores ambient production credentials and maps staging read
   assert.ok(!result.output.includes('ambient-prod-secret'));
   assert.deepEqual(await readdir(path.join(context.directory, 'tmp')), []);
 });
+
+test('verify-convex-preview-target matches the sealed preview manifest and rejects mismatches', async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'preview-verify-target-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await mkdir(path.join(directory, 'scripts'));
+  await mkdir(path.join(directory, '.generated'));
+  await mkdir(path.join(directory, 'src/lib'), { recursive: true });
+  const script = path.join(directory, 'scripts/verify-convex-preview-target.mjs');
+  await copyFile(new URL('../scripts/verify-convex-preview-target.mjs', import.meta.url), script);
+  await copyFile(new URL('../scripts/reader-config.mjs', import.meta.url), path.join(directory, 'scripts/reader-config.mjs'));
+  await copyFile(new URL('../src/lib/public-ai-search-url.mjs', import.meta.url), path.join(directory, 'src/lib/public-ai-search-url.mjs'));
+  const reader = {
+    clerkPublishableKey: previewKey,
+    clerkIssuerDomain: 'https://dev-fixture.clerk.accounts.dev',
+    convexUrl: 'https://staging-fixture-123.convex.cloud',
+    aiSearchUrl: 'https://fixture.search.ai.cloudflare.com/search',
+  };
+  await writeFile(path.join(directory, '.generated/preview-build.json'), JSON.stringify({
+    environment: 'preview',
+    reader,
+  }));
+  const env = {
+    PATH: process.env.PATH,
+    PUBLIC_CLERK_PUBLISHABLE_KEY: reader.clerkPublishableKey,
+    PUBLIC_CONVEX_URL: reader.convexUrl,
+    AI_SEARCH_PUBLIC_URL: reader.aiSearchUrl,
+    PREVIEW_CONVEX_DEPLOY_KEY: 'dev:staging-fixture-123|fixture-secret',
+    CONVEX_DEPLOYMENT_URL: reader.convexUrl,
+  };
+  const ok = await execute(process.execPath, [script], { env, cwd: directory });
+  assert.match(ok.stdout, /Convex preview target matches/);
+
+  await assert.rejects(
+    execute(process.execPath, [script], { env: { ...env, CONVEX_DEPLOYMENT_URL: 'https://other-123.convex.cloud' }, cwd: directory }),
+    error => /Convex CLI target differs/.test(error.stderr),
+  );
+  await assert.rejects(
+    execute(process.execPath, [script], { env: { ...env, PREVIEW_CONVEX_DEPLOY_KEY: 'prod:hushed-mallard-700|secret' }, cwd: directory }),
+    error => /must not be a production deploy key/.test(error.stderr),
+  );
+});
