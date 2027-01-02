@@ -9,7 +9,7 @@ try {
   const manifest = JSON.parse(await readFile(path.join(root, '.generated/preview-build.json'), 'utf8'));
   assert.equal(manifest.environment, 'preview', 'Preview Convex deploy requires a sealed preview build.');
   const config = readPreviewReaderConfig(process.env);
-  assertPreviewDeployKey(process.env, config);
+  assertPreviewDeployKey({ CONVEX_DEPLOY_KEY: process.env.CONVEX_DEPLOY_KEY ?? process.env.PREVIEW_CONVEX_DEPLOY_KEY }, config);
   assert.deepEqual(config, manifest.reader, 'Reader configuration changed after preview verification.');
   assert.equal(process.env.CONVEX_DEPLOYMENT_URL, config.convexUrl,
     'Convex CLI target differs from the verified PREVIEW_PUBLIC_CONVEX_URL; backend and frontend deployment stopped.');

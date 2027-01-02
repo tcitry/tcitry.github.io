@@ -155,7 +155,7 @@ test('verify-convex-preview-target matches the sealed preview manifest and rejec
     PUBLIC_CLERK_PUBLISHABLE_KEY: reader.clerkPublishableKey,
     PUBLIC_CONVEX_URL: reader.convexUrl,
     AI_SEARCH_PUBLIC_URL: reader.aiSearchUrl,
-    CONVEX_DEPLOY_KEY: 'dev:staging-fixture-123|fixture-secret',
+    PREVIEW_CONVEX_DEPLOY_KEY: 'dev:staging-fixture-123|fixture-secret',
     CONVEX_DEPLOYMENT_URL: reader.convexUrl,
   };
   const ok = await execute(process.execPath, [script], { env, cwd: directory });
@@ -164,5 +164,9 @@ test('verify-convex-preview-target matches the sealed preview manifest and rejec
   await assert.rejects(
     execute(process.execPath, [script], { env: { ...env, CONVEX_DEPLOYMENT_URL: 'https://other-123.convex.cloud' }, cwd: directory }),
     error => /Convex CLI target differs/.test(error.stderr),
+  );
+  await assert.rejects(
+    execute(process.execPath, [script], { env: { ...env, PREVIEW_CONVEX_DEPLOY_KEY: 'prod:hushed-mallard-700|secret' }, cwd: directory }),
+    error => /must not be a production deploy key/.test(error.stderr),
   );
 });
